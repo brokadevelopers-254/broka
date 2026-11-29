@@ -1,3 +1,76 @@
+# Chat photo preview and replies, a store's one product, the dashboard's product cards, and the online store introduction, redesigned (2026-11-29)
+
+Asked for: sending a photo and replying in the chat to look much better; a
+store with one product to show it as Home does, not across the whole screen;
+the seller dashboard's Products tab to look better; and an online store
+introduction people will read, that makes them want a store.
+
+- **Sending photos** (`widgets/chat_sheets.dart`, new). The preview is a sheet
+  on BROKA's navy that says what it is and who it goes to ("3 photos", "To
+  Arnold"), shows the photo on a blurred copy of itself (a tall screenshot
+  filled a small box and floated in an empty panel), "1 / 3" over it, a strip
+  of thumbnails (× only when there are several) and the caption with the round
+  Send button beside it, carrying the count - where the thumb already is, over
+  the keyboard; Send was a text link in the far corner. The caption hint was the
+  dimmest text colour on the card colour (1.6:1) and read as an empty box;
+  "0/1000" shows only from 900. With the keyboard up the photo gives way to
+  what is left above it, so Send is never under it, and the long hint no longer
+  wraps (the field of several photos stood a line taller than a single one's).
+  The document preview shares the header and the caption bar.
+- **Replying.** A long-press opens the message as a card (who said it, its
+  words in three lines, a camera, microphone or document mark for media) over
+  the actions, each in its own colour; Unsend is set apart in red. Above the
+  composer the strip says "Replying to Arnold", or "Replying to yourself" (it
+  said "You"), and the quote inside a bubble has larger text and the same
+  marks. The keys, and the words on the actions (Reply, Edit, Unsend, Save to
+  phone), are unchanged.
+- **A store with one product.** `ProductGridView`'s store layout gave a lone
+  product the whole row - a photo as tall as the screen. A phone is now two
+  across however many products there are, so one product is the same half-row
+  tile Home gives it; a tablet still gains columns for a bigger catalogue, but
+  never fewer than two. `singleItemMaxWidth` and its code are gone.
+- **Dashboard Products.** Each card leads with an 80dp photo, the name and the
+  price (17px, it was 12), then chips for its standing, Featured and its views,
+  the category and age, a quieter time-left row (`ListingTimeLeftRow(dense:)`:
+  the same words, no outline) and one row of four equal actions - Insights,
+  Photos, Price, Delete. The four chips wrapped, leaving Delete alone on a
+  second line, and on a 320dp phone at a large text size the row overflowed by
+  44px (nothing tested a product at that size; there is a test now). The tab
+  opens with "Your products", a "List product" button and count chips instead
+  of a 10px caps label. "View insights" is "Insights" to fit. Keys, callbacks
+  and semantic labels are unchanged.
+- **The online store introduction** (`store_explainer_screen.dart`). A big
+  headline with the shape of the link; a picture of "one link instead of
+  twenty" (scattered items, each with its own link, becoming one shop); four
+  reasons with a sentence each, in place of five paragraphs at 12.5px; three
+  steps; the note about payments kept where it can be read; and "Set up my
+  store" pinned under the page so it is on screen wherever the reading stops.
+  The "screenshots are coming" placeholder is gone. It is an illustration, not
+  a mock of a store: emoji tiles, no names, prices or figures.
+  **Copy that changed, on purpose:** "Free" is said only while the launch offer
+  has slots left for this person, from the offer the server reports - the old
+  footer said "Free." to everyone, though store plans are paid once the
+  offer's slots are gone. "Several times the basket" and "willing to pay first
+  and ask questions later" are dropped (neither can be shown). New: "Your link
+  opens in any browser" - the web storefront at `broka.co.ke/store/<name>`
+  renders without the app or a sign-in. Nothing on the page says escrow, and a
+  test reads every word for it.
+- **Tests.** New: `chat_sheets_test.dart` (the preview, the message sheet and
+  the reply strip, including a short window, the keyboard and a 320dp phone at
+  a large text size - which found a crash when a window is under 320dp tall),
+  `store_explainer_test.dart` (the button on screen at once, "free" only with
+  slots, no escrow, no invented figures, no overflow), a product-card group in
+  `seller_dashboard_shell_test.dart`. Changed: `store_redesign_test.dart` pinned
+  the full-width card; it now pins the half-row tile, and a tablet case.
+  `chat_attachments_test.dart` also checks the recipient's name and the reply
+  strip through the real chat. Run with Flutter 3.24.5: `flutter analyze` (no
+  new findings) and the whole `flutter test` suite. Not run on a device: the
+  screens were checked by rendering them.
+- **Noticed, not changed.** The Overview tab's "BROKA SELLER" row overflows by
+  0.66px on a 320dp phone at a 1.3 text size in a serif font (also before this
+  change). The "Try again / Delete" sheet for a message that did not send still
+  has the old look.
+
 # Listing fee: store plans cover their owners' listings, one unit's price, no monthly figures; chats: escrow as a pill, a slim counterpart row, long messages folded, a quiet review hint (2026-11-20)
 
 Asked for: stop charging store owners a listing fee before their plan's

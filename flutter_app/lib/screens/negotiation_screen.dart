@@ -41,6 +41,7 @@ import '../services/photo_capture.dart';
 import '../widgets/keep_latest_in_view.dart';
 import '../widgets/message_receipt.dart';
 import '../widgets/chat_parts.dart';
+import '../widgets/chat_sheets.dart';
 import '../widgets/collapsing_screen_header.dart';
 import '../widgets/constellation_background.dart';
 import '../widgets/units_stepper.dart';
@@ -2161,6 +2162,19 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     });
   }
 
+  /// What the message sheet quotes: its words, or what the media is. Long
+  /// text is clipped here; the card shows three lines of it.
+  static String _sheetPreviewOf(ChatMessage m) {
+    final text = m.content.trim();
+    final clipped = text.length > 160 ? '${text.substring(0, 157)}…' : text;
+    return switch (m.msgType) {
+      'image' => clipped.isEmpty ? 'Photo' : clipped,
+      'voice' => 'Voice message',
+      'file' => (m.fileName ?? '').trim().isEmpty ? 'Document' : m.fileName!.trim(),
+      _ => clipped.isEmpty ? 'Message' : clipped,
+    };
+  }
+
   /// Snapshot the reply being answered for the optimistic bubble, so the
   /// quote renders instantly and survives a restart via the message cache.
   static Map<String, dynamic>? _replySnapshotOf(ChatMessage m) {
@@ -2434,52 +2448,37 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     final canSave = !m.deleted && m.msgType == 'image' && (m.mediaUrl ?? '').isNotEmpty;
     if (!canEdit && !canDelete && !canReply && !canSave) return;
 
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: BrokaColors.bgMid,
-      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(
-          dense: true,
-          title: Text(
-            m.msgType == 'image'
-                ? 'Photo${m.content.trim().isEmpty ? '' : ' · ${m.content.trim()}'}'
-                : m.msgType == 'voice'
-                    ? 'Voice message'
-                    : m.msgType == 'file'
-                        ? (m.fileName ?? 'Document')
-                        : (m.content.length > 60 ? '${m.content.substring(0, 57)}...' : m.content),
-            maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: BrokaColors.textMid, fontSize: 12),
-          ),
-        ),
+    final choice = await showChatMessageActions(
+      context,
+      sender: own ? 'You' : _counterpartyName,
+      mine: own,
+      kindIcon: _kindIcon(m.msgType),
+      preview: _sheetPreviewOf(m),
+      actions: [
         if (canReply)
-          ListTile(
-            leading: const Icon(Icons.reply_rounded, color: BrokaColors.neonBlue),
-            title: const Text('Reply', style: TextStyle(color: BrokaColors.textHigh)),
-            onTap: () => Navigator.pop(ctx, 'reply'),
-          ),
+          const ChatMessageAction(
+              id: 'reply', icon: Icons.reply_rounded, title: 'Reply'),
         if (canSave)
-          ListTile(
-            key: const Key('message-save-photo'),
-            leading: const Icon(Icons.download_rounded, color: BrokaColors.neonBlue),
-            title: const Text('Save to phone', style: TextStyle(color: BrokaColors.textHigh)),
-            onTap: () => Navigator.pop(ctx, 'save'),
-          ),
+          const ChatMessageAction(
+              id: 'save',
+              icon: Icons.download_rounded,
+              title: 'Save to phone',
+              tileKey: Key('message-save-photo')),
         if (canEdit)
-          ListTile(
-            leading: const Icon(Icons.edit_rounded, color: BrokaColors.neonGreen),
-            title: const Text('Edit', style: TextStyle(color: BrokaColors.textHigh)),
-            onTap: () => Navigator.pop(ctx, 'edit'),
-          ),
+          const ChatMessageAction(
+              id: 'edit',
+              icon: Icons.edit_rounded,
+              title: 'Edit',
+              color: BrokaColors.neonGreen),
         if (canDelete)
-          ListTile(
-            leading: const Icon(Icons.delete_outline_rounded, color: BrokaColors.danger),
-            title: const Text('Unsend', style: TextStyle(color: BrokaColors.textHigh)),
-            subtitle: const Text('Removes it for everyone',
-                style: TextStyle(color: BrokaColors.textLow, fontSize: 12)),
-            onTap: () => Navigator.pop(ctx, 'delete'),
-          ),
-      ])),
+          const ChatMessageAction(
+              id: 'delete',
+              icon: Icons.delete_outline_rounded,
+              title: 'Unsend',
+              subtitle: 'Removes it for everyone',
+              color: BrokaColors.danger,
+              destructive: true),
+      ],
     );
     if (!mounted || choice == null) return;
     if (choice == 'reply') {
@@ -2899,157 +2898,23 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     }
   }
 
-  /// Preview before sending: the photo in view large, all of them in a
-  /// strip under it - tap one to look at it, its × takes it out, + adds
-  /// more - and a caption, which goes with the first. Closing sends nothing:
-  /// the bytes stay on the phone unsent.
+  /// Preview before sending (ChatPhotosPreviewSheet): the photo big, all of
+  /// them in a strip under it - tap one to look at it, its × takes it out,
+  /// + adds more - and a caption, which goes with the first. Closing sends
+  /// nothing: the bytes stay on the phone unsent.
   Future<void> _showPhotosPreview(List<File> initial) async {
     final captionCtrl = TextEditingController();
     final photos = List<File>.of(initial.take(maxPhotosPerSend));
-    var current = 0;
-    final send = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: BrokaColors.bgMid,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (sheet) => StatefulBuilder(builder: (ctx, setSheet) {
-        if (photos.isEmpty) return const SizedBox.shrink();
-        if (current >= photos.length) current = photos.length - 1;
-        Future<void> addMore() async {
-          final room = maxPhotosPerSend - photos.length;
-          if (room <= 0) return;
-          final more = await PhotoCapture.pickManyFromGallery(ctx, limit: room);
-          if (more.isEmpty) return;
-          setSheet(() {
-            photos.addAll(more.take(room));
-            current = photos.length - 1;
-          });
-        }
-        void removeAt(int i) {
-          if (photos.length == 1) {
-            Navigator.pop(sheet, false);
-            return;
-          }
-          setSheet(() {
-            photos.removeAt(i);
-            if (current >= photos.length) current = photos.length - 1;
-          });
-        }
-        final many = photos.length > 1;
-        return SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-            // Scrolls on a short phone with the keyboard up, rather than
-            // overflowing the sheet.
-            child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const SizedBox(height: 8),
-              Container(width: 40, height: 4,
-                decoration: BoxDecoration(
-                    color: BrokaColors.border,
-                    borderRadius: BorderRadius.circular(2))),
-              const SizedBox(height: 12),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(children: [
-                  IconButton(
-                    tooltip: 'Close without sending',
-                    onPressed: () => Navigator.pop(sheet, false),
-                    icon: const Icon(Icons.close_rounded, color: BrokaColors.textHigh),
-                  ),
-                  Expanded(child: Text(many ? '${photos.length} photos' : 'Preview',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: BrokaColors.textHigh,
-                          fontWeight: FontWeight.w800, fontSize: 16))),
-                  TextButton(
-                    key: const Key('photos-send'),
-                    onPressed: () => Navigator.pop(sheet, true),
-                    child: Text(many ? 'Send ${photos.length}' : 'Send',
-                        style: const TextStyle(color: BrokaColors.neonGreen,
-                            fontWeight: FontWeight.w800, fontSize: 15)),
-                  ),
-                ]),
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 300),
-                    child: Image.file(photos[current], fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => Container(
-                        height: 160, color: BrokaColors.bgCard,
-                        alignment: Alignment.center,
-                        child: const Icon(Icons.broken_image_outlined,
-                            color: BrokaColors.textLow, size: 40))),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 68,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (var i = 0; i < photos.length; i++)
-                      _PreviewThumb(
-                        key: ValueKey('preview-thumb-$i'),
-                        file: photos[i],
-                        selected: i == current,
-                        onTap: () => setSheet(() => current = i),
-                        onRemove: () => removeAt(i),
-                      ),
-                    if (photos.length < maxPhotosPerSend)
-                      Tooltip(
-                        message: 'Add more photos',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: addMore,
-                          child: Container(
-                            width: 60, height: 60,
-                            margin: const EdgeInsets.only(top: 4),
-                            decoration: BoxDecoration(
-                              color: BrokaColors.bgCard,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: BrokaColors.neonBlue.withOpacity(0.5)),
-                            ),
-                            child: const Icon(Icons.add_photo_alternate_outlined,
-                                color: BrokaColors.neonBlue),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: TextField(
-                  controller: captionCtrl,
-                  style: const TextStyle(color: BrokaColors.textHigh),
-                  maxLines: 3,
-                  minLines: 1,
-                  maxLength: 1000,
-                  decoration: InputDecoration(
-                    hintText: many
-                        ? 'Add a caption to the first photo (optional)'
-                        : 'Add a caption (optional)',
-                    hintStyle: const TextStyle(color: BrokaColors.textLow),
-                    filled: true,
-                    fillColor: BrokaColors.bgCard,
-                    border: const OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ),
-            ])),
-          ),
-        );
-      }),
+    final send = await showChatSheet<bool>(
+      context,
+      tall: true,
+      builder: (sheet) => ChatPhotosPreviewSheet(
+        photos: photos,
+        captionController: captionCtrl,
+        recipient: _counterpartyName,
+        maxPhotos: maxPhotosPerSend,
+        pickMore: (ctx, room) => PhotoCapture.pickManyFromGallery(ctx, limit: room),
+      ),
     );
     // Not disposed: the sheet's field still holds it while the sheet slides
     // away, after this returns. It holds nothing that needs freeing.
@@ -3162,52 +3027,30 @@ class _NegotiationScreenState extends State<NegotiationScreen>
   /// when Send was tapped. [docs] is changed in place.
   Future<String?> _showDocumentsPreview(List<PickedDocument> docs) async {
     final captionCtrl = TextEditingController();
-    final send = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: BrokaColors.bgMid,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    final recipient = _counterpartyName;
+    final send = await showChatSheet<bool>(
+      context,
+      tall: true,
       builder: (sheet) => StatefulBuilder(builder: (ctx, setSheet) {
         final many = docs.length > 1;
         return SafeArea(
+          top: false,
           child: Padding(
             padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
             // Scrolls on a short phone with the keyboard up, rather than
             // overflowing the sheet.
             child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const SizedBox(height: 8),
-              Container(width: 40, height: 4,
-                decoration: BoxDecoration(
-                    color: BrokaColors.border,
-                    borderRadius: BorderRadius.circular(2))),
-              const SizedBox(height: 12),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(children: [
-                  IconButton(
-                    tooltip: 'Close without sending',
-                    onPressed: () => Navigator.pop(sheet, false),
-                    icon: const Icon(Icons.close_rounded, color: BrokaColors.textHigh),
-                  ),
-                  Expanded(child: Text(many ? '${docs.length} documents' : 'Send a document',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: BrokaColors.textHigh,
-                          fontWeight: FontWeight.w800, fontSize: 16))),
-                  TextButton(
-                    key: const Key('documents-send'),
-                    onPressed: () => Navigator.pop(sheet, true),
-                    child: Text(many ? 'Send ${docs.length}' : 'Send',
-                        style: const TextStyle(color: BrokaColors.neonGreen,
-                            fontWeight: FontWeight.w800, fontSize: 15)),
-                  ),
-                ]),
+              const ChatSheetHandle(),
+              ChatSheetHeader(
+                title: many ? '${docs.length} documents' : 'Send a document',
+                subtitle: 'To $recipient',
+                onClose: () => Navigator.pop(sheet, false),
               ),
               ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.4),
                 child: ListView(
                   shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                   children: [
                     for (var i = 0; i < docs.length; i++)
                       Padding(
@@ -3233,25 +3076,13 @@ class _NegotiationScreenState extends State<NegotiationScreen>
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                child: TextField(
-                  controller: captionCtrl,
-                  style: const TextStyle(color: BrokaColors.textHigh),
-                  maxLines: 3,
-                  minLines: 1,
-                  maxLength: 1000,
-                  decoration: const InputDecoration(
-                    hintText: 'Add a caption (optional)',
-                    hintStyle: TextStyle(color: BrokaColors.textLow),
-                    filled: true,
-                    fillColor: BrokaColors.bgCard,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
+              ChatCaptionBar(
+                controller: captionCtrl,
+                hint: 'Add a caption (optional)',
+                sendKey: const Key('documents-send'),
+                count: docs.length,
+                sendLabel: many ? 'Send ${docs.length} documents' : 'Send document',
+                onSend: () => Navigator.pop(sheet, true),
               ),
             ])),
           ),
@@ -4228,59 +4059,22 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     );
   }
 
-  /// The reply being composed, pinned above the composer with a clear X.
-  /// Kept short on purpose: it must not make the composer tall.
+  /// The reply being composed, pinned above the composer with a clear X
+  /// (ChatReplyStrip). Kept short on purpose: it must not make the composer
+  /// tall.
   Widget _buildReplyPreview() {
     final reply = _replyTo;
     if (reply == null) return const SizedBox.shrink();
-    final sender = reply.role == _role ? 'You' : _counterpartyName;
+    final own = reply.role == _role;
     // The snapshot of the message being answered - not its own reply
     // preview, which describes the message IT answered.
     final label = ChatMessage.replyLabel(_replySnapshotOf(reply));
-    final isPhoto = reply.msgType == 'image';
-    final isFile = reply.msgType == 'file';
-    return Padding(
+    return ChatReplyStrip(
       key: const Key('composer-reply-preview'),
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-        decoration: BoxDecoration(
-          color: BrokaColors.bgCard.withOpacity(0.95),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: BrokaColors.neonBlue.withOpacity(0.4)),
-        ),
-        child: Row(children: [
-          Container(width: 3, height: 34,
-            decoration: BoxDecoration(
-                color: BrokaColors.neonBlue,
-                borderRadius: BorderRadius.circular(2))),
-          const SizedBox(width: 8),
-          Expanded(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(sender,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: BrokaColors.neonBlue,
-                      fontSize: 11, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 1),
-              Text(isPhoto && label == 'Photo'
-                      ? '📷 Photo'
-                      : isFile ? '📄 $label' : label,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: BrokaColors.textMid, fontSize: 12)),
-            ],
-          )),
-          IconButton(
-            tooltip: 'Cancel reply',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => setState(() => _replyTo = null),
-            icon: const Icon(Icons.close_rounded,
-                color: BrokaColors.textMid, size: 18),
-          ),
-        ]),
-      ),
+      replyingTo: own ? null : _counterpartyName,
+      preview: label,
+      kindIcon: _kindIcon(reply.msgType),
+      onCancel: () => setState(() => _replyTo = null),
     );
   }
 
@@ -4591,40 +4385,54 @@ class _ChatBubble extends StatelessWidget {
           ? (isMe ? 'You' : (message.role == 'buyer' ? 'Buyer' : 'Seller'))
           : (senderRole == 'buyer' ? 'Buyer' : 'Seller');
       final label = ChatMessage.replyLabel(preview);
+      // A photo, voice note or document is marked as one, as on the reply
+      // strip: "Photo" alone read like the word, not the kind of message.
+      final kind = deleted ? null : _kindIcon(preview?['msg_type'] as String?);
+      final textColor = isMe ? Colors.white.withOpacity(0.88) : BrokaColors.textHigh.withOpacity(0.82);
       return Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: GestureDetector(
           onTap: onQuoteTap == null ? null : () => onQuoteTap!(message),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-            decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.22),
-              borderRadius: BorderRadius.circular(8),
-              border: Border(
-                  left: BorderSide(
-                      color: isMe ? Colors.white70 : BrokaColors.neonBlue,
-                      width: 3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(who,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: isMe ? Colors.white : BrokaColors.neonBlue,
-                        fontSize: 11, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 1),
-                Text(deleted ? 'Message deleted' : label,
-                    maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: isMe
-                            ? Colors.white.withOpacity(0.85)
-                            : BrokaColors.textMid,
-                        fontSize: 12,
-                        fontStyle:
-                            deleted ? FontStyle.italic : FontStyle.normal)),
-              ],
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black.withOpacity(0.24),
+                border: Border(
+                    left: BorderSide(
+                        color: isMe ? Colors.white.withOpacity(0.8) : BrokaColors.neonBlue,
+                        width: 3.5)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(who,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: isMe ? Colors.white : BrokaColors.neonBlue,
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (kind != null) ...[
+                        Icon(kind, size: 14, color: textColor),
+                        const SizedBox(width: 5),
+                      ],
+                      Flexible(
+                        child: Text(deleted ? 'Message deleted' : label,
+                            maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: textColor,
+                                fontSize: 12.5,
+                                fontStyle:
+                                    deleted ? FontStyle.italic : FontStyle.normal)),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -5335,6 +5143,16 @@ class _FileBubble extends StatelessWidget {
   }
 }
 
+/// The glyph that stands for a message's kind wherever it is quoted - the
+/// message sheet, the reply strip, the quote inside a bubble: a photo, a voice
+/// note or a document. Text has none.
+IconData? _kindIcon(String? msgType) => switch (msgType) {
+      'image' => Icons.photo_camera_rounded,
+      'voice' || 'audio' => Icons.mic_rounded,
+      'file' => Icons.description_rounded,
+      _ => null,
+    };
+
 /// One document: a badge in its type's colour (PDF red, Word blue, Excel
 /// green, PowerPoint orange), its name, and "PDF · 1.2 MB". The chat's
 /// bubble and the preview before sending draw the same tile.
@@ -5434,83 +5252,6 @@ class _DocumentTile extends StatelessWidget {
       ]),
     );
   }
-}
-
-/// A photo in the strip under the send preview: tap to look at it, × to
-/// take it out.
-class _PreviewThumb extends StatelessWidget {
-  const _PreviewThumb({
-    super.key,
-    required this.file,
-    required this.selected,
-    required this.onTap,
-    required this.onRemove,
-  });
-
-  final File file;
-  final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: 8),
-    child: SizedBox(
-      width: 64,
-      height: 68,
-      child: Stack(children: [
-        Positioned(
-          left: 0,
-          top: 4,
-          child: GestureDetector(
-            onTap: onTap,
-            child: Container(
-              width: 60,
-              height: 60,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: BrokaColors.bgCard,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: selected ? BrokaColors.neonBlue : BrokaColors.border,
-                  width: selected ? 2 : 1,
-                ),
-              ),
-              // Decoded small: ten full-size photos in a strip held tens of
-              // megabytes for 60dp squares.
-              child: Image.file(file,
-                  fit: BoxFit.cover,
-                  cacheWidth: 180,
-                  errorBuilder: (_, __, ___) => const Icon(
-                      Icons.broken_image_outlined,
-                      color: BrokaColors.textLow, size: 22)),
-            ),
-          ),
-        ),
-        Positioned(
-          right: 0,
-          top: 0,
-          child: Semantics(
-            button: true,
-            label: 'Take this photo out',
-            child: GestureDetector(
-              onTap: onRemove,
-              child: Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.black.withOpacity(0.8),
-                  border: Border.all(color: Colors.white24),
-                ),
-                child: const Icon(Icons.close_rounded, color: Colors.white, size: 14),
-              ),
-            ),
-          ),
-        ),
-      ]),
-    ),
-  );
 }
 
 /// One photo as the viewer shows it.

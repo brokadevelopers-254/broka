@@ -152,7 +152,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
   bool get _filtersActive => _sort != StoreSort.featured || _condition != null || _price != null;
 
   /// Nothing narrows the catalogue: the Featured rail and the full
-  /// heading show, and one product owns the catalogue width.
+  /// heading show, and a wide screen shows it in more columns.
   bool get _unfiltered =>
       _search.isEmpty && !_filtersActive && _category == null && _subcategoryId == null;
 
@@ -582,11 +582,12 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                   '${_sort.value}|${_condition ?? ''}|${_price?.name ?? ''}'),
               sliver: true,
               controller: _grid,
-              // The catalogue owns the row only when the store itself
-              // holds one product and nothing narrows it: a search or
-              // filter that happens to leave one hit keeps the normal
-              // grid, so one result never blows up into a giant card.
-              // Other screens keep the fixed two-column marketplace grid.
+              // A phone shows two across however many products there are:
+              // a store with one product shows it as the half-row tile
+              // Home gives every listing, not a card as wide as the
+              // screen. Only a wide screen, with nothing narrowing the
+              // catalogue, adds columns. Other screens keep the fixed
+              // two-column marketplace grid.
               adaptToItemCount: _unfiltered,
               fetchPage: _fetchPage,
               // The same 12dp sides as Home's feed: a store's shelf shows

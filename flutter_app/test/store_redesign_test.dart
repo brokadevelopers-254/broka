@@ -4,7 +4,7 @@
 // Covers what the redesign promises without re-pinning the whole
 // storefront (storefront_test.dart already owns loading, errors, visits,
 // details and the cart screen):
-//   1. one product owns the catalogue width;
+//   1. one product is the half-row tile Home gives it, not a full-width card;
 //   2. several products keep the two-column phone grid;
 //   3. wide screens gain columns;
 //   4. narrow phones and long names never overflow;
@@ -172,7 +172,7 @@ void main() {
   });
 
   group('redesigned store catalogue', () {
-    testWidgets('one product owns the catalogue width', (tester) async {
+    testWidgets('one product is the half-row tile Home gives it', (tester) async {
       final backend = _Backend(
         listings: [
           _listing('l1', 'Airtel 5G router', 1800, 'Electronics',
@@ -188,12 +188,25 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
       await tester.pumpAndSettle();
       expect(find.byType(StoreProductCard), findsOneWidget);
-      // The single card is not squeezed into a two-column cell...
-      expect(find.byType(SliverGrid), findsNothing);
-      // ...it spans the catalogue (390 wide phone, 12dp sides).
-      final cardWidth = tester.getSize(find.byType(StoreProductCard)).width;
-      expect(cardWidth, greaterThan(390 * 0.8));
-      expect(cardWidth, closeTo(390 - 24, 2));
+      // It is a cell of the same two-column grid a bigger store and Home
+      // use, not a card laid across the row: a lone product's photo used to
+      // be as wide as the screen, and as tall as it.
+      final grid = tester.widget<SliverGrid>(find.byType(SliverGrid));
+      expect(
+          (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+              .crossAxisCount,
+          2);
+      // Half the catalogue (390 wide phone, 12dp sides, a 12dp gap), on the
+      // left, as tall as a tile of that width is.
+      final card = tester.getRect(find.byType(StoreProductCard));
+      expect(card.width, closeTo((390 - 24 - 12) / 2, 2));
+      expect(card.left, closeTo(12, 1));
+      expect(
+          card.height,
+          closeTo(
+              card.width * StoreProductCard.imageShare +
+                  StoreProductCard.textBlock,
+              2));
       // A lone category is not navigation: no rail.
       expect(find.text('Shop by Category'), findsNothing);
       // And the catalogue sky stays calm behind the product.
@@ -203,6 +216,29 @@ void main() {
                   find.byType(ConstellationBackground))
               .intensity,
           lessThan(1.0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('one product on a tablet is still a two-column tile',
+        (tester) async {
+      final backend = _Backend(
+        listings: [
+          _listing('l1', 'Airtel 5G router', 1800, 'Electronics'),
+        ],
+        categories: [
+          {'name': 'Electronics', 'count': 1},
+        ],
+      );
+      await _pumpStore(tester, backend, size: const Size(800, 1280));
+
+      // A wide screen adds columns for a bigger catalogue (below), but one
+      // product never spreads across a tablet: two columns, the same tile.
+      expect(find.byType(StoreProductCard), findsOneWidget);
+      final grid = tester.widget<SliverGrid>(find.byType(SliverGrid));
+      expect(
+          (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+              .crossAxisCount,
+          2);
       expect(tester.takeException(), isNull);
     });
 

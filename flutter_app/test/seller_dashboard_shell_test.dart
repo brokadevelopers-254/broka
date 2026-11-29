@@ -290,6 +290,145 @@ void main() {
     expect(find.descendant(of: bareThumb, matching: find.text('📱')), findsOneWidget);
   });
 
+  // The card was a 46dp photo among 9-11px labels, a full-width green notice,
+  // and four buttons that wrapped onto a second line on a phone - at a
+  // narrow width and a large text size the row overflowed by 44px, which
+  // nothing caught, because every test here opened the tab with no products.
+  group('a product card', () {
+    Map<String, dynamic> listing(String id, String name, {Map<String, dynamic>? extra, num price = 1500}) => {
+          'id': id, 'name': name, 'category': 'Electronics', 'price': price,
+          'listing_type': 'direct', 'status': 'active', 'seller_id': 'seller-1', 'views': 20,
+          ...?extra,
+        };
+
+    Future<void> openProducts(WidgetTester tester, List<Map<String, dynamic>> listings) async {
+      setFakeRoute((uri) {
+        if (uri.path == '/auth/user/seller-1') return {'id': 'seller-1', 'name': 'Grace Akinyi'};
+        if (uri.path == '/pricing/launch-offers') {
+          return {
+            'listing_free': {'limit': 0, 'claimed': 0, 'remaining': 0, 'free_days': 60},
+            'store_free': {'limit': 0, 'claimed': 0, 'remaining': 0, 'free_days': 60},
+          };
+        }
+        if (uri.path == '/listings/') return listings;
+        if (uri.path == '/stores/mine') return const FakeResponse(null);
+        return null;
+      });
+      await tester.pumpWidget(const MaterialApp(home: SellerDashboardScreen(animateBackground: false)));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('dashboard-tab-1')));
+      await _settle(tester);
+    }
+
+    testWidgets('puts what can be done to it in one row, Delete last', (tester) async {
+      await openProducts(tester, [listing('listing-7', 'Samsung A54')]);
+
+      final insights = tester.getRect(find.byKey(const Key('view-insights-listing-7')));
+      final photos = tester.getRect(find.byKey(const Key('change-photos-listing-7')));
+      final price = tester.getRect(find.byKey(const Key('change-price-listing-7')));
+      final delete = tester.getRect(find.byKey(const Key('delete-listing-listing-7')));
+      // One line, in this order: Delete used to wrap onto a second one.
+      expect(photos.top, insights.top);
+      expect(price.top, insights.top);
+      expect(delete.top, insights.top);
+      expect(insights.right, lessThanOrEqualTo(photos.left));
+      expect(photos.right, lessThanOrEqualTo(price.left));
+      expect(price.right, lessThanOrEqualTo(delete.left));
+      for (final r in [insights, photos, price, delete]) {
+        expect(r.height, greaterThanOrEqualTo(48), reason: 'a target a thumb can hit');
+      }
+      expect(find.text('Insights'), findsOneWidget);
+      expect(find.text('Photos'), findsOneWidget);
+      expect(find.text('Price'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+    });
+
+    testWidgets("an auction's price is one of its terms, so it has no Price action",
+        (tester) async {
+      await openProducts(tester, [
+        listing('listing-a', 'Vintage watch', extra: {'listing_type': 'auction'}),
+      ]);
+      expect(find.byKey(const Key('change-price-listing-a')), findsNothing);
+      expect(find.byKey(const Key('change-photos-listing-a')), findsOneWidget);
+      expect(find.byKey(const Key('delete-listing-listing-a')), findsOneWidget);
+    });
+
+    testWidgets('opens the insights for that product', (tester) async {
+      final opened = <Object?>[];
+      setFakeRoute((uri) {
+        if (uri.path == '/auth/user/seller-1') return {'id': 'seller-1', 'name': 'Grace Akinyi'};
+        if (uri.path == '/listings/') return [listing('listing-7', 'Samsung A54')];
+        if (uri.path == '/stores/mine') return const FakeResponse(null);
+        return null;
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: const SellerDashboardScreen(animateBackground: false),
+        onGenerateRoute: (settings) {
+          if (settings.name == '/listing-insights') opened.add(settings.arguments);
+          return MaterialPageRoute(builder: (_) => const SizedBox());
+        },
+      ));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('dashboard-tab-1')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('view-insights-listing-7')));
+      await _settle(tester);
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('leads with the price, and counts what the seller has', (tester) async {
+      await openProducts(tester, [
+        listing('l1', 'Samsung A54', price: 32000, extra: {'is_featured': true}),
+        listing('l2', 'JBL Flip 6', price: 15000),
+      ]);
+      // The header: how many, how many live, how many featured.
+      expect(find.text('2 products'), findsOneWidget);
+      expect(find.text('2 active'), findsOneWidget);
+      expect(find.text('1 featured'), findsOneWidget);
+      expect(find.byKey(const Key('products-list-product')), findsOneWidget);
+      // The card: the price at 17px, the product's views and its standing as chips.
+      expect(find.text('KES 32,000'), findsOneWidget);
+      final price = tester.widget<Text>(find.text('KES 32,000'));
+      expect(price.style!.fontSize, greaterThanOrEqualTo(16));
+      expect(find.text('Featured'), findsOneWidget);
+      expect(find.text('20'), findsNWidgets(2), reason: 'views, one chip each');
+    });
+
+    testWidgets('says "1 product", not "1 products"', (tester) async {
+      await openProducts(tester, [listing('l1', 'Samsung A54')]);
+      expect(find.text('1 product'), findsOneWidget);
+      expect(find.text('1 products'), findsNothing);
+    });
+
+    testWidgets('nothing overflows on a 320dp phone at a large text size, with products',
+        (tester) async {
+      tester.view.physicalSize = const Size(320 * 2, 640 * 2);
+      tester.view.devicePixelRatio = 2.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await openProducts(tester, [
+        listing('l1', 'Airtel 5G router with a long descriptive product name', extra: {
+          'is_featured': true,
+          'time_left': {'status': 'store_covered', 'label': 'Live via store plan'},
+        }),
+        listing('l2', 'Vintage watch', extra: {'listing_type': 'auction', 'views': 12345}),
+        listing('l3', 'Oraimo Spacebuds', extra: {
+          'sold_out': true, 'reported_sold_out': true, 'reported_at': '2026-11-13T09:00:00',
+        }),
+      ]);
+      expect(find.text('Airtel 5G router with a long descriptive product name'),
+          findsOneWidget);
+      // The tab's own cards and header. (The Overview tab's 0.6px label
+      // overflow at this size predates this and is not on this tab.)
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('deleting a product', () {
     Map<String, dynamic> listing(String id, String name) => {
           'id': id, 'name': name, 'category': 'Electronics', 'price': 32000,

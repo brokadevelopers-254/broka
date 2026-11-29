@@ -435,10 +435,16 @@ class _OfferRow extends StatelessWidget {
 /// from one whose deadline simply was not rendered. [onRenew] appears
 /// only when the deadline needs one (ending/offline and not store-covered).
 class ListingTimeLeftRow extends StatelessWidget {
-  const ListingTimeLeftRow({super.key, required this.timeLeft, this.onRenew});
+  const ListingTimeLeftRow({super.key, required this.timeLeft, this.onRenew, this.dense = false});
 
   final TimeLeft? timeLeft;
   final VoidCallback? onRenew;
+
+  /// For a row that sits inside a product card: a lighter tint with no
+  /// outline, so a long line like "Live via your store plan - no listing
+  /// fee, no own deadline" doesn't out-shout the product above it. The
+  /// words and colours are the same.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -479,18 +485,22 @@ class ListingTimeLeftRow extends StatelessWidget {
     };
     return Container(
       key: const Key('listing-time-left-row'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: dense ? 11 : 10, vertical: dense ? 7 : 8),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withOpacity(0.35)),
+        color: color.withOpacity(dense ? 0.07 : 0.08),
+        borderRadius: BorderRadius.circular(dense ? 12 : 10),
+        border: dense ? null : Border.all(color: color.withOpacity(0.35)),
       ),
       child: Row(children: [
-        Icon(icon, size: 15, color: color),
+        Icon(icon, size: dense ? 14 : 15, color: color),
         const SizedBox(width: 7),
         Expanded(
           child: Text(text,
-              style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w700, height: 1.3)),
+              style: TextStyle(
+                  color: color,
+                  fontSize: 11.5,
+                  fontWeight: dense ? FontWeight.w600 : FontWeight.w700,
+                  height: 1.3)),
         ),
         if (onRenew != null && t != null && t.needsAttention && !t.isStoreCovered)
           TextButton(

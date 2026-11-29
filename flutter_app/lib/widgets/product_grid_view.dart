@@ -3,8 +3,10 @@
 // Owns pagination, pull-to-refresh, skeleton loading, and the empty state;
 // callers only supply a page fetcher. Fixed two columns everywhere by
 // default; a store catalogue opts into the responsive layout with
-// `adaptToItemCount: true` (one product owns the row, wider screens gain
-// columns) while every other caller keeps the exact grid it always had.
+// `adaptToItemCount: true` (wider screens gain columns) while every other
+// caller keeps the exact grid it always had. A phone is two across either
+// way, and a lone product is the half-row tile Home gives it - it used to
+// take the whole row in a store, a photo as tall as the screen.
 //
 // Home collapsing-scroll pass (2026-09-18, brief §3): this can now render
 // either as a self-contained scrollable (the original behaviour, unchanged
@@ -172,19 +174,14 @@ class ProductGridView extends StatefulWidget {
   /// keeps the exact historical behaviour: a fixed two-column grid on every
   /// screen, so every existing marketplace caller is unaffected.
   ///
-  /// True: one item renders full-width (capped at [singleItemMaxWidth] and
-  /// centred on wide screens) instead of leaving half the catalogue empty;
-  /// two or more items use two columns on phones and step up to
-  /// [maxCrossAxisCount] on larger screens.
+  /// True: two columns on phones and, from 700dp, up to [maxCrossAxisCount]
+  /// on larger screens. Never fewer than two, so one item is the same tile
+  /// it is on Home (half the row) - not a card as wide as the screen.
   final bool adaptToItemCount;
 
-  /// Widest a lone item may grow before it centres. Full-bleed on phones,
-  /// a calm centred card on tablets.
-  final double singleItemMaxWidth;
-
-  /// Column ceiling for the responsive layout. The floor is always 2 for
-  /// two or more items (the marketplace's familiar density); wide screens
-  /// add columns up to this. Ignored unless [adaptToItemCount] is true.
+  /// Column ceiling for the responsive layout. The floor is always 2 (the
+  /// marketplace's familiar density); wide screens add columns up to this.
+  /// Ignored unless [adaptToItemCount] is true.
   final int maxCrossAxisCount;
 
   const ProductGridView({
@@ -200,7 +197,6 @@ class ProductGridView extends StatefulWidget {
     this.itemTextBlock,
     this.itemImageShare,
     this.adaptToItemCount = false,
-    this.singleItemMaxWidth = 560,
     this.maxCrossAxisCount = 4,
     this.cache,
     this.itemId,
@@ -510,13 +506,14 @@ class _ProductGridViewState extends State<ProductGridView> {
   // the extra height goes where §7 says it should, into the image.
   //
   // Columns for the current content. Fixed at 2 unless the responsive
-  // store layout is opted in: a lone product gets the whole row, and
-  // wider screens add columns up to [maxCrossAxisCount]. Columns never
-  // exceed the loaded items, so a two-product store never shows a row of
-  // two plus a hole.
+  // store layout is opted in, where wider screens add columns up to
+  // [maxCrossAxisCount]. Columns never exceed the loaded items, so a
+  // three-product store on a tablet never shows a row of three plus a hole
+  // - but never drop below the marketplace's two either: a one-product
+  // store showed that product across the whole row, a photo as tall as the
+  // screen, where Home shows it as the half-row tile it is everywhere else.
   int _crossAxisCount(BuildContext context, int itemCount) {
     if (!widget.adaptToItemCount) return 2;
-    if (itemCount <= 1) return 1;
     final width = MediaQuery.sizeOf(context).width - widget.padding.horizontal;
     final ceiling = widget.maxCrossAxisCount < 2 ? 2 : widget.maxCrossAxisCount;
     final roomy = width >= 1024 && ceiling >= 4
@@ -524,19 +521,15 @@ class _ProductGridViewState extends State<ProductGridView> {
         : width >= 700 && ceiling >= 3
             ? 3
             : 2;
-    return roomy > itemCount ? itemCount : roomy;
+    final loaded = itemCount < 2 ? 2 : itemCount;
+    return roomy > loaded ? loaded : roomy;
   }
 
   double _childAspectRatio(BuildContext context, int columns) {
     final width = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
-    var cardWidth =
+    final cardWidth =
         (width - widget.padding.horizontal - _crossAxisSpacing * (columns - 1)) / columns;
-    // A lone card is capped and centred; size its tile from the capped
-    // width so the photo keeps its proportions on tablets.
-    if (columns == 1 && widget.adaptToItemCount && cardWidth > widget.singleItemMaxWidth) {
-      cardWidth = widget.singleItemMaxWidth;
-    }
     if (cardWidth <= 0) return 0.68;
     final textBlock = widget.itemTextBlock ?? _cardTextBlock;
     final imageShare = widget.itemImageShare ?? _cardImageShare;
@@ -550,25 +543,6 @@ class _ProductGridViewState extends State<ProductGridView> {
       mainAxisSpacing: _mainAxisSpacing,
       crossAxisSpacing: _crossAxisSpacing,
       childAspectRatio: _childAspectRatio(context, columns),
-    );
-  }
-
-  /// A lone product owns the row: full-bleed on phones, capped and centred
-  /// on tablets — never half a row beside empty space. The card lays out
-  /// with an [Expanded] photo, so it needs a bounded height: the tile
-  /// ratio gives it one, exactly as the grid would.
-  Widget _singleCard(BuildContext context) {
-    return SliverToBoxAdapter(
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: widget.singleItemMaxWidth),
-          child: AspectRatio(
-            aspectRatio: _childAspectRatio(context, 1),
-            child: _card(0),
-          ),
-        ),
-      ),
     );
   }
 
@@ -630,7 +604,7 @@ class _ProductGridViewState extends State<ProductGridView> {
           gridDelegate: _gridDelegate(context, columns),
           delegate: SliverChildBuilderDelegate(
             (_, __) => const ProductCardSkeleton(),
-            childCount: columns == 1 ? 3 : 6,
+            childCount: 6,
           ),
         ),
       );
@@ -648,24 +622,6 @@ class _ProductGridViewState extends State<ProductGridView> {
       return SliverFillRemaining(
         hasScrollBody: false,
         child: Center(child: _emptyState(context)),
-      );
-    }
-    // A lone product owns the row instead of rattling around in half of
-    // one; everything else flows through the column-aware grid below.
-    if (widget.adaptToItemCount && _items.length == 1) {
-      return SliverPadding(
-        padding: widget.padding,
-        sliver: SliverMainAxisGroup(
-          slivers: [
-            _singleCard(context),
-            SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, _) => _footer(),
-                childCount: 1,
-              ),
-            ),
-          ],
-        ),
       );
     }
     final columns = _crossAxisCount(context, _items.length);

@@ -2408,38 +2408,71 @@ class _SellerDashboardScreenState extends State<SellerDashboardScreen>
     );
   }
 
+  /// What the tab opens with: a title with the way to list another product,
+  /// and under it how many products, how many are live and how many featured
+  /// as three small chips. The counts were a 10px caps label over a 12px
+  /// grey line, and "+ List Product" 11px white on a dim gradient - the one
+  /// button on the tab that starts something.
   Widget _buildProductsHeader() => Padding(
     padding: const EdgeInsets.only(bottom: 16),
-    child: Row(children: [
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('$_productCount PRODUCT${_productCount == 1 ? "" : "S"}',
-            style: const TextStyle(color: BrokaColors.textMid, fontSize: 10,
-                fontWeight: FontWeight.w700, letterSpacing: 1.4)),
-        const SizedBox(height: 2),
-        Text('$_activeCount active · $_featuredCount featured',
-            style: const TextStyle(color: BrokaColors.textMid, fontSize: 12)),
-      ])),
-      PressableScale(
-        onTap: () => Navigator.pushNamed(context, '/sell'),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [BrokaColors.gold, BrokaColors.goldDim]),
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: [BoxShadow(color: BrokaColors.gold.withOpacity(0.25), blurRadius: 8)]),
-          child: const Text('+ List Product',
-              style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)))),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        // Scaled down, not cut short: beside the button on a 320dp phone at
+        // a large text size this was "Your p...".
+        const Expanded(child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text('Your products',
+                maxLines: 1,
+                style: TextStyle(color: BrokaColors.textHigh,
+                    fontSize: 20, fontWeight: FontWeight.w900)))),
+        const SizedBox(width: 12),
+        PressableScale(
+          key: const Key('products-list-product'),
+          onTap: () => Navigator.pushNamed(context, '/sell'),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [BrokaColors.gold, BrokaColors.neonBlue]),
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [
+                BoxShadow(
+                    color: BrokaColors.gold.withOpacity(0.30),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4)),
+              ]),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.add_rounded, size: 18, color: Colors.white),
+              SizedBox(width: 4),
+              Text('List product',
+                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
+            ]))),
+      ]),
+      const SizedBox(height: 10),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        _ProductChip(
+            icon: Icons.inventory_2_outlined,
+            text: '$_productCount ${_productCount == 1 ? 'product' : 'products'}',
+            color: BrokaColors.textHigh),
+        _ProductChip(
+            icon: Icons.check_circle_outline_rounded,
+            text: '$_activeCount active',
+            color: BrokaColors.neonGreen),
+        _ProductChip(
+            icon: Icons.star_outline_rounded,
+            text: '$_featuredCount featured',
+            color: BrokaColors.neonCyan),
+      ]),
     ]),
   );
 
-  /// The listing's actual photo, same 46dp tile the category icon filled -
-  /// like the inbox's listing image, not a replacement for it. The backend's
-  /// `cover` already encodes the card choice (the showcase when there is
-  /// one, else the first photo); stored asset photos, the showcase URL and
-  /// legacy base64 follow, in that order. Anything missing or unreadable
-  /// falls back to the category emoji, which is also what a listing with no
-  /// photo at all shows.
-  Widget _buildProductThumb(Listing l) {
+  /// The listing's actual photo, [size] square - like the inbox's listing
+  /// image, not a replacement for it. The backend's `cover` already encodes
+  /// the card choice (the showcase when there is one, else the first photo);
+  /// stored asset photos, the showcase URL and legacy base64 follow, in that
+  /// order. Anything missing or unreadable falls back to the category emoji,
+  /// which is also what a listing with no photo at all shows.
+  Widget _buildProductThumb(Listing l, {double size = 46}) {
     String? primary;
     final fallbacks = <String?>[];
     final cover = l.cover;
@@ -2465,40 +2498,49 @@ class _SellerDashboardScreenState extends State<SellerDashboardScreen>
     }
     return Container(
       key: Key('product-thumb-${l.id}'),
-      width: 46,
-      height: 46,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
           color: BrokaColors.gold.withOpacity(0.11),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(size * 0.26),
           border: Border.all(color: BrokaColors.gold.withOpacity(0.20))),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(size * 0.26 - 1),
         child: BrokaImage(
           primary,
           fallbacks: fallbacks,
-          width: 46,
-          height: 46,
-          placeholder: Center(child: Text(l.emoji, style: const TextStyle(fontSize: 22))),
+          width: size,
+          height: size,
+          placeholder: Center(child: Text(l.emoji, style: TextStyle(fontSize: size * 0.48))),
         ),
       ),
     );
   }
 
+  /// One product, laid out so the eye finds the product first: its photo,
+  /// its name and its price, then how it is doing as chips, and only then
+  /// what can be done to it. It was a 46dp photo among 9-11px labels, a
+  /// full-width green notice with a border, and four differently coloured
+  /// buttons that wrapped onto a second line.
   Widget _buildProductCard(Listing l) {
     final isExpanded = _expanded[l.id] ?? false;
     final label      = _dealLabel(l);
     final colour     = _dealColour(label);
     final boost      = _boostStatusMap[l.id];
     final featured   = l.isFeatured || (boost?['is_featured'] as bool? ?? false);
+    final listed     = l.createdAt != null ? 'Listed ${_timeAgo(l.createdAt!)}' : 'Recently listed';
+    // A 320dp phone leaves ~170dp beside an 80dp photo: the chips then took
+    // a line each. A smaller photo gives them back the room.
+    final photo      = MediaQuery.sizeOf(context).width < 360 ? 64.0 : 80.0;
 
     return AnimatedBuilder(
       animation: _glow,
       builder: (_, child) => Container(
-        margin: const EdgeInsets.only(bottom: 12),
+        margin: const EdgeInsets.only(bottom: 14),
         decoration: BoxDecoration(
           gradient: const LinearGradient(colors: BrokaColors.cardGradColors,
               begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: l.reportedSoldOut
                 ? BrokaColors.danger.withOpacity(0.55)
@@ -2506,15 +2548,20 @@ class _SellerDashboardScreenState extends State<SellerDashboardScreen>
                     ? BrokaColors.neonCyan.withOpacity(0.38 + 0.14 * _glow.value)
                     : BrokaColors.border,
             width: featured || l.reportedSoldOut ? 1.5 : 1),
-          boxShadow: featured ? [BoxShadow(
-              color: BrokaColors.neonCyan.withOpacity(0.06 + 0.04 * _glow.value),
-              blurRadius: 20)] : null),
+          boxShadow: featured
+              ? [BoxShadow(
+                  color: BrokaColors.neonCyan.withOpacity(0.06 + 0.04 * _glow.value),
+                  blurRadius: 20)]
+              : [BoxShadow(
+                  color: Colors.black.withOpacity(0.28),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6))]),
         child: child,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         child: Column(children: [
-          // ── Card header ─────────────────────────────────────────────────────
+          // ── Photo, name, price, standing ────────────────────────────────────
           // The most-tapped element on this tab - expanding a listing.
           // PressableScale sets HitTestBehavior.opaque itself.
           PressableScale(
@@ -2529,73 +2576,43 @@ class _SellerDashboardScreenState extends State<SellerDashboardScreen>
               }
             },
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-              child: Row(children: [
-                _buildProductThumb(l),
-                const SizedBox(width: 12),
+              padding: const EdgeInsets.fromLTRB(14, 14, 10, 12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _buildProductThumb(l, size: photo),
+                SizedBox(width: photo < 80 ? 12 : 14),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(l.name, style: const TextStyle(
-                      color: BrokaColors.textHigh, fontWeight: FontWeight.w700, fontSize: 14),
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                  const SizedBox(height: 5),
-                  Row(children: [
-                    Text(l.category, style: const TextStyle(
-                        color: BrokaColors.textMid, fontSize: 11)),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: colour.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: colour.withOpacity(0.30))),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(_dealIcon(label), color: colour, size: 9),
-                        const SizedBox(width: 3),
-                        Text(label, style: TextStyle(
-                            color: colour, fontSize: 9, fontWeight: FontWeight.w800)),
-                      ])),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: Text(l.name,
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: BrokaColors.textHigh,
+                            fontWeight: FontWeight.w800, fontSize: 15.5, height: 1.2))),
+                    const SizedBox(width: 4),
+                    Icon(isExpanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                        color: BrokaColors.textMid, size: 24),
                   ]),
+                  const SizedBox(height: 3),
+                  Text(l.formattedPrice, style: const TextStyle(
+                      color: BrokaColors.gold, fontWeight: FontWeight.w900, fontSize: 17)),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    _ProductChip(icon: _dealIcon(label), text: label, color: colour),
+                    if (featured)
+                      const _ProductChip(
+                          icon: Icons.star_rounded, text: 'Featured', color: BrokaColors.neonCyan),
+                    _ProductChip(
+                        icon: Icons.visibility_rounded,
+                        text: '${l.views}',
+                        color: BrokaColors.neonBlue),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text('${l.category} · $listed',
+                      maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5)),
                 ])),
-                const SizedBox(width: 10),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Row(children: [
-                    const Icon(Icons.visibility_rounded, size: 11, color: BrokaColors.neonBlue),
-                    const SizedBox(width: 3),
-                    Text('${l.views}', style: const TextStyle(
-                        color: BrokaColors.neonBlue, fontWeight: FontWeight.w800, fontSize: 14)),
-                  ]),
-                  const SizedBox(height: 5),
-                  if (featured)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: BrokaColors.neonCyan.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: BrokaColors.neonCyan.withOpacity(0.40))),
-                      child: const Text('FEATURED', style: TextStyle(
-                          color: BrokaColors.neonCyan, fontSize: 8,
-                          fontWeight: FontWeight.w800, letterSpacing: 0.8))),
-                  const SizedBox(height: 4),
-                  Icon(isExpanded
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                      color: BrokaColors.textLow, size: 20),
-                ]),
               ]),
             ),
-          ),
-          // ── Price + age row ──────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-            child: Row(children: [
-              const Icon(Icons.sell_rounded, size: 11, color: BrokaColors.textLow),
-              const SizedBox(width: 4),
-              Text(l.formattedPrice, style: const TextStyle(
-                  color: BrokaColors.gold, fontWeight: FontWeight.w700, fontSize: 12)),
-              const Spacer(),
-              Text(l.createdAt != null ? 'Listed ${_timeAgo(l.createdAt!)}' : 'Recently listed',
-                  style: const TextStyle(color: BrokaColors.textMid, fontSize: 10)),
-            ]),
           ),
           // ── Marked unavailable by a buyer ───────────────────────────────────
           // Hidden from every buyer until the seller answers; the text they
@@ -2610,122 +2627,71 @@ class _SellerDashboardScreenState extends State<SellerDashboardScreen>
             child: ListingTimeLeftRow(
               timeLeft: l.timeLeft,
               onRenew: () => _renewListing(l),
+              dense: true,
             ),
           ),
-          // ── Per-listing insights ─────────────────────────────────────────────
+          // ── What can be done to it ───────────────────────────────────────────
           //
-          // Its own labelled target rather than something buried in the
-          // expanded body: this is the screen that answers "why isn't this
-          // one selling", which is the question a seller opens the app with.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-              PressableScale(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    Navigator.pushNamed(context, '/listing-insights', arguments: l);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 14),
-                    decoration: BoxDecoration(
-                      color: BrokaColors.neonBlue.withOpacity(0.10),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: BrokaColors.neonBlue.withOpacity(0.32)),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.insights_rounded,
-                            size: 14, color: BrokaColors.neonBlue),
-                        SizedBox(width: 6),
-                        Text('View insights',
-                            style: TextStyle(color: BrokaColors.neonBlue,
-                                fontSize: 12, fontWeight: FontWeight.w700)),
-                      ],
-                    ),
-                  ),
-                ),
-              // Photos, beside Price: the two things a seller changes on a
-              // listing that isn't selling. Photos are unlimited and
-              // unrestricted, so this sits outside the auction check below.
-              //
-              // A Wrap, not a Row: with four actions a narrow phone ran out
-              // of width and Flutter threw the overflow stripe over them.
-              Semantics(
-                button: true,
-                label: 'Change the photos of ${l.name}',
-                child: PressableScale(
-                  key: Key('change-photos-${l.id}'),
-                  onTap: () => _changePhotos(l),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: BrokaColors.neonCyan.withOpacity(0.10),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: BrokaColors.neonCyan.withOpacity(0.35)),
-                    ),
-                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.photo_camera_outlined, size: 14, color: BrokaColors.neonCyan),
-                      SizedBox(width: 5),
-                      Text('Photos', style: TextStyle(color: BrokaColors.neonCyan,
-                          fontSize: 12, fontWeight: FontWeight.w700)),
-                    ]),
-                  ),
-                ),
-              ),
+          // Insights is its own labelled target rather than something buried
+          // in the expanded body: this is the screen that answers "why isn't
+          // this one selling", which is the question a seller opens the app
+          // with. Photos and Price are the two things a seller changes on a
+          // listing that isn't selling. Delete is last, in red, set off by a
+          // rule: findable, not the obvious tap.
+          //
+          // One row of equal cells (an icon over its word), not a Wrap of
+          // chips: four actions on a narrow phone broke onto a second line
+          // and Delete sat alone under the others.
+          Container(
+            margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            decoration: BoxDecoration(
+              color: Colors.black.withOpacity(0.20),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withOpacity(0.06)),
+            ),
+            child: Row(children: [
+              Expanded(child: _ProductAction(
+                key: Key('view-insights-${l.id}'),
+                icon: Icons.insights_rounded,
+                label: 'Insights',
+                color: BrokaColors.neonBlue,
+                semantics: 'See insights for ${l.name}',
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Navigator.pushNamed(context, '/listing-insights', arguments: l);
+                },
+              )),
+              const _ProductActionRule(),
+              Expanded(child: _ProductAction(
+                key: Key('change-photos-${l.id}'),
+                icon: Icons.photo_camera_outlined,
+                label: 'Photos',
+                color: BrokaColors.neonCyan,
+                semantics: 'Change the photos of ${l.name}',
+                onTap: () => _changePhotos(l),
+              )),
               // An auction's starting price is one of its terms, changed
               // with the rest of them before bidding (PATCH /auctions/{id}/terms).
-              if (l.listingType != 'auction')
-                Semantics(
-                  button: true,
-                  label: 'Change the price of ${l.name}',
-                  child: PressableScale(
-                    key: Key('change-price-${l.id}'),
-                    onTap: () => _changePrice(l),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: BrokaColors.gold.withOpacity(0.10),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: BrokaColors.gold.withOpacity(0.35)),
-                      ),
-                      child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.sell_outlined, size: 14, color: BrokaColors.gold),
-                        SizedBox(width: 5),
-                        Text('Price', style: TextStyle(color: BrokaColors.gold,
-                            fontSize: 12, fontWeight: FontWeight.w700)),
-                      ]),
-                    ),
-                  ),
-                ),
-              // Smaller and red, beside the thing a seller taps most: it
-              // should be findable, not the obvious tap.
-              Semantics(
-                button: true,
-                label: 'Delete ${l.name}',
-                child: PressableScale(
-                  key: Key('delete-listing-${l.id}'),
-                  onTap: () => _deleteListing(l),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: BrokaColors.danger.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: BrokaColors.danger.withOpacity(0.35)),
-                    ),
-                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.delete_outline_rounded, size: 14, color: BrokaColors.danger),
-                      SizedBox(width: 5),
-                      Text('Delete', style: TextStyle(color: BrokaColors.danger,
-                          fontSize: 12, fontWeight: FontWeight.w700)),
-                    ]),
-                  ),
-                ),
-              ),
+              if (l.listingType != 'auction') ...[
+                const _ProductActionRule(),
+                Expanded(child: _ProductAction(
+                  key: Key('change-price-${l.id}'),
+                  icon: Icons.sell_outlined,
+                  label: 'Price',
+                  color: BrokaColors.gold,
+                  semantics: 'Change the price of ${l.name}',
+                  onTap: () => _changePrice(l),
+                )),
+              ],
+              const _ProductActionRule(),
+              Expanded(child: _ProductAction(
+                key: Key('delete-listing-${l.id}'),
+                icon: Icons.delete_outline_rounded,
+                label: 'Delete',
+                color: BrokaColors.danger,
+                semantics: 'Delete ${l.name}',
+                onTap: () => _deleteListing(l),
+              )),
             ]),
           ),
           // ── Expanded analytics body ──────────────────────────────────────────
@@ -3299,6 +3265,98 @@ class _SellerDashboardScreenState extends State<SellerDashboardScreen>
 // ══════════════════════════════════════════════════════════════════════════════
 
 // ── Radial Gauge (for stat cards) ────────────────────────────────────────────
+/// A small pill on a product card: an icon and a short word or number in one
+/// colour - its standing (Active, Pending...), Featured, its views, and the
+/// counts over the list.
+class _ProductChip extends StatelessWidget {
+  const _ProductChip({required this.icon, required this.text, required this.color});
+
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withOpacity(0.30)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          // Flexible: in the header the chips share a row with the List
+          // product button, and on a 320dp phone at a large text size the
+          // last one is wider than what is left.
+          Flexible(
+            child: Text(text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w800)),
+          ),
+        ]),
+      );
+}
+
+/// One cell of a product card's action bar: an icon over its word. The word
+/// scales down rather than wrapping or overflowing, so four of them fit a
+/// 320dp phone at a large text size.
+class _ProductAction extends StatelessWidget {
+  const _ProductAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.semantics,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  /// What a screen reader says: the action and which product it is on.
+  final String semantics;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: semantics,
+        excludeSemantics: true,
+        child: PressableScale(
+          onTap: onTap,
+          child: SizedBox(
+            height: 58,
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(height: 3),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label,
+                      maxLines: 1,
+                      style: TextStyle(
+                          color: color, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// The hairline between two cells of the action bar.
+class _ProductActionRule extends StatelessWidget {
+  const _ProductActionRule();
+
+  @override
+  Widget build(BuildContext context) =>
+      Container(width: 1, height: 28, color: Colors.white.withOpacity(0.08));
+}
+
 class _RadialGaugePainter extends CustomPainter {
   final double progress; // 0.0 – 1.0
   final Color  color;
