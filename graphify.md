@@ -1701,6 +1701,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `call_dock_host.dart` — Where a minimised call lives (services/call_dock.dart): above every screen, below nothing.
 - `chat_ambient_background.dart` — BROKA — Ambient constellation background for conversation screens
 - `chat_parts.dart` — BROKA - the pieces every chat screen is built from.
+- `chat_sheets.dart` — BROKA - the sheets the chat opens over itself.
 - `collapsing_screen_header.dart` — lib/widgets/collapsing_screen_header.dart
 - `constellation_background.dart` — BROKA — Constellation Background
 - `country_phone_field.dart` — BROKA — Phone number field with a country-code selector.
@@ -1776,6 +1777,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `chat_media_vault_test.dart` — Chat media vault + receipt watermarks, against the real filesystem.
 - `chat_polish_test.dart` — Chat polish reported from a phone (2026-10-27): the Direct/Zeno switch ate a full-width row (and the Zeno orb clipped its label) - now a co…
 - `chat_screen_memory_test.dart` — The Inbox opens the screen the user was using (2026-10-02).
+- `chat_sheets_test.dart` — The sheets the chat opens over itself (lib/widgets/chat_sheets.dart): the photo preview before sending, the sheet a long-press on a message…
 - `constellation_background_test.dart` — The constellation behind the screens (widgets/constellation_background.dart) must not move when the keyboard opens.
 - `data_saving_test.dart` — Data-saving pass: screens remember what they downloaded.
 - `delivery_nudge_test.dart` — Getting people to let BROKA reach them (2026-10-09).
@@ -1853,6 +1855,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `store_direct_chat_test.dart` — Store conversations are direct chats, not a second messaging product.
 - `store_directory_duplicates_test.dart` — The store directory must show each shop once.
 - `store_directory_test.dart` — The Stores directory is a single-column list of wide cards - the picture on the left of each row, the facts beside it.
+- `store_explainer_test.dart` — The online store's explainer (lib/screens/store_explainer_screen.dart).
 - `store_graphs_and_rating_test.dart` — Distinct store graphs (visits, product views, rating, reviews, response time — one graph each, like the seller dashboard) and the product c…
 - `store_orders_test.dart` — Store orders in the app (backend api/domains/store_orders/): the models, the requests the seller tools send, My Store's Orders tab, the ord…
 - `store_redesign_test.dart` — Premium storefront redesign: the responsive catalogue, the calmer hero, and the upgraded product card.
@@ -2023,7 +2026,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Listing fee: store plans cover their owners' listings, one unit's price, no monthly figures; chats: escrow as a pill, a slim counterpart ro…
+- `CHANGES.md` — Chat photo preview and replies, a store's one product, the dashboard's product cards, and the online store introduction, redesigned (2026-1…
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
