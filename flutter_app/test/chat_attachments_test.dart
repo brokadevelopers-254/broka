@@ -25,6 +25,7 @@ import 'package:broka/services/chat_media_vault.dart';
 import 'package:broka/services/local_chat_store.dart';
 import 'package:broka/widgets/aspect_image.dart';
 import 'package:broka/widgets/chat_parts.dart';
+import 'package:broka/widgets/chat_sheets.dart';
 import 'package:broka/widgets/message_receipt.dart';
 
 import 'support/fake_api.dart';
@@ -254,6 +255,8 @@ void main() {
       expect(gallery.asked?.limit, 10,
           reason: 'the picker is asked for at most what one send takes');
       expect(find.text('3 photos'), findsOneWidget);
+      expect(find.text('To Xavier Bravin'), findsOneWidget,
+          reason: 'the preview says who they go to');
       expect(find.byKey(const ValueKey('preview-thumb-2')), findsOneWidget);
       await tester.enterText(
           find.widgetWithText(TextField, 'Add a caption to the first photo (optional)'),
@@ -613,6 +616,11 @@ void main() {
 
       await tester.longPress(find.text('Yes, come today'));
       await settle(tester);
+      // The sheet quotes the message long-pressed, with who said it.
+      final quoted = find.byType(ChatQuoteCard);
+      expect(quoted, findsOneWidget);
+      expect(find.descendant(of: quoted, matching: find.text('Xavier Bravin')), findsOneWidget);
+      expect(find.descendant(of: quoted, matching: find.text('Yes, come today')), findsOneWidget);
       await tester.tap(find.text('Reply'));
       await settle(tester);
 
@@ -620,6 +628,32 @@ void main() {
       expect(find.descendant(of: preview, matching: find.text('Yes, come today')), findsOneWidget);
       expect(find.descendant(of: preview, matching: find.text('Is it still available?')),
           findsNothing);
+      expect(find.descendant(of: preview, matching: find.text('Replying to Xavier Bravin')),
+          findsOneWidget);
+
+      // × drops the reply.
+      await tester.tap(find.byTooltip('Cancel reply'));
+      await settle(tester);
+      expect(preview, findsNothing);
+    });
+
+    testWidgets('answering your own message says so', (tester) async {
+      final at = DateTime.now().subtract(const Duration(minutes: 5));
+      serve([
+        {'role': 'buyer', 'content': 'Is it still available?', 'id': 'm1', 'created_at': _iso(at)},
+      ]);
+      await tester.pumpWidget(chat());
+      await settle(tester);
+
+      await tester.longPress(find.text('Is it still available?'));
+      await settle(tester);
+      await tester.tap(find.text('Reply'));
+      await settle(tester);
+
+      final preview = find.byKey(const Key('composer-reply-preview'));
+      expect(find.descendant(of: preview, matching: find.text('Replying to yourself')),
+          findsOneWidget);
+      expect(find.textContaining('Replying to You'), findsNothing);
     });
   });
 
