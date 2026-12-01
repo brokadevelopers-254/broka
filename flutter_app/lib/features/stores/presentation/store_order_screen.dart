@@ -26,6 +26,9 @@ import '../../../main.dart' show BrokaColors;
 import '../../../utils/price_format.dart';
 import '../data/repositories/stores_repository.dart';
 import '../domain/models/store_order.dart';
+import 'command_center/command_center.dart';
+import 'widgets/store_order_lifecycle.dart';
+import 'widgets/store_performance.dart' show storeSourceLabel;
 
 /// The most of one product a store may offer (backend pricing.MAX_QUANTITY).
 const _maxQuantity = 1000;
@@ -330,16 +333,21 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
       body: o == null
           ? Center(
               child: _error == null
-                  ? const CircularProgressIndicator(color: BrokaColors.gold)
+                  ? const CircularProgressIndicator(color: CcColors.violet)
                   : Padding(
-                      padding: const EdgeInsets.all(28),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(_error!,
-                            key: const Key('order-load-error'),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: BrokaColors.textMid)),
-                        TextButton(onPressed: _load, child: const Text('Try again')),
-                      ]),
+                      padding: const EdgeInsets.all(24),
+                      child: CcPanel(
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          const CcIconBadge(icon: Icons.cloud_off_rounded, tone: CcTone.warning, size: 44),
+                          const SizedBox(height: 12),
+                          Text(_error!,
+                              key: const Key('order-load-error'),
+                              textAlign: TextAlign.center,
+                              style: CcText.body),
+                          const SizedBox(height: 6),
+                          TextButton(onPressed: _load, child: const Text('Try again')),
+                        ]),
+                      ),
                     ),
             )
           : RefreshIndicator(
@@ -367,48 +375,72 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
 
   Widget _statusCard(StoreOrder o) {
     final deadline = _deadline(o);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: BrokaColors.bgCard.withOpacity(0.6),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: BrokaColors.border.withOpacity(0.8)),
-      ),
+    final needsAction = o.isSeller
+        ? const {StoreOrderStatus.submitted, StoreOrderStatus.confirmed, StoreOrderStatus.preparing}
+            .contains(o.status)
+        : const {StoreOrderStatus.sellerProposedChanges, StoreOrderStatus.awaitingBuyerConfirmation,
+            StoreOrderStatus.delivered}.contains(o.status);
+    final tone = StoreOrderLifecycle.toneOf(o.status, needsAction: needsAction);
+    return CcPanel(
+      key: const Key('order-status-card'),
+      tone: tone,
+      toneStrength: 0.8,
+      glow: needsAction,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(o.statusLabel,
-            key: const Key('order-status-label'),
-            style: const TextStyle(
-                color: BrokaColors.textHigh, fontSize: 18, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 4),
-        Text(
-          [
-            if (o.isSeller && o.buyerName != null) 'From ${o.buyerName}',
-            if (!o.isSeller && o.storeName != null) o.storeName!,
-            if (o.createdAt != null) 'sent ${formatOrderWhen(o.createdAt)}',
-          ].join(' · '),
-          style: const TextStyle(color: BrokaColors.textMid, fontSize: 12.5),
-        ),
+        Row(children: [
+          CcIconBadge(icon: StoreOrderLifecycle.iconOf(o.status), tone: tone, size: 44),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(o.statusLabel,
+                  key: const Key('order-status-label'),
+                  style: CcText.headline.copyWith(fontSize: 19)),
+              const SizedBox(height: 3),
+              Text(
+                [
+                  if (o.isSeller && o.buyerName != null) 'From ${o.buyerName}',
+                  if (!o.isSeller && o.storeName != null) o.storeName!,
+                  if (o.createdAt != null) 'sent ${formatOrderWhen(o.createdAt)}',
+                ].join(' · '),
+                style: CcText.caption.copyWith(color: CcColors.inkSoft),
+              ),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        // Where this order is on its way from request to received.
+        StoreOrderStepper(status: o.status, needsAction: needsAction),
         if (o.isSeller && (o.source != null || o.campaignTitle != null)) ...[
-          const SizedBox(height: 2),
+          const SizedBox(height: 12),
           Text(
             o.campaignTitle != null
                 ? 'Came through your campaign "${o.campaignTitle}"'
-                : 'Came from ${o.source}',
-            style: const TextStyle(color: BrokaColors.textMid, fontSize: 12),
+                : _sourceLine(o.source!),
+            style: CcText.caption,
           ),
         ],
         if (deadline != null) ...[
-          const SizedBox(height: 8),
-          Text(deadline,
-              key: const Key('order-deadline'),
-              style: const TextStyle(color: BrokaColors.warning, fontSize: 12.5, height: 1.4)),
+          const SizedBox(height: 12),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(Icons.timer_outlined, size: 16, color: CcColors.warningInk),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(deadline,
+                  key: const Key('order-deadline'),
+                  style: const TextStyle(color: CcColors.warningInk, fontSize: 12.5, height: 1.4,
+                      fontWeight: FontWeight.w600)),
+            ),
+          ]),
         ],
         if (o.status == StoreOrderStatus.sellerProposedChanges && !o.isSeller) ...[
           const SizedBox(height: 8),
           const Text(
             'The store changed your order. Check every line below - nothing goes ahead '
             'unless you confirm the new details.',
-            style: TextStyle(color: BrokaColors.warning, fontSize: 12.5, height: 1.4),
+            style: TextStyle(color: CcColors.warningInk, fontSize: 12.5, height: 1.4),
           ),
         ],
         if (o.declineReason != null) _reasonLine('Declined', o.declineReason!),
@@ -428,9 +460,8 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
   }
 
   Widget _reasonLine(String label, String text) => Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text('$label: $text',
-            style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, height: 1.4)),
+        padding: const EdgeInsets.only(top: 10),
+        child: Text('$label: $text', style: CcText.bodyStrong.copyWith(fontSize: 12.5)),
       );
 
   String? _deadline(StoreOrder o) {
@@ -465,9 +496,23 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
       StoreOrderAction.cancel,
     ];
     final actions = [for (final a in order) if (o.can(a)) a];
-    return Wrap(spacing: 8, runSpacing: 8, children: [
-      for (var i = 0; i < actions.length; i++)
-        _actionButton(o, actions[i], primary: i == 0),
+    // The next step leads, full width; the others under it; declining and
+    // cancelling last, quiet, so they are never the thumb's first target.
+    const quiet = {StoreOrderAction.decline, StoreOrderAction.cancel};
+    final main = [for (final a in actions) if (!quiet.contains(a)) a];
+    final last = [for (final a in actions) if (quiet.contains(a)) a];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (var i = 0; i < main.length; i++) ...[
+        if (i > 0) const SizedBox(height: 8),
+        _actionButton(o, main[i], primary: i == 0),
+      ],
+      if (last.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.only(top: main.isEmpty ? 0 : 4),
+          child: Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+            for (final a in last) _actionButton(o, a, primary: false),
+          ]),
+        ),
     ]);
   }
 
@@ -493,43 +538,36 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
       return TextButton(
         key: key,
         onPressed: onPressed,
-        style: TextButton.styleFrom(foregroundColor: BrokaColors.danger),
-        child: Text(label),
-      );
-    }
-    if (primary) {
-      return FilledButton(
-        key: key,
-        onPressed: onPressed,
-        style: FilledButton.styleFrom(backgroundColor: BrokaColors.gold, foregroundColor: Colors.black),
+        style: TextButton.styleFrom(foregroundColor: CcColors.dangerInk, minimumSize: const Size(0, 44)),
         child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
       );
     }
-    return OutlinedButton(
+    return CcButton(
       key: key,
+      label: label,
+      icon: primary ? _actionIcon(action) : null,
+      kind: primary ? CcButtonKind.primary : CcButtonKind.secondary,
+      expand: true,
       onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: BrokaColors.textHigh,
-        side: const BorderSide(color: BrokaColors.border),
-      ),
-      child: Text(label),
     );
   }
 
+  static IconData? _actionIcon(StoreOrderAction a) => switch (a) {
+        StoreOrderAction.accept || StoreOrderAction.confirm => Icons.check_rounded,
+        StoreOrderAction.startPreparing => Icons.inventory_rounded,
+        StoreOrderAction.markReady => Icons.storefront_rounded,
+        StoreOrderAction.dispatch => Icons.local_shipping_rounded,
+        StoreOrderAction.markDelivered => Icons.where_to_vote_rounded,
+        StoreOrderAction.confirmReceived => Icons.task_alt_rounded,
+        _ => null,
+      };
+
   Widget _section(String title, List<Widget> children) => Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: BrokaColors.bgCard.withOpacity(0.6),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: BrokaColors.border.withOpacity(0.8)),
-          ),
+        padding: const EdgeInsets.only(bottom: 14),
+        child: CcPanel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title,
-                style: const TextStyle(
-                    color: BrokaColors.textHigh, fontSize: 14.5, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
+            Text(title, style: CcText.titleSmall),
+            const SizedBox(height: 12),
             ...children,
           ]),
         ),
@@ -598,7 +636,7 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
                 '${(i.stockInDeals ?? 0) > 0 ? ', ${i.stockInDeals} in chat deals' : ''}'
                 '${i.reservedQuantity > 0 ? ', ${i.reservedQuantity} set aside for this order' : ''}',
                 key: Key('order-item-stock-${i.id}'),
-                style: const TextStyle(color: BrokaColors.textLow, fontSize: 11.5),
+                style: const TextStyle(color: CcColors.inkFaint, fontSize: 11.5),
               ),
           ]),
         ),
@@ -622,7 +660,9 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
           const SizedBox(width: 12),
           // A long value ("To be confirmed by the store") wraps under itself
           // rather than pushing the label off a narrow phone or large text.
-          Flexible(
+          // Expanded, so every amount ends on the same right edge as the
+          // line totals above it.
+          Expanded(
             flex: 2,
             child: Text(value,
                 key: key,
@@ -742,22 +782,48 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
     return r.actorRole == 'seller' ? 'Reported by the store' : 'Reported by the buyer';
   }
 
-  List<Widget> _history(StoreOrder o) => [
-        for (final e in o.events.reversed)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(e.label,
-                  style: const TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w600)),
-              if (e.note != null)
-                Text(e.note!, style: const TextStyle(color: BrokaColors.textMid, fontSize: 12)),
-              Text(formatOrderWhen(e.createdAt),
-                  style: const TextStyle(color: BrokaColors.textLow, fontSize: 11.5)),
-            ]),
-          ),
-        if (o.events.isEmpty)
-          const Text('Nothing yet.', style: TextStyle(color: BrokaColors.textMid, fontSize: 12.5)),
-      ];
+  List<Widget> _history(StoreOrder o) {
+    final events = o.events.reversed.toList();
+    return [
+      for (var i = 0; i < events.length; i++)
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // The timeline: newest on top, a dot per event.
+            SizedBox(
+              width: 18,
+              child: Column(children: [
+                const SizedBox(height: 4),
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: i == 0 ? CcColors.violet : CcColors.raised,
+                    border: Border.all(color: i == 0 ? CcColors.violetInk : CcColors.hairlineStrong),
+                  ),
+                ),
+                if (i < events.length - 1)
+                  Expanded(child: Container(width: 1.5, color: CcColors.hairlineStrong)),
+              ]),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(events[i].label, style: CcText.bodyStrong.copyWith(fontSize: 13)),
+                  if (events[i].note != null)
+                    Text(events[i].note!, style: CcText.caption.copyWith(color: CcColors.inkSoft)),
+                  Text(formatOrderWhen(events[i].createdAt),
+                      style: CcText.micro.copyWith(color: CcColors.inkFaint)),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+      if (o.events.isEmpty) const Text('Nothing yet.', style: CcText.caption),
+    ];
+  }
 }
 
 /// What each payment report is called and what recording it means.
@@ -1180,3 +1246,15 @@ class _ProposeScreenState extends State<_ProposeScreen> {
     );
   }
 }
+
+/// Where the buyer came from, as the owner would say it: "Came from
+/// WhatsApp", not the server's "whatsapp". A source this app does not know
+/// yet keeps the server's word rather than becoming "Other".
+String _sourceLine(String source) => switch (source) {
+      // No share tag and no referring page (stores/stats.py).
+      'direct' => 'Opened your store link directly',
+      'qr' => 'Came from your QR code',
+      'other' => 'Came from another site or app',
+      _ when storeSourceLabel(source) == 'Other' => 'Came from $source',
+      _ => 'Came from ${storeSourceLabel(source)}',
+    };
