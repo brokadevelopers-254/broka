@@ -1138,19 +1138,23 @@ void main() {
       expect(find.text('Samsung A15'), findsNothing);
     });
 
-    testWidgets('the tabs start below the header, even once it has collapsed', (tester) async {
+    testWidgets('a destination starts below the bar and ends above the navigation, '
+        'even after the Overview was scrolled', (tester) async {
       await openMyStore(tester);
-      // Scrolling the Overview collapses the header to the bar and tabs.
       await tester.drag(find.byKey(const Key('overview-list')), const Offset(0, -600));
       await tester.pumpAndSettle();
       await openProducts(tester);
-      final tabsBottom = tester.getBottomLeft(find.byKey(const Key('my-store-tabs'))).dy;
-      // Add product and the search used to sit under the collapsed header,
-      // out of reach.
-      expect(tester.getTopLeft(find.byKey(const Key('add-product'))).dy,
-          greaterThanOrEqualTo(tabsBottom));
-      expect(tester.getTopLeft(find.byKey(const Key('product-search'))).dy,
-          greaterThanOrEqualTo(tabsBottom));
+      final barBottom = tester.getBottomLeft(find.byKey(const Key('my-store-bar'))).dy;
+      final navTop = tester.getTopLeft(find.byKey(const Key('my-store-tabs'))).dy;
+      // Add product and the search used to sit under a collapsed header,
+      // out of reach; now nothing of a destination may sit under the bar
+      // or the navigation.
+      for (final key in const ['add-product', 'product-search']) {
+        expect(tester.getTopLeft(find.byKey(Key(key))).dy, greaterThanOrEqualTo(barBottom),
+            reason: key);
+        expect(tester.getBottomLeft(find.byKey(Key(key))).dy, lessThanOrEqualTo(navTop),
+            reason: key);
+      }
     });
 
     testWidgets('the Overview points at hidden products and opens them', (tester) async {
@@ -1355,9 +1359,12 @@ void main() {
       tester.state<NavigatorState>(find.byType(Navigator)).pop();
       await tester.pumpAndSettle();
 
-      // ...and from the foot of the Overview.
+      // ...and from the foot of the Overview. dragUntilVisible ends with a
+      // jump; the tap waits for the frame that lays it out, or it lands
+      // where the link was before the jump - under the navigation bar.
       await tester.dragUntilVisible(find.byKey(const Key('seller-dashboard-link')),
           find.byKey(const Key('overview-list')), const Offset(0, -300));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('seller-dashboard-link')));
       await tester.pumpAndSettle();
       expect(opened, ['/seller-dashboard', '/seller-dashboard']);
