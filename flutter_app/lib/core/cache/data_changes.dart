@@ -59,18 +59,18 @@ class DataChanges {
       CacheFeature.homeFeed, CacheFeature.menuListingCount, CacheFeature.dashboardListings,
       CacheFeature.dashboardSummary, CacheFeature.storeSummary, CacheFeature.launchOffers,
       CacheFeature.categoryFeed, CacheFeature.trendingFeed, CacheFeature.storeProducts,
-      CacheFeature.storeInsights,
+      CacheFeature.storeInsights, CacheFeature.storeActivity,
     ],
     DataDomain.account: [CacheFeature.menuAccount, CacheFeature.dashboardProfile],
     DataDomain.store: [
       CacheFeature.storeSummary, CacheFeature.storeStats, CacheFeature.launchOffers,
       CacheFeature.dashboardSummary, CacheFeature.storeDirectory, CacheFeature.storeInsights,
-      CacheFeature.storeProducts,
+      CacheFeature.storeProducts, CacheFeature.storeActivity,
     ],
     DataDomain.deals: [
       CacheFeature.dashboardRevenue, CacheFeature.dashboardMetrics, CacheFeature.dashboardSummary,
       CacheFeature.dashboardProfile, CacheFeature.dashboardListings, CacheFeature.menuAccount,
-      CacheFeature.storeProducts, CacheFeature.storeInsights,
+      CacheFeature.storeProducts, CacheFeature.storeInsights, CacheFeature.storeActivity,
     ],
   };
 

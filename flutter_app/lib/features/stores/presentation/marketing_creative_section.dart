@@ -260,7 +260,7 @@ class _CreativeStudioTabState extends State<_CreativeStudioTab> {
             const SizedBox(height: 4),
             Text(_objective.hint,
                 style: const TextStyle(
-                    color: BrokaColors.textLow, fontSize: 11.5)),
+                    color: CcColors.inkFaint, fontSize: 11.5)),
             const SizedBox(height: 14),
             _StudioStep(number: 4, title: 'Format'),
             Wrap(spacing: 7, runSpacing: 7, children: [
@@ -276,7 +276,7 @@ class _CreativeStudioTabState extends State<_CreativeStudioTab> {
             const SizedBox(height: 4),
             const Text(
                 "Leave it unset and BROKA uses the platform's natural shape.",
-                style: TextStyle(color: BrokaColors.textLow, fontSize: 11.5)),
+                style: TextStyle(color: CcColors.inkFaint, fontSize: 11.5)),
             const SizedBox(height: 14),
             TextField(
               key: const Key('creative-instructions'),
@@ -385,7 +385,7 @@ class _CreativeStudioTabState extends State<_CreativeStudioTab> {
                   : 'Using ${selected.listing.name} and the price in your listing. '
                       'BROKA will not add claims you have not given it.',
               style: const TextStyle(
-                  color: BrokaColors.textLow, fontSize: 11, height: 1.4),
+                  color: CcColors.inkFaint, fontSize: 11, height: 1.4),
             ),
             // The full builder still exists: a whole-store campaign, tone,
             // language and a saved draft are not part of the one-product
@@ -634,7 +634,7 @@ class _ProductTile extends StatelessWidget {
                     ? Container(
                         color: BrokaColors.bgMid,
                         child: const Icon(Icons.image_not_supported_outlined,
-                            color: BrokaColors.textLow, size: 18))
+                            color: CcColors.inkFaint, size: 18))
                     : BrokaImage(image, fit: BoxFit.cover),
               ),
               Padding(
@@ -699,7 +699,7 @@ class _RecentCreative extends StatelessWidget {
                         ? Container(
                             color: BrokaColors.bgMid,
                             child: const Icon(Icons.image_outlined,
-                                color: BrokaColors.textLow, size: 18))
+                                color: CcColors.inkFaint, size: 18))
                         : BrokaImage(image, fit: BoxFit.cover)),
               ),
               const SizedBox(width: 10),

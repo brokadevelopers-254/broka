@@ -157,7 +157,7 @@ class _CampaignsScreenState extends State<_CampaignsScreen> {
                     'Only actions BROKA observed are counted. Impressions, '
                     'reach and ad spend are not measured, so they are not shown.',
                     style: TextStyle(
-                        color: BrokaColors.textLow,
+                        color: CcColors.inkFaint,
                         fontSize: 10.5,
                         height: 1.4),
                   ),
@@ -222,16 +222,12 @@ class _NoCampaigns extends StatelessWidget {
           const _CampaignStep(
               number: 3, text: 'Check it, then share it yourself.'),
           const SizedBox(height: 8),
-          FilledButton.icon(
+          CcButton(
             key: const Key('empty-start-creative'),
             onPressed: onStart,
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('Create a campaign'),
-            style: FilledButton.styleFrom(
-              backgroundColor: _accent,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(0, 44),
-            ),
+            icon: Icons.add_rounded,
+            label: 'Create a campaign',
+            compact: true,
           ),
         ]),
       );
@@ -305,41 +301,27 @@ class _CampaignCard extends StatelessWidget {
     final platforms = campaign.platforms
         .map((p) => CampaignPlatform.parse(p)?.label ?? p)
         .join(' · ');
-    return Material(
-      color: BrokaColors.bgCard.withOpacity(0.6),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: BrokaColors.border.withOpacity(0.8)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: Key('campaign-${campaign.id}'),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(
-                  child: Text(campaign.titleOrObjective,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: BrokaColors.textHigh,
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w700))),
-              const Icon(Icons.chevron_right_rounded,
-                  color: BrokaColors.textMid),
-            ]),
-            const SizedBox(height: 4),
+    return CcPanel(
+      key: Key('campaign-${campaign.id}'),
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: Row(children: [
+        const CcIconBadge(icon: Icons.campaign_rounded, tone: CcTone.brand, size: 40),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(campaign.titleOrObjective,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: CcText.titleSmall),
+            const SizedBox(height: 3),
             Text(
                 [platforms, _dateLabel(campaign.createdAt)]
                     .where((s) => s.isNotEmpty)
                     .join(' · '),
-                style:
-                    const TextStyle(color: BrokaColors.textMid, fontSize: 12)),
+                style: CcText.caption),
             const SizedBox(height: 8),
-            Wrap(spacing: 10, runSpacing: 4, children: [
+            Wrap(spacing: 12, runSpacing: 4, children: [
               _CampaignCount(
                 icon: Icons.visibility_outlined,
                 label: '${campaign.events.visits}',
@@ -359,7 +341,8 @@ class _CampaignCard extends StatelessWidget {
             ]),
           ]),
         ),
-      ),
+        const Icon(Icons.chevron_right_rounded, color: CcColors.inkMuted),
+      ]),
     );
   }
 }

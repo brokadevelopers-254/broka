@@ -543,7 +543,16 @@ void main() {
       await tester.tap(find.text('Orders'));
       await tester.pumpAndSettle();
 
-      expect(backend.calls('GET', '/stores/s1/orders').single.url.queryParameters['group'], 'needs_action');
+      // The Overview's recent activity reads the newest orders of every
+      // group (group=all); the tab itself opens on what waits on the store.
+      expect(
+          backend
+              .calls('GET', '/stores/s1/orders')
+              .where((r) => r.url.queryParameters['group'] != 'all')
+              .single
+              .url
+              .queryParameters['group'],
+          'needs_action');
       expect(find.text('To do · 1'), findsOneWidget);
       expect(find.text('BK-1001 · Amina Wanjiku'), findsOneWidget);
       expect(find.text('Samsung A15 and 1 more'), findsOneWidget);

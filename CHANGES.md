@@ -1,3 +1,79 @@
+# My Store as a command centre: one design system, the five destinations redesigned, Zeno inside the dashboard (2026-12-01)
+
+Asked for: a premium redesign of My Store (Overview, Products, Marketing,
+Orders, Settings) on a reusable design system, with Zeno built into the
+dashboard instead of floating over it and with purposeful motion. Every
+backend call, data contract and business rule stays as it was; no figure is
+invented; an order request is never shown as a sale; nothing suggests BROKA
+handles payments; everything fits 320 to 430dp. `STORE_COMMAND_CENTER.md`
+describes the system.
+
+- **Design system** (`stores/presentation/command_center/`, new). Tokens for
+  surfaces, text, tones, type, spacing, corners, shadows, gradients and icons,
+  and the components every destination is built from: panels, groups and
+  rows, metrics and deltas, buttons and chips, notices, empty states,
+  skeletons, sheets, and three charts. Text that used `BrokaColors.textLow`
+  on these panels (about 1.6:1 against them) uses `CcColors.inkFaint`
+  (about 5:1).
+- **Navigation.** The five destinations were 12px pills in a collapsing
+  header, out of the thumb's reach. They are a bottom navigation bar with
+  counts where something waits (hidden products; requests to answer plus
+  orders to prepare). The bar on top says whether buyers can see the store,
+  on every destination, and holds Zeno and the Seller Dashboard. A sideways
+  swipe no longer changes destination, so it never fights a chart or a row
+  of chips.
+- **Overview.** The store's identity, its open switch and the week's figures
+  lead; then "Needs you", what waits on the owner, each with its action;
+  performance with interactive charts (drag along a chart to read a
+  day); the order funnel, which counts requests and never calls them sales;
+  recent activity (the newest orders, reviews and products, from the existing
+  orders and reviews endpoints, with a note when part of it could not load);
+  reputation, trends, top products and sources; and the sharing tools. The
+  business card and the pictures moved to Settings. Insights now load in a
+  `StoreInsightsController`, at the same pace, polling only while the
+  Overview is on screen.
+- **Products.** Cards with the photo and a state mark on it, the price, views, state
+  and deal badges and the stock line; search, sort and select share one row
+  (on separate rows the second product was below the fold of a 320x568
+  phone); state filters with counts; and a selection bar for bulk archive
+  that offers only what the server will archive.
+- **Marketing.** The Studio opens on Zeno with a three-tool deck (Creative,
+  Campaigns, Meta Ads), and "Plan a promotion": pick where it will be posted
+  and the campaign builder opens with those platforms chosen. The builder,
+  composer and campaign cards use the system's surfaces.
+- **Orders.** A lifecycle strip (New, With buyer, To prepare, On its way,
+  Received) over search, sort and the order groups, now with All. Each card
+  shows its stage, "Not final" or "Agreed", and the answer-by time. The order
+  screen leads with a status card and a five-step stepper (Requested,
+  Answered, Confirmed, Handed over, Received), then the actions as buttons,
+  the totals on one right edge, and the history as a timeline. "Came from
+  whatsapp" says "Came from WhatsApp".
+- **Settings.** The profile card carries the store link (with its lock) and
+  how complete the profile is, with "Show me". The rest is in groups: Orders,
+  Your business, How buyers see it, Where to find you, Your selling, Deleting
+  your store.
+- **Zeno** (`store_zeno.dart`, new). The floating orb is hidden on My Store;
+  Zeno is the bar's button (with a dot when something needs the owner), a
+  strip on the Overview and a chip on Products and Orders. They open one
+  panel: what needs the owner, ideas and what is going well (the server's
+  advice, each tied to a screen the app already has), questions to put to
+  Zeno in the Marketing Studio, and talking or typing to Zeno.
+- **Motion.** Sections rise into place when a destination opens, charts
+  draw in, the navigation's light slides between items, and buttons settle
+  under the finger. With reduced motion on, nothing moves.
+- **Tests.** `store_command_center_test.dart` (new, 12 tests) drives the
+  navigation and its counts, Zeno's panel, a note and a question, the chart
+  read-out, bulk archive, the orders' search, sort and All, planning a
+  promotion, recent activity with a failed part, reduced motion, and Orders,
+  Marketing and Zeno at 320dp and 430dp. Three existing tests changed with
+  the layout: the "tabs start below the header" test checks a destination
+  starts below the bar and ends above the navigation; the Seller Dashboard
+  link test waits for the scroll to settle before tapping; and an orders test
+  ignores the Overview's own `group=all` request when it counts the Orders
+  tab's. The stand-in backend in `test/support/store_fixture.dart` also feeds
+  `test/screenshots/store_command_center.dart`, which draws every destination
+  at 360x780 and 412x915 and is not part of `flutter test`.
+
 # Chat photo preview and replies, a store's one product, the dashboard's product cards, and the online store introduction, redesigned (2026-11-29)
 
 Asked for: sending a photo and replying in the chat to look much better; a

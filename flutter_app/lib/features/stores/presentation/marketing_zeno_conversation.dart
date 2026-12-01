@@ -44,10 +44,15 @@ class _ZenoConversation extends StatefulWidget {
     required this.store,
     required this.repo,
     required this.onAction,
+    this.onPlan,
   });
   final Store store;
   final StoresRepository repo;
   final ValueChanged<SidekickAction> onAction;
+
+  /// The welcome's promotion planner: the campaign builder, platforms
+  /// chosen.
+  final ValueChanged<Set<CampaignPlatform>>? onPlan;
 
   @override
   State<_ZenoConversation> createState() => _ZenoConversationState();
@@ -173,7 +178,7 @@ class _ZenoConversationState extends State<_ZenoConversation> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
             children: [
               if (_entries.isEmpty)
-                _ZenoWelcome(store: widget.store, onAsk: _send),
+                _ZenoWelcome(store: widget.store, onAsk: _send, onPlan: widget.onPlan),
               for (var i = 0; i < _entries.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -210,10 +215,9 @@ class _ZenoConversationState extends State<_ZenoConversation> {
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-        decoration: BoxDecoration(
-          color: BrokaColors.bg.withOpacity(0.96),
-          border: Border(
-              top: BorderSide(color: BrokaColors.border.withOpacity(0.6))),
+        decoration: const BoxDecoration(
+          color: CcColors.chrome,
+          border: Border(top: BorderSide(color: CcColors.hairline)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -221,9 +225,9 @@ class _ZenoConversationState extends State<_ZenoConversation> {
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
-                  color: BrokaColors.bgCard.withOpacity(0.75),
+                  color: CcColors.sunken,
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: BrokaColors.border),
+                  border: Border.all(color: CcColors.hairlineStrong),
                 ),
                 child: TextField(
                   key: const Key('zeno-input'),
@@ -247,7 +251,7 @@ class _ZenoConversationState extends State<_ZenoConversation> {
                   decoration: const InputDecoration(
                     hintText: 'Ask Zeno about your store...',
                     hintStyle:
-                        TextStyle(color: BrokaColors.textLow, fontSize: 13),
+                        TextStyle(color: CcColors.inkMuted, fontSize: 13),
                     border: InputBorder.none,
                     isDense: true,
                     contentPadding:
@@ -261,10 +265,12 @@ class _ZenoConversationState extends State<_ZenoConversation> {
               width: 46,
               height: 46,
               child: Material(
-                color: _accent,
+                color: Colors.transparent,
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
-                child: InkWell(
+                child: Ink(
+                  decoration: const BoxDecoration(gradient: CcGradients.brand),
+                  child: InkWell(
                   key: const Key('zeno-send'),
                   onTap: _busy ? null : () => _send(),
                   child: Center(
@@ -277,6 +283,7 @@ class _ZenoConversationState extends State<_ZenoConversation> {
                         : const Icon(Icons.arrow_upward_rounded,
                             size: 20, color: Colors.white),
                   ),
+                ),
                 ),
               ),
             ),
@@ -305,7 +312,7 @@ class _ZenoNextSteps extends StatelessWidget {
             padding: EdgeInsets.only(left: 2, bottom: 6),
             child: Text('ASK NEXT',
                 style: TextStyle(
-                    color: BrokaColors.textLow,
+                    color: CcColors.inkFaint,
                     fontSize: 9.5,
                     letterSpacing: 1,
                     fontWeight: FontWeight.w700)),

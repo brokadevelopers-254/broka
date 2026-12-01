@@ -177,7 +177,7 @@ class _VideoScriptSheetState extends State<_VideoScriptSheet> {
                         Text(
                             '${script.aspectRatio} · ${script.durationSeconds}s',
                             style: const TextStyle(
-                                color: BrokaColors.textLow, fontSize: 10.5)),
+                                color: CcColors.inkFaint, fontSize: 10.5)),
                       ]),
                       const SizedBox(height: 4),
                       Text(script.disclaimer,
@@ -223,7 +223,7 @@ class _VideoScriptSheetState extends State<_VideoScriptSheet> {
                           if (script.scenes[i].seconds > 0)
                             Text('${script.scenes[i].seconds}s',
                                 style: const TextStyle(
-                                    color: BrokaColors.textLow,
+                                    color: CcColors.inkFaint,
                                     fontSize: 10.5)),
                         ]),
                         const SizedBox(height: 3),
@@ -276,7 +276,7 @@ class _VideoScriptSheetState extends State<_VideoScriptSheet> {
                 const SizedBox(height: 8),
                 Text(script.fallbackReason!,
                     style: const TextStyle(
-                        color: BrokaColors.textLow,
+                        color: CcColors.inkFaint,
                         fontSize: 10.5,
                         height: 1.4)),
               ],

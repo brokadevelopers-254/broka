@@ -35,12 +35,16 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/utils/result.dart';
 import '../../../main.dart' show BrokaColors;
 import '../../../widgets/broka_image.dart';
+import '../../../theme/motion.dart';
+import '../../../widgets/zeno_avatar.dart';
 import '../data/creative_share.dart';
 import '../data/repositories/stores_repository.dart';
 import '../domain/models/marketing_sidekick.dart';
 import '../domain/models/store.dart';
 import '../domain/models/store_campaign.dart';
 import '../domain/models/store_product.dart';
+import 'command_center/command_center.dart';
+import 'store_zeno.dart';
 
 part 'marketing_studio_components.dart';
 part 'marketing_zeno_welcome.dart';
@@ -57,21 +61,58 @@ part 'marketing_campaign_detail.dart';
 
 class MarketingStudioTab extends StatefulWidget {
   const MarketingStudioTab(
-      {super.key, required this.store, required this.repo});
+      {super.key, required this.store, required this.repo, this.pendingQuestion});
   final Store store;
   final StoresRepository repo;
+
+  /// A question asked of Zeno from another part of My Store ("Which of my
+  /// products should I promote first?"). The Studio asks it as soon as it
+  /// is open, as if the seller had typed it, and clears it.
+  final ValueNotifier<String?>? pendingQuestion;
 
   @override
   State<MarketingStudioTab> createState() => _MarketingStudioTabState();
 }
 
 class _MarketingStudioTabState extends State<MarketingStudioTab> {
-  /// Bumping this rebuilds the conversation with a clean transcript. It is the
+  /// A new key rebuilds the conversation with a clean transcript. It is the
   /// "new conversation" action, not a saved-history feature: leaving the
   /// Studio ends the thread, and nothing pretends otherwise.
-  int _session = 0;
+  GlobalKey<_ZenoConversationState> _conversation = GlobalKey();
 
-  void _newConversation() => setState(() => _session++);
+  void _newConversation() => setState(() => _conversation = GlobalKey());
+
+  @override
+  void initState() {
+    super.initState();
+    widget.pendingQuestion?.addListener(_askPending);
+    // After the first frame: the conversation has to exist to be asked.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askPending());
+  }
+
+  @override
+  void didUpdateWidget(MarketingStudioTab old) {
+    super.didUpdateWidget(old);
+    if (old.pendingQuestion != widget.pendingQuestion) {
+      old.pendingQuestion?.removeListener(_askPending);
+      widget.pendingQuestion?.addListener(_askPending);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.pendingQuestion?.removeListener(_askPending);
+    super.dispose();
+  }
+
+  void _askPending() {
+    final pending = widget.pendingQuestion;
+    final question = pending?.value;
+    final conversation = _conversation.currentState;
+    if (!mounted || question == null || conversation == null) return;
+    pending!.value = null;
+    conversation._send(question);
+  }
 
   void _openCreative([SidekickAction? action]) {
     _push(_StudioToolScreen(
@@ -140,32 +181,69 @@ class _MarketingStudioTabState extends State<MarketingStudioTab> {
     }
   }
 
+  /// A campaign planned from the Studio's channel picker: the builder,
+  /// with the platforms already chosen. Nothing is created until the
+  /// seller generates or saves it there.
+  Future<void> _planCampaign(Set<CampaignPlatform> platforms) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => CampaignBuilderScreen(
+            store: widget.store, repo: widget.repo, initialPlatforms: platforms)));
+  }
+
+  /// What Zeno offers from My Store's bar while the Studio is in front:
+  /// the Studio's own first questions, asked here as if typed, and its
+  /// tools.
+  StoreZenoBrief get _brief => StoreZenoBrief(
+        destination: StoreDestination.marketing,
+        headline: 'Ask me how to sell more at ${widget.store.name}. I answer from your live '
+            "products and the campaigns BROKA counted.",
+        asks: [
+          for (final (i, q) in _ZenoWelcome.starters.indexed)
+            StoreZenoAsk(
+              id: 'starter-$i',
+              label: q.text,
+              icon: q.icon,
+              onTap: () => _conversation.currentState?._send(q.text),
+            ),
+          StoreZenoAsk(
+            id: 'campaigns',
+            label: 'Open my campaigns',
+            icon: Icons.collections_bookmark_outlined,
+            onTap: _openCampaigns,
+          ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
-    return Column(
-      key: const Key('marketing-studio'),
-      children: [
-        _ZenoHeader(store: widget.store, onNewConversation: _newConversation),
-        _StudioToolsRow(
-          onCreative: () => _openCreative(),
-          onCampaigns: _openCampaigns,
-          onAds: () => _openAds(),
-        ),
-        Expanded(
-          child: _ZenoConversation(
-            key: ValueKey('zeno-session-$_session'),
-            store: widget.store,
-            repo: widget.repo,
-            onAction: (action) => _handleAction(action, context),
+    return StoreZenoPublisher(
+      brief: _brief,
+      child: Column(
+        key: const Key('marketing-studio'),
+        children: [
+          _ZenoHeader(store: widget.store, onNewConversation: _newConversation),
+          _StudioToolsRow(
+            onCreative: () => _openCreative(),
+            onCampaigns: _openCampaigns,
+            onAds: () => _openAds(),
           ),
-        ),
-      ],
+          Expanded(
+            child: _ZenoConversation(
+              key: _conversation,
+              store: widget.store,
+              repo: widget.repo,
+              onAction: (action) => _handleAction(action, context),
+              onPlan: _planCampaign,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// Who is talking: Zeno, for this store. One line, no card and no marketing
-/// copy - the conversation below is the page.
+/// Who is talking: Zeno, for this store - the Studio's one line of
+/// identity, and the way to start the thread again.
 class _ZenoHeader extends StatelessWidget {
   const _ZenoHeader({required this.store, required this.onNewConversation});
   final Store store;
@@ -175,29 +253,22 @@ class _ZenoHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final products = store.listingCount;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
       child: Row(
         children: [
-          const _ZenoMark(size: 40),
-          const SizedBox(width: 11),
+          const _ZenoMark(size: 42),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Zeno',
-                    style: TextStyle(
-                        color: BrokaColors.textHigh,
-                        fontSize: 18,
-                        height: 1.1,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3)),
-                const SizedBox(height: 2),
+                const Text('MARKETING STUDIO', style: CcText.eyebrow),
+                const SizedBox(height: 3),
                 Text(
-                  '$products live product${products == 1 ? '' : 's'} · ${store.name}',
+                  'Zeno · $products live product${products == 1 ? '' : 's'}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: BrokaColors.textMid, fontSize: 11.5),
+                  style: CcText.titleSmall,
                 ),
               ],
             ),
@@ -207,7 +278,7 @@ class _ZenoHeader extends StatelessWidget {
             tooltip: 'New conversation',
             onPressed: onNewConversation,
             icon: const Icon(Icons.add_comment_outlined,
-                size: 20, color: BrokaColors.textMid),
+                size: 21, color: CcColors.inkSoft),
           ),
         ],
       ),

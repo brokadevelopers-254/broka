@@ -197,7 +197,7 @@ class _AdsGuidanceTabState extends State<_AdsGuidanceTab> {
                       fontWeight: FontWeight.w700)),
               const SizedBox(height: 2),
               const Text('Everything here is optional except the product.',
-                  style: TextStyle(color: BrokaColors.textLow, fontSize: 11.5)),
+                  style: TextStyle(color: CcColors.inkFaint, fontSize: 11.5)),
               const SizedBox(height: 12),
               const _FieldLabel('1. What are you advertising?'),
               if (_productsLoading)
@@ -273,7 +273,7 @@ class _AdsGuidanceTabState extends State<_AdsGuidanceTab> {
                 'BROKA does not estimate a budget from your product price. If you '
                 'leave this empty, you choose the amount in Ads Manager.',
                 style: TextStyle(
-                    color: BrokaColors.textLow, fontSize: 11, height: 1.4),
+                    color: CcColors.inkFaint, fontSize: 11, height: 1.4),
               ),
               TextField(
                 key: const Key('ads-audience'),
@@ -441,7 +441,7 @@ class _AdsGuidanceTabState extends State<_AdsGuidanceTab> {
                 const SizedBox(height: 8),
                 Text(plan.budget.note,
                     style: const TextStyle(
-                        color: BrokaColors.textLow, fontSize: 11, height: 1.4)),
+                        color: CcColors.inkFaint, fontSize: 11, height: 1.4)),
               ],
             ),
           ),
@@ -499,7 +499,7 @@ class _AdsGuidanceTabState extends State<_AdsGuidanceTab> {
               'Eight stages, in the order Meta asks for them. Tick each one off '
               'inside Ads Manager.',
               style: TextStyle(
-                  color: BrokaColors.textLow, fontSize: 11.5, height: 1.4),
+                  color: CcColors.inkFaint, fontSize: 11.5, height: 1.4),
             ),
           ),
           for (final stage in plan.stages)
@@ -597,7 +597,7 @@ class _TrackingCard extends StatelessWidget {
                         const Padding(
                           padding: EdgeInsets.only(top: 5),
                           child: Icon(Icons.circle,
-                              size: 4, color: BrokaColors.textLow),
+                              size: 4, color: CcColors.inkFaint),
                         ),
                         const SizedBox(width: 7),
                         Expanded(
@@ -625,7 +625,7 @@ class _PlanFact extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label.toUpperCase(),
               style: const TextStyle(
-                  color: BrokaColors.textLow,
+                  color: CcColors.inkFaint,
                   fontSize: 9,
                   letterSpacing: 0.7,
                   fontWeight: FontWeight.w700)),
@@ -689,7 +689,7 @@ class _AdsStageCard extends StatelessWidget {
                         const Padding(
                           padding: EdgeInsets.only(top: 6),
                           child: Icon(Icons.check_box_outline_blank_rounded,
-                              size: 11, color: BrokaColors.textLow),
+                              size: 11, color: CcColors.inkFaint),
                         ),
                         const SizedBox(width: 7),
                         Expanded(
@@ -725,12 +725,12 @@ InputDecoration _studioField(String label, IconData icon, {String? hint}) =>
     InputDecoration(
       labelText: label,
       hintText: hint,
-      hintStyle: const TextStyle(color: BrokaColors.textLow, fontSize: 12),
+      hintStyle: const TextStyle(color: CcColors.inkFaint, fontSize: 12),
       labelStyle: const TextStyle(color: BrokaColors.textMid),
       prefixIcon: Icon(icon, color: BrokaColors.textMid, size: 18),
       filled: true,
       fillColor: BrokaColors.bgCard.withOpacity(0.5),
-      counterStyle: const TextStyle(color: BrokaColors.textLow, fontSize: 10),
+      counterStyle: const TextStyle(color: CcColors.inkFaint, fontSize: 10),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(13),

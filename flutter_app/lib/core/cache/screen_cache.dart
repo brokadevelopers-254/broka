@@ -48,6 +48,7 @@ enum CacheFeature {
   storeDirectory,
   storeInsights,
   storeProducts,
+  storeActivity,
   callHistory,
   escrowProviders,
 }
@@ -120,6 +121,10 @@ class CachePolicies {
   /// marked out of date (DataChanges); the time limit catches the rest - a
   /// buyer's deal moving a product along.
   static const storeProducts = CachePolicy(freshFor: Duration(minutes: 3), keepFor: Duration(days: 7));
+
+  /// The Overview's recent activity: the newest orders and reviews. Short,
+  /// like the insights beside it - an order request is news for minutes.
+  static const storeActivity = CachePolicy(freshFor: Duration(minutes: 2), keepFor: Duration(days: 3));
 
   /// Always asked again on open - a missed call must show - but
   /// conditionally (an unchanged history is an empty 304), and the saved

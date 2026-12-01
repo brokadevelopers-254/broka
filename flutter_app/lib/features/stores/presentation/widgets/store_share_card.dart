@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../../../main.dart' show BrokaColors;
 import '../../data/store_share.dart';
 import '../../domain/models/store.dart';
+import '../command_center/command_center.dart';
 
 class StoreShareCard extends StatelessWidget {
   const StoreShareCard({super.key, required this.store, this.share});
@@ -67,7 +68,7 @@ class StoreShareCard extends StatelessWidget {
             const SizedBox(height: 14),
             const Text('Screenshot it for your posts, or print it for your shop counter.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: BrokaColors.textLow, fontSize: 12)),
+                style: TextStyle(color: BrokaColors.textMid, fontSize: 12)),
             const SizedBox(height: 8),
             TextButton(onPressed: () => Navigator.pop(context),
                 child: const Text('Done', style: TextStyle(color: BrokaColors.gold))),
@@ -79,43 +80,38 @@ class StoreShareCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: BrokaColors.bgCard.withOpacity(0.65),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: BrokaColors.gold.withOpacity(0.35)),
-        boxShadow: [BoxShadow(color: BrokaColors.gold.withOpacity(0.12),
-            blurRadius: 24, spreadRadius: -6)],
-      ),
+    return CcPanel(
+      accent: CcColors.violet,
+      toneStrength: 0.8,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('YOUR STORE LINK', style: TextStyle(color: BrokaColors.textMid,
-            fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
+        const Text('YOUR STORE LINK', style: CcText.eyebrow),
         const SizedBox(height: 8),
         Row(children: [
+          const Icon(Icons.link_rounded, size: 18, color: CcColors.violetInk),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(store.displayUrl,
                 key: const Key('store-link-text'),
                 maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: BrokaColors.textHigh, fontSize: 15,
-                    fontWeight: FontWeight.w700)),
+                style: CcText.titleSmall.copyWith(fontSize: 15)),
           ),
-          IconButton(
+          _IconAction(
             tooltip: 'Copy link',
-            icon: const Icon(Icons.copy_rounded, color: BrokaColors.gold, size: 20),
-            onPressed: () => _share(context, ShareDestination.copy),
+            icon: Icons.copy_rounded,
+            onTap: () => _share(context, ShareDestination.copy),
           ),
-          IconButton(
+          const SizedBox(width: 6),
+          _IconAction(
             tooltip: 'QR code',
-            icon: const Icon(Icons.qr_code_2_rounded, color: BrokaColors.gold, size: 22),
-            onPressed: () => _showQr(context),
+            icon: Icons.qr_code_2_rounded,
+            onTap: () => _showQr(context),
           ),
         ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         // One row of six where it fits; two rows of three on narrow phones.
         LayoutBuilder(builder: (context, constraints) {
           const spacing = 8.0;
-          final perRow = constraints.maxWidth >= 6 * 50 + 5 * spacing ? 6 : 3;
+          final perRow = constraints.maxWidth >= 6 * 46 + 5 * spacing ? 6 : 3;
           final width = (constraints.maxWidth - (perRow - 1) * spacing) / perRow;
           return Wrap(spacing: spacing, runSpacing: 12, children: [
             for (final (to, icon, colors) in _destinations)
@@ -135,6 +131,33 @@ class StoreShareCard extends StatelessWidget {
   }
 }
 
+/// A square glass button for the link's own actions.
+class _IconAction extends StatelessWidget {
+  const _IconAction({required this.tooltip, required this.icon, required this.onTap});
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: tooltip,
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: CcTone.brand.fill(),
+            borderRadius: BorderRadius.circular(CcRadius.md),
+            border: Border.all(color: CcTone.brand.border(0.8)),
+          ),
+          child: CcPressable(
+            onTap: onTap,
+            radius: CcRadius.md,
+            child: Center(child: Icon(icon, size: 20, color: CcColors.violetInk)),
+          ),
+        ),
+      );
+}
+
 class _ShareButton extends StatelessWidget {
   const _ShareButton({required this.label, required this.icon, required this.colors,
       required this.onTap});
@@ -148,9 +171,11 @@ class _ShareButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: 'Share on $label',
-      child: GestureDetector(
+      child: CcPressable(
         onTap: onTap,
-        child: SizedBox(
+        radius: CcRadius.md,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(children: [
             Container(
               width: 44, height: 44,
@@ -159,15 +184,16 @@ class _ShareButton extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: LinearGradient(colors: colors,
                     begin: Alignment.topLeft, end: Alignment.bottomRight),
+                boxShadow: [BoxShadow(color: colors.first.withOpacity(0.35), blurRadius: 12, spreadRadius: -2)],
               ),
               child: icon != null
-                  ? Icon(icon, color: Colors.white, size: 22)
+                  ? Icon(icon, color: Colors.white, size: 21)
                   : const Text('X', style: TextStyle(color: Colors.white,
                       fontSize: 18, fontWeight: FontWeight.w900)),
             ),
             const SizedBox(height: 6),
             Text(label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false,
-                style: const TextStyle(color: BrokaColors.textMid, fontSize: 10.5)),
+                style: CcText.micro.copyWith(color: CcColors.inkSoft)),
           ]),
         ),
       ),

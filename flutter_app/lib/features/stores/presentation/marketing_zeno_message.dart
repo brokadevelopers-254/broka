@@ -122,7 +122,7 @@ class _ZenoError extends StatelessWidget {
             const SizedBox(width: 8),
             const Expanded(
               child: Text('Your question is kept.',
-                  style: TextStyle(color: BrokaColors.textLow, fontSize: 10.5)),
+                  style: TextStyle(color: CcColors.inkFaint, fontSize: 10.5)),
             ),
           ]),
         ]),
@@ -196,13 +196,13 @@ class _ZenoAnswer extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.only(top: 1),
                 child: Icon(Icons.info_outline_rounded,
-                    size: 13, color: BrokaColors.textLow),
+                    size: 13, color: CcColors.inkFaint),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(reply.fallbackReason!,
                     style: const TextStyle(
-                        color: BrokaColors.textLow,
+                        color: CcColors.inkFaint,
                         fontSize: 10.5,
                         height: 1.4)),
               ),
@@ -305,7 +305,7 @@ class _ZenoBlock extends StatelessWidget {
                   (section.title.isEmpty ? 'Ready to paste' : section.title)
                       .toUpperCase(),
                   style: const TextStyle(
-                      color: BrokaColors.textLow,
+                      color: CcColors.inkFaint,
                       fontSize: 9,
                       letterSpacing: 0.9,
                       fontWeight: FontWeight.w700),
