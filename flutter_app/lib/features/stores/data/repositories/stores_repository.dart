@@ -12,6 +12,7 @@ import '../../../../core/utils/result.dart';
 import '../../../listings/domain/models/listing.dart';
 import '../../domain/models/marketing_sidekick.dart';
 import '../../domain/models/store.dart';
+import '../../domain/models/store_activity.dart';
 import '../../domain/models/store_insights.dart';
 import '../../domain/models/store_billing.dart';
 import '../../domain/models/store_campaign.dart';
@@ -714,11 +715,15 @@ class StoresRepository {
   // an offer lapsed, stock ran short) comes back as a Failure whose
   // message says why.
 
-  /// The store's orders in one group (StoreOrderGroup.value). Owner only.
+  /// The store's orders in one group (StoreOrderGroup.value, or 'all').
+  /// [sort] is one the backend knows (newest, updated, expiring,
+  /// value_high...); omitted, it is the server's default, newest. Owner
+  /// only.
   Future<Result<StoreOrdersPage>> getStoreOrders(
     String storeId, {
     String group = 'needs_action',
     String? search,
+    String? sort,
     int limit = 20,
     int offset = 0,
   }) =>
@@ -730,8 +735,69 @@ class StoresRepository {
               'offset': offset.toString(),
               if (search != null && search.trim().isNotEmpty)
                 'q': search.trim(),
+              if (sort != null && sort != 'newest') 'sort': sort,
             },
           ) as Map<String, dynamic>));
+
+  CacheKey _activityKey(String storeId, bool withOrders) => CacheKey.forUser(
+      CacheFeature.storeActivity,
+      ApiService.currentUserId,
+      {'store': storeId, 'orders': withOrders ? 1 : 0});
+
+  /// The Overview's recent activity: the newest few orders (when the store
+  /// takes them) and reviews, saved on the phone like the dashboard's
+  /// other numbers ([savedActivity]). A part that fails is left out
+  /// (null), not saved as empty; when both fail it is a Failure.
+  Future<Result<StoreActivity>> getActivity(String storeId,
+          {required bool withOrders}) =>
+      _guard(() async {
+        final data = await ScreenCache.instance
+            .fetch(_activityKey(storeId, withOrders), () async {
+          Object? error;
+          Future<Object?> part(Future<Object?> Function() request) async {
+            try {
+              return await request();
+            } catch (e) {
+              error ??= e;
+              return null;
+            }
+          }
+
+          final orders = withOrders
+              ? part(() => _client.get('/stores/$storeId/orders',
+                      queryParams: {
+                        'group': 'all',
+                        'sort': 'updated',
+                        'limit': '4',
+                        'offset': '0',
+                      }))
+              : Future<Object?>.value(null);
+          final reviews = part(() => _client.get('/stores/$storeId/reviews',
+              queryParams: {'limit': '3', 'offset': '0'}));
+          final answer = {'orders': await orders, 'reviews': await reviews};
+          if (answer['reviews'] == null && (answer['orders'] == null || !withOrders)) {
+            throw error ?? StateError('No activity');
+          }
+          return answer;
+        });
+        return StoreActivity.fromJson(Map<String, dynamic>.from(data as Map));
+      });
+
+  Future<({StoreActivity activity, bool fresh})?> savedActivity(String storeId,
+      {required bool withOrders}) async {
+    final e = await ScreenCache.instance
+        .read(_activityKey(storeId, withOrders), CachePolicies.storeActivity);
+    final data = e?.data;
+    if (e == null || data is! Map) return null;
+    try {
+      return (
+        activity: StoreActivity.fromJson(Map<String, dynamic>.from(data)),
+        fresh: e.isFresh
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// The counts behind the Orders tab, and the owner's unread updates.
   Future<Result<StoreOrdersOverview>> getStoreOrdersOverview(String storeId) =>
