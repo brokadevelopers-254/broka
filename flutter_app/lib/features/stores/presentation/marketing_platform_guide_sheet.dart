@@ -106,7 +106,7 @@ class _PlatformGuideSheetState extends State<_PlatformGuideSheet> {
               const SizedBox(height: 6),
               Text('Best for: ${guide.bestFor}',
                   style: const TextStyle(
-                      color: BrokaColors.textLow, fontSize: 11.5, height: 1.4)),
+                      color: CcColors.inkFaint, fontSize: 11.5, height: 1.4)),
               const SizedBox(height: 12),
               if (guide.formats.isNotEmpty) ...[
                 _sectionLabel('Formats'),
@@ -176,7 +176,7 @@ class _PlatformGuideSheetState extends State<_PlatformGuideSheet> {
                                     const Padding(
                                       padding: EdgeInsets.only(top: 5),
                                       child: Icon(Icons.circle,
-                                          size: 5, color: BrokaColors.textLow),
+                                          size: 5, color: CcColors.inkFaint),
                                     ),
                                     const SizedBox(width: 7),
                                     Expanded(
@@ -227,7 +227,7 @@ class _PlatformGuideSheetState extends State<_PlatformGuideSheet> {
                         const SizedBox(height: 6),
                         Text(guide.example!.note,
                             style: const TextStyle(
-                                color: BrokaColors.textLow,
+                                color: CcColors.inkFaint,
                                 fontSize: 10.5,
                                 height: 1.35)),
                         Align(
@@ -260,7 +260,7 @@ class _PlatformGuideSheetState extends State<_PlatformGuideSheet> {
               const SizedBox(height: 8),
               Text(guide.note,
                   style: const TextStyle(
-                      color: BrokaColors.textLow, fontSize: 10.5, height: 1.4)),
+                      color: CcColors.inkFaint, fontSize: 10.5, height: 1.4)),
             ],
           ],
         ),

@@ -426,7 +426,7 @@ class _CampaignDetailScreenState extends State<CampaignDetailScreen> {
                         const Text(
                           'A plan, not a schedule: BROKA does not post for you.',
                           style: TextStyle(
-                              color: BrokaColors.textLow, fontSize: 11.5),
+                              color: CcColors.inkFaint, fontSize: 11.5),
                         ),
                       ],
                       const SizedBox(height: 20),
@@ -492,7 +492,7 @@ class _HeaderCard extends StatelessWidget {
               CampaignTone.parse(campaign.tone).label,
               _dateLabel(campaign.createdAt),
             ].where((s) => s.isNotEmpty).join(' · '),
-            style: const TextStyle(color: BrokaColors.textLow, fontSize: 11.5)),
+            style: const TextStyle(color: CcColors.inkFaint, fontSize: 11.5)),
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(11),
@@ -560,7 +560,7 @@ class _ProductLine extends StatelessWidget {
                 ? Container(
                     color: BrokaColors.bgMid,
                     child: const Icon(Icons.image_not_supported_outlined,
-                        color: BrokaColors.textLow, size: 17))
+                        color: CcColors.inkFaint, size: 17))
                 : BrokaImage(image, fit: BoxFit.cover)),
       ),
       const SizedBox(width: 10),
@@ -586,7 +586,7 @@ class _ProductLine extends StatelessWidget {
       ])),
       if ((product.brand ?? '').isNotEmpty)
         Text(product.brand!,
-            style: const TextStyle(color: BrokaColors.textLow, fontSize: 11)),
+            style: const TextStyle(color: CcColors.inkFaint, fontSize: 11)),
     ]);
   }
 }
@@ -650,7 +650,7 @@ class _CreativeCard extends StatelessWidget {
                   if (duration != null) '${duration}s',
                 ].join(' · '),
                 style:
-                    const TextStyle(color: BrokaColors.textLow, fontSize: 11)),
+                    const TextStyle(color: CcColors.inkFaint, fontSize: 11)),
           IconButton(
             key: Key('edit-creative-${creative.id}'),
             tooltip: 'Edit this text',
@@ -674,7 +674,7 @@ class _CreativeCard extends StatelessWidget {
           Text(
               'Poster built from your product photo - a starting point, not a finished design.',
               style: TextStyle(
-                  color: BrokaColors.textLow, fontSize: 10.5, height: 1.3)),
+                  color: CcColors.inkFaint, fontSize: 10.5, height: 1.3)),
         ],
         if (creative.headline.trim().isNotEmpty) ...[
           const SizedBox(height: 10),
@@ -710,7 +710,7 @@ class _CreativeCard extends StatelessWidget {
               'A script and shot list to film yourself - BROKA has not filmed, '
               'published or scheduled anything here.',
               style: const TextStyle(
-                  color: BrokaColors.textLow, fontSize: 10.5, height: 1.3)),
+                  color: CcColors.inkFaint, fontSize: 10.5, height: 1.3)),
         ],
         if (creative.hashtags.isNotEmpty) ...[
           const SizedBox(height: 6),
@@ -826,7 +826,7 @@ class _SceneRow extends StatelessWidget {
           if (seconds != null)
             Text('${seconds}s',
                 style:
-                    const TextStyle(color: BrokaColors.textLow, fontSize: 11)),
+                    const TextStyle(color: CcColors.inkFaint, fontSize: 11)),
         ]),
         if (shot.isNotEmpty) ...[
           const SizedBox(height: 3),
@@ -877,7 +877,7 @@ class _LinkRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     color: link.isEmpty
-                        ? BrokaColors.textLow
+                        ? CcColors.inkFaint
                         : BrokaColors.textMid,
                     fontSize: 11.5))),
         IconButton(
@@ -1263,7 +1263,7 @@ class _CopywriterSheetState extends State<_CopywriterSheet> {
                               const SizedBox(height: 6),
                               Text(_result!.items[i].why!,
                                   style: const TextStyle(
-                                      color: BrokaColors.textLow,
+                                      color: CcColors.inkFaint,
                                       fontSize: 11.5,
                                       height: 1.35)),
                             ],
@@ -1283,7 +1283,7 @@ class _CopywriterSheetState extends State<_CopywriterSheet> {
                   'Check anything you use against the real product: the model is told not to '
                   'invent specifications, warranties or discounts, and it can still be wrong.',
                   style: TextStyle(
-                      color: BrokaColors.textLow, fontSize: 11, height: 1.4),
+                      color: CcColors.inkFaint, fontSize: 11, height: 1.4),
                 ),
               ],
             ],

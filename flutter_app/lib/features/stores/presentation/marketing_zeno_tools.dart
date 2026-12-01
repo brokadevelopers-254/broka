@@ -17,33 +17,46 @@ class _StudioToolsRow extends StatelessWidget {
   final VoidCallback onAds;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 42,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-          children: [
-            _StudioToolChip(
-              key: const Key('marketing-tool-creative'),
-              icon: Icons.palette_outlined,
-              label: 'Creative',
-              onTap: onCreative,
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+        // The icon sits above the words, so each tile's whole width is for
+        // its name and the line under it: side by side, "Campaigns" lost
+        // its end on a 360dp phone and the lines theirs on every phone.
+        child: IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: _StudioToolChip(
+                key: const Key('marketing-tool-creative'),
+                icon: Icons.palette_outlined,
+                label: 'Creative',
+                hint: 'Poster and caption',
+                tone: CcTone.brand,
+                onTap: onCreative,
+              ),
             ),
-            const SizedBox(width: 7),
-            _StudioToolChip(
-              key: const Key('marketing-tool-campaigns'),
-              icon: Icons.collections_bookmark_outlined,
-              label: 'Campaigns',
-              onTap: onCampaigns,
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StudioToolChip(
+                key: const Key('marketing-tool-campaigns'),
+                icon: Icons.collections_bookmark_outlined,
+                label: 'Campaigns',
+                hint: 'Saved and counted',
+                tone: CcTone.info,
+                onTap: onCampaigns,
+              ),
             ),
-            const SizedBox(width: 7),
-            _StudioToolChip(
-              key: const Key('marketing-tool-ads'),
-              icon: Icons.campaign_outlined,
-              label: 'Meta Ads',
-              onTap: onAds,
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StudioToolChip(
+                key: const Key('marketing-tool-ads'),
+                icon: Icons.campaign_outlined,
+                label: 'Meta Ads',
+                hint: 'A paid plan',
+                tone: CcTone.warning,
+                onTap: onAds,
+              ),
             ),
-          ],
+          ]),
         ),
       );
 }
@@ -53,34 +66,39 @@ class _StudioToolChip extends StatelessWidget {
       {super.key,
       required this.icon,
       required this.label,
-      required this.onTap});
+      required this.onTap,
+      required this.tone,
+      required this.hint});
   final IconData icon;
   final String label;
+  final String hint;
+  final CcTone tone;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: BrokaColors.bgCard.withOpacity(0.55),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: BrokaColors.border.withOpacity(0.9)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 14, color: BrokaColors.textMid),
-              const SizedBox(width: 6),
-              Text(label,
-                  style: const TextStyle(
-                      color: BrokaColors.textMid,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600)),
-            ]),
+  Widget build(BuildContext context) => CcTile(
+        onTap: onTap,
+        padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            CcIconBadge(icon: icon, tone: tone, size: 30),
+            const Spacer(),
+            const Icon(Icons.north_east_rounded, size: 14, color: CcColors.inkFaint),
+          ]),
+          const SizedBox(height: 8),
+          // A name shrinks a little rather than lose its end on a 320dp
+          // phone.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(label, maxLines: 1, style: CcText.bodyStrong.copyWith(fontSize: 13)),
           ),
-        ),
+          const SizedBox(height: 2),
+          Text(hint,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: CcText.micro.copyWith(fontSize: 11, height: 1.3, color: CcColors.inkMuted)),
+        ]),
       );
 }
 

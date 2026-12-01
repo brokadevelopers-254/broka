@@ -2,9 +2,10 @@ part of 'marketing_studio_screen.dart';
 
 const _accent = BrokaColors.neonPurple;
 
-/// Zeno's mark: the little orb that heads every answer. A gradient rather
-/// than an emoji or a stock icon, so the assistant has one identity across
-/// the header, the welcome and each turn.
+/// Zeno's face in BROKA's ring: what heads the Studio, the welcome and
+/// every answer. It was a gradient square with a sparkle - a second,
+/// unrelated mark for the same assistant whose face is on the Zeno tab,
+/// the orb and My Store's bar.
 class _ZenoMark extends StatelessWidget {
   const _ZenoMark({this.size = 34});
   final double size;
@@ -13,49 +14,37 @@ class _ZenoMark extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
+        padding: EdgeInsets.all(size * 0.06),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [BrokaColors.gold, _accent],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(size * 0.34),
+          shape: BoxShape.circle,
+          gradient: CcGradients.zeno,
           boxShadow: [
             BoxShadow(
-              color: _accent.withOpacity(0.28),
+              color: _accent.withOpacity(0.35),
               blurRadius: size * 0.5,
-              spreadRadius: -size * 0.15,
+              spreadRadius: -size * 0.12,
             ),
           ],
         ),
-        child: Icon(Icons.auto_awesome_rounded,
-            size: size * 0.48, color: Colors.white),
+        child: Container(
+          decoration: const BoxDecoration(shape: BoxShape.circle, color: CcColors.canvas),
+          padding: EdgeInsets.all(size * 0.04),
+          child: ZenoAvatar(size: size * 0.8),
+        ),
       );
 }
 
+/// The Studio's surface: the command centre's panel, so a campaign card
+/// and an Overview panel are the same panel.
 Widget _card(
         {Key? key,
         required Widget child,
         EdgeInsets padding = const EdgeInsets.all(16)}) =>
-    Container(
-      key: key,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: BrokaColors.bgCard.withOpacity(0.6),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: BrokaColors.border.withOpacity(0.8)),
-      ),
-      child: child,
-    );
+    CcPanel(key: key, padding: padding, child: child);
 
 Widget _sectionLabel(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 10, left: 2),
-      child: Text(text.toUpperCase(),
-          style: const TextStyle(
-              color: BrokaColors.textMid,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1)),
+      child: Text(text.toUpperCase(), style: CcText.eyebrow),
     );
 
 String _dateLabel(DateTime? date) {

@@ -4,9 +4,13 @@ part of 'marketing_studio_screen.dart';
 
 class CampaignBuilderScreen extends StatefulWidget {
   const CampaignBuilderScreen(
-      {super.key, required this.store, required this.repo});
+      {super.key, required this.store, required this.repo, this.initialPlatforms});
   final Store store;
   final StoresRepository repo;
+
+  /// Platforms already chosen (the Studio's "Where will you post it?").
+  /// Null or empty: WhatsApp, as before.
+  final Set<CampaignPlatform>? initialPlatforms;
 
   @override
   State<CampaignBuilderScreen> createState() => _CampaignBuilderScreenState();
@@ -36,6 +40,12 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
   @override
   void initState() {
     super.initState();
+    final chosen = widget.initialPlatforms;
+    if (chosen != null && chosen.isNotEmpty) {
+      _platforms
+        ..clear()
+        ..addAll(chosen);
+    }
     _loadProducts();
   }
 
@@ -178,9 +188,10 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
                 fontWeight: FontWeight.w800)),
       ),
       body: ListView(
+        key: const Key('campaign-builder-list'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          _sectionLabel('What to promote'),
+          _sectionLabel('1 · What to promote'),
           Row(children: [
             Expanded(
                 child: _Choice(
@@ -249,7 +260,7 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
                 ),
           ],
           const SizedBox(height: 20),
-          _sectionLabel('What the campaign should do'),
+          _sectionLabel('2 · What the campaign should do'),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final objective in CampaignObjective.values)
               _Chip(
@@ -267,14 +278,16 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
           const SizedBox(height: 8),
           Text(_objective.hint,
               style: const TextStyle(
-                  color: BrokaColors.textLow, fontSize: 12, height: 1.4)),
+                  color: CcColors.inkFaint, fontSize: 12, height: 1.4)),
           const SizedBox(height: 20),
-          _sectionLabel('Where you will post it'),
+          _sectionLabel('3 · Where you will post it'),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final platform in CampaignPlatform.values)
-              _Chip(
+              _ChannelChip(
                 key: Key('platform-${platform.value}'),
                 label: platform.label,
+                icon: _PlanPromotionState.look(platform).icon,
+                color: _PlanPromotionState.look(platform).color,
                 selected: _platforms.contains(platform),
                 onTap: () => setState(() {
                   if (!_platforms.remove(platform)) _platforms.add(platform);
@@ -287,7 +300,7 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
           const SizedBox(height: 6),
           const Text(
               'Each platform gets its own shape and length - not the same copy five times.',
-              style: TextStyle(color: BrokaColors.textLow, fontSize: 12)),
+              style: TextStyle(color: CcColors.inkFaint, fontSize: 12)),
           if (_availableFormats.isNotEmpty) ...[
             const SizedBox(height: 14),
             _sectionLabel('Creative format'),
@@ -303,14 +316,14 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
             ]),
             const SizedBox(height: 6),
             const Text('Choose one, or leave it to BROKA.',
-                style: TextStyle(color: BrokaColors.textLow, fontSize: 12)),
+                style: TextStyle(color: CcColors.inkFaint, fontSize: 12)),
           ] else if (_platforms.length > 1) ...[
             const SizedBox(height: 6),
             const Text('With several platforms, each gets its natural format.',
-                style: TextStyle(color: BrokaColors.textLow, fontSize: 12)),
+                style: TextStyle(color: CcColors.inkFaint, fontSize: 12)),
           ],
           const SizedBox(height: 20),
-          _sectionLabel('Voice and language'),
+          _sectionLabel('4 · Voice and language'),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final tone in CampaignTone.values)
               _Chip(
@@ -333,7 +346,7 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
               ),
           ]),
           const SizedBox(height: 20),
-          _sectionLabel('Anything else?'),
+          _sectionLabel('5 · Anything else?'),
           TextField(
             key: const Key('campaign-cta'),
             controller: _cta,
@@ -370,63 +383,40 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
             'BROKA will not add warranties, specifications, discounts or delivery promises '
             'that you have not given it.',
             style: TextStyle(
-                color: BrokaColors.textLow, fontSize: 11.5, height: 1.4),
+                color: CcColors.inkFaint, fontSize: 11.5, height: 1.4),
           ),
           if (_error != null) ...[
             const SizedBox(height: 14),
-            Container(
+            CcNotice(
               key: const Key('campaign-error'),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: BrokaColors.danger.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: BrokaColors.danger.withOpacity(0.35)),
-              ),
-              child: Text(_error!,
-                  style: const TextStyle(
-                      color: BrokaColors.danger, fontSize: 12.5, height: 1.4)),
+              tone: CcTone.danger,
+              icon: Icons.error_outline_rounded,
+              text: _error!,
             ),
           ],
           const SizedBox(height: 18),
-          FilledButton.icon(
+          CcButton(
             key: const Key('generate-campaign'),
+            label: _busy ? 'Writing your campaign...' : 'Generate campaign',
+            icon: Icons.auto_awesome_rounded,
+            expand: true,
+            busy: _busy,
             onPressed: _busy ? null : () => _submit(generate: true),
-            icon: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.auto_awesome_rounded, size: 19),
-            label:
-                Text(_busy ? 'Writing your campaign...' : 'Generate campaign'),
-            style: FilledButton.styleFrom(
-              backgroundColor: _accent,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(0, 52),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-            ),
           ),
           const SizedBox(height: 8),
-          OutlinedButton(
+          CcButton(
             key: const Key('save-campaign-draft'),
+            label: 'Save as a draft',
+            kind: CcButtonKind.secondary,
+            expand: true,
             onPressed: _busy ? null : () => _submit(generate: false),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: BrokaColors.textHigh,
-              side: const BorderSide(color: BrokaColors.border),
-              minimumSize: const Size(0, 48),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-            ),
-            child: const Text('Save as a draft'),
           ),
           const SizedBox(height: 10),
           const Text(
             'Generating can take up to half a minute. If the AI provider is unavailable, '
             'BROKA writes the campaign from your product details and says so.',
             style: TextStyle(
-                color: BrokaColors.textLow, fontSize: 11.5, height: 1.4),
+                color: CcColors.inkFaint, fontSize: 11.5, height: 1.4),
           ),
         ],
       ),
@@ -438,12 +428,12 @@ class _CampaignBuilderScreenState extends State<CampaignBuilderScreen> {
       InputDecoration(
         labelText: label,
         hintText: hint,
-        hintStyle: const TextStyle(color: BrokaColors.textLow, fontSize: 13),
+        hintStyle: const TextStyle(color: CcColors.inkFaint, fontSize: 13),
         labelStyle: const TextStyle(color: BrokaColors.textMid),
         prefixIcon: Icon(icon, color: BrokaColors.textMid, size: 19),
         filled: true,
         fillColor: BrokaColors.bgCard.withOpacity(0.55),
-        counterStyle: const TextStyle(color: BrokaColors.textLow, fontSize: 11),
+        counterStyle: const TextStyle(color: CcColors.inkFaint, fontSize: 11),
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: BrokaColors.border)),
@@ -466,32 +456,27 @@ class _Choice extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: selected
-            ? _accent.withOpacity(0.14)
-            : BrokaColors.bgCard.withOpacity(0.55),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: selected ? _accent : BrokaColors.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: selected,
+        child: CcTile(
+          tone: CcTone.brand,
+          selected: selected,
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon,
-                  size: 18, color: selected ? _accent : BrokaColors.textMid),
-              const SizedBox(width: 7),
-              Text(label,
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 18, color: selected ? CcColors.violetInk : CcColors.inkMuted),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      color:
-                          selected ? BrokaColors.textHigh : BrokaColors.textMid,
+                      color: selected ? CcColors.ink : CcColors.inkSoft,
                       fontSize: 13,
-                      fontWeight:
-                          selected ? FontWeight.w700 : FontWeight.w500)),
-            ]),
-          ),
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600)),
+            ),
+          ]),
         ),
       );
 }
@@ -507,27 +492,7 @@ class _Chip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color:
-            selected ? BrokaColors.gold.withOpacity(0.16) : BrokaColors.bgCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-              color: selected ? BrokaColors.gold : BrokaColors.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-            child: Text(label,
-                style: TextStyle(
-                    color: selected ? BrokaColors.gold : BrokaColors.textMid,
-                    fontSize: 12.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
-          ),
-        ),
-      );
+  Widget build(BuildContext context) => CcChip(label: label, selected: selected, onTap: onTap);
 }
 
 class _ProductChoice extends StatelessWidget {
@@ -548,13 +513,11 @@ class _ProductChoice extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: selected
-            ? BrokaColors.gold.withOpacity(0.08)
-            : BrokaColors.bgCard.withOpacity(0.55),
+        color: selected ? CcTone.brand.fill() : CcColors.raised,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(CcRadius.md),
           side: BorderSide(
-              color: selected ? BrokaColors.gold : BrokaColors.border),
+              color: selected ? CcColors.violet.withOpacity(0.8) : CcColors.hairline),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -572,7 +535,7 @@ class _ProductChoice extends StatelessWidget {
                             color: BrokaColors.bgMid,
                             child: const Icon(
                                 Icons.image_not_supported_outlined,
-                                color: BrokaColors.textLow,
+                                color: CcColors.inkFaint,
                                 size: 18))
                         : BrokaImage(image, fit: BoxFit.cover)),
               ),
@@ -589,14 +552,11 @@ class _ProductChoice extends StatelessWidget {
                             fontSize: 13.5,
                             fontWeight: FontWeight.w600)),
                     Text(product.listing.priceFormatted,
-                        style: const TextStyle(
-                            color: BrokaColors.gold,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700)),
+                        style: CcText.price.copyWith(fontSize: 12.5)),
                   ])),
               Icon(
                   selected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                  color: selected ? BrokaColors.gold : BrokaColors.textLow,
+                  color: selected ? CcColors.violetInk : CcColors.inkFaint,
                   size: 22),
             ]),
           ),
