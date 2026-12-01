@@ -738,6 +738,12 @@ async def test_cost_entry_api_validates_and_keeps_history(client, admin):
 @pytest.mark.asyncio
 async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin):
     headers = _headers(admin)
+    # A price that has not started yet - in the future by construction. A
+    # price already in force cannot be edited, so a fixed date here stops
+    # being "not started" on the day it arrives: this test failed on
+    # 2026-12-01 for exactly that reason, with nothing about pricing changed.
+    starts = (datetime.utcnow() + timedelta(days=30)).replace(microsecond=0)
+    effective_from = starts.isoformat() + "Z"
     created = await client.post(
         "/admin/revenue/costs/pricing",
         headers=headers,
@@ -746,7 +752,7 @@ async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin)
             "pricing_unit": "month",
             "unit_price_minor": 100000,
             "currency": "KES",
-            "effective_from": "2026-12-01T00:00:00Z",
+            "effective_from": effective_from,
             "pricing_source": "Vercel Pro plan",
             "confidence": "exact",
         },
@@ -762,7 +768,7 @@ async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin)
             "pricing_unit": "month",
             "unit_price_minor": 100000,
             "currency": "KES",
-            "effective_from": "2026-12-01T00:00:00Z",
+            "effective_from": effective_from,
             "pricing_source": "duplicate",
         },
     )
