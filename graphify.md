@@ -1516,6 +1516,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `domain/kenya_locations.dart` — Kenya's 47 counties and their subcounties, for location pickers.
 - `domain/models/marketing_sidekick.dart` — BROKA — Zeno's marketing models.
 - `domain/models/store.dart` — BROKA — Store domain model
+- `domain/models/store_activity.dart` — The Overview's recent activity: the store's newest order requests (when it takes orders) and its newest reviews, as two requests answered t…
 - `domain/models/store_billing.dart` — BROKA — Store billing domain model
 - `domain/models/store_campaign.dart` — BROKA — AI Marketing Studio models
 - `domain/models/store_insights.dart` — BROKA — the store dashboard's data
@@ -1524,6 +1525,11 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `domain/models/store_reviews.dart` — A store's buyer reviews, as GET /stores/{id}/reviews returns them (backend/api/domains/stores/service.py: store_reviews).
 - `domain/store_categories.dart` — A store's category is one of BROKA's top-level categories (the home screen's category rail).
 - `domain/store_locator.dart` — BROKA — a live location fix, as the store screens ask for one.
+- `presentation/command_center/cc_charts.dart` — BROKA — the store command centre's charts.
+- `presentation/command_center/cc_chrome.dart` — BROKA — the store command centre's chrome: the bar across the top and the navigation along the bottom.
+- `presentation/command_center/cc_components.dart` — BROKA — the store command centre's components.
+- `presentation/command_center/cc_tokens.dart` — BROKA — the store command centre's design tokens.
+- `presentation/command_center/command_center.dart` — The store command centre's design system, in one import: tokens, components, charts and chrome.
 - `presentation/marketing_ads_section.dart` — Ads Guidance
 - `presentation/marketing_campaign_builder.dart` — Builder
 - `presentation/marketing_campaign_detail.dart` — Detail
@@ -1537,7 +1543,10 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `presentation/marketing_zeno_message.dart` — What a turn looks like
 - `presentation/marketing_zeno_tools.dart` — The tools, kept one tap away
 - `presentation/marketing_zeno_welcome.dart` — Before the first question
-- `presentation/my_store_screen.dart` — My Store - the owner's dashboard.
+- `presentation/my_store_overview.dart` — Overview
+- `presentation/my_store_products.dart` — Products
+- `presentation/my_store_screen.dart` — My Store - the owner's command centre.
+- `presentation/my_store_settings.dart` — Settings
 - `presentation/nearby_stores_screen.dart` — BROKA — Stores near you
 - `presentation/setup/store_setup_controller.dart` — State behind the store setup wizard and the store's settings pages.
 - `presentation/setup/store_setup_screen.dart` — Store setup: one question per screen, on the constellation background, with the draft kept on the phone after every change.
@@ -1553,15 +1562,18 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `presentation/store_map_screen.dart` — A store on a map: the buyer's point and the shop's approximate point (±1 km, the point the API hands out - never an exact address), on Open…
 - `presentation/store_media_image.dart` — BROKA — Store media image (Phase 6 hardening)
 - `presentation/store_order_screen.dart` — One store order, opened from My Store's Orders tab or from its push: where it is, what the buyer asked for and what the store offers, how i…
-- `presentation/store_orders_tab.dart` — My Store's Orders tab: the order requests buyers sent the store, in the groups an owner works through - what is waiting on the store first…
+- `presentation/store_orders_tab.dart` — My Store's Orders: the order requests buyers sent the store, as a lifecycle - new, waiting on the buyer, to prepare, on its way, received w…
+- `presentation/store_zeno.dart` — Zeno inside My Store.
 - `presentation/storefront_launcher.dart`
 - `presentation/widgets/broka_default_logo.dart` — BROKA's own logo, standing in wherever a store has not uploaded one My Store's header and the directory card.
 - `presentation/widgets/distance_filter.dart` — How far still counts as "near you", shared by every store list.
 - `presentation/widgets/menu_store_section.dart` — The Menu's "Online store" section.
 - `presentation/widgets/store_card.dart` — A store in the directory, as a shop window: the picture its owner chose to show (the cover, else a shop photo, else the logo), whether the…
 - `presentation/widgets/store_details_view.dart` — "Store details" - its own screen, opened from "More details" under the store's name or the info button in its bar.
+- `presentation/widgets/store_insights_controller.dart` — BROKA — the store dashboard's numbers, loaded once for every part of My Store that shows them.
 - `presentation/widgets/store_location_filter.dart` — County / subcounty / distance filter for store browsing: two pickers over KenyaLocations and the shared distance sheet, used by the store d…
-- `presentation/widgets/store_performance.dart` — BROKA — My Store's performance section
+- `presentation/widgets/store_order_lifecycle.dart` — Where a store order is on its way from the buyer's request to the buyer saying it arrived - drawn the same way on the Orders list and on th…
+- `presentation/widgets/store_performance.dart` — BROKA — My Store's performance panels
 - `presentation/widgets/store_product_card.dart` — A product in a store's catalogue, as a shop shows it: the photo with its condition, a save heart, the name, the price, how many are left, a…
 - `presentation/widgets/store_share_card.dart` — The store's link, its QR code and one-tap sharing - on the "your store is live" screen and at the top of My Store.
 - `presentation/widgets/store_stock_sheet.dart` — A product's stock, as its owner manages it for store orders (PATCH /stores/{id}/manage/listings/{listing_id}/stock).
@@ -1852,6 +1864,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `store_card_test.dart` — StoreCard: one card for every store list - the picture on the left, the facts beside it.
 - `store_card_uniformity_test.dart` — One store card, every store list.
 - `store_category_filters_test.dart` — A category screen narrows the way the directory does (2026-10-22).
+- `store_command_center_test.dart` — My Store as a command centre: the bottom navigation and what it counts, Zeno inside the dashboard (its panel, its notes acting on the scree…
 - `store_direct_chat_test.dart` — Store conversations are direct chats, not a second messaging product.
 - `store_directory_duplicates_test.dart` — The store directory must show each shop once.
 - `store_directory_test.dart` — The Stores directory is a single-column list of wide cards - the picture on the left of each row, the facts beside it.
@@ -2026,7 +2039,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Chat photo preview and replies, a store's one product, the dashboard's product cards, and the online store introduction, redesigned (2026-1…
+- `CHANGES.md` — My Store as a command centre: one design system, the five destinations redesigned, Zeno inside the dashboard (2026-12-01)
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
@@ -2054,6 +2067,7 @@ Modules:
 - `STORES_RATING_PLAN.md` — Stores: duplicate fix, store rating, and a real store dashboard
 - `STORES_REVIEW.md` — BROKA — Online Stores Review
 - `STORES_UI_REVIEW.md` — BROKA — Online Stores UI Review
+- `STORE_COMMAND_CENTER.md` — My Store: the command centre design system
 - `STORE_ORDERS.md` — Store orders
 - `TERMS.md` — Terms of Use and Service
 - `ZENO_ACTIONS.md` — Zeno as the user's assistant (2026-09-27)
