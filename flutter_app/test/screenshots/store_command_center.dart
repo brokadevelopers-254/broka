@@ -4,12 +4,18 @@
 //
 //   flutter test test/screenshots/store_command_center.dart \
 //     --dart-define=FONT_DIR=$FLUTTER_ROOT/bin/cache/artifacts/material_fonts \
+//     --dart-define=SERIF_DIR=<a folder with NotoSerif-{Regular,Bold,Italic,BoldItalic}.ttf> \
 //     --dart-define=SHOTS_DIR=/tmp/store-shots
 //
-// The store, its numbers and its orders are a stand-in backend below; the
-// product photos are the app's own category artwork. Fonts are Roboto and
-// Material Icons from the Flutter SDK, as an Android phone draws them -
-// without them a widget test paints every letter as a box.
+// The store, its numbers and its orders are a stand-in backend
+// (test/support/store_fixture.dart); the product photos are the app's own
+// category artwork. The app's theme asks for Georgia, which an Android phone
+// does not have: its fonts.xml aliases "georgia" to its serif face, Noto
+// Serif, and that is what every BROKA screen is drawn in on a phone. Noto
+// Serif is loaded here under that name for the same reason (without
+// SERIF_DIR the shots fall back to Roboto, which no phone shows). Material
+// Icons and Roboto come from the Flutter SDK; without fonts a widget test
+// paints every letter as a box.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -30,6 +36,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/store_fixture.dart';
 
 const _fontDir = String.fromEnvironment('FONT_DIR');
+const _serifDir = String.fromEnvironment('SERIF_DIR');
 const _shotsDir = String.fromEnvironment('SHOTS_DIR', defaultValue: 'build/screenshots');
 
 /// Phones people in Kenya carry: a 360dp Android (Galaxy A, Tecno, Infinix)
@@ -66,7 +73,41 @@ Future<void> _loadFonts() async {
     fallback.addFont(font(f));
   }
   await fallback.load();
+  if (_serifDir.isNotEmpty) {
+    Future<ByteData> serif(String name) async =>
+        ByteData.view((await File('$_serifDir/$name').readAsBytes()).buffer);
+    final georgia = FontLoader('Georgia');
+    for (final f in const [
+      'NotoSerif-Regular.ttf', 'NotoSerif-Bold.ttf', 'NotoSerif-Italic.ttf', 'NotoSerif-BoldItalic.ttf',
+    ]) {
+      georgia.addFont(serif(f));
+    }
+    await georgia.load();
+  }
 }
+
+/// The parts of the app's theme (main.dart, _buildTheme) these screens
+/// inherit: the Georgia face, the dark scheme, centred app bar titles and
+/// the input style.
+ThemeData _appTheme() => ThemeData(
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: const Color(0xFF03040A),
+      fontFamily: _serifDir.isEmpty ? null : 'Georgia',
+      colorScheme: const ColorScheme.dark(
+        primary: Color(0xFF8B5CF6),
+        secondary: Color(0xFF22D3EE),
+        surface: Color(0xFF111D35),
+        error: Color(0xFFEF4444),
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Color(0xFF03040A),
+        foregroundColor: Color(0xFFE3D9F7),
+        elevation: 0,
+        centerTitle: true,
+      ),
+      dividerColor: const Color(0xFF1E2D47),
+      cardColor: const Color(0xFF111D35),
+    );
 
 /// Category artwork stands in for product photos: "https://img.test/x/y"
 /// draws assets/category_art/x/y.webp.
@@ -123,6 +164,10 @@ void main() {
 
   for (final device in _devices) {
     testWidgets('My Store at ${device.name}', (tester) async {
+      // flutter_test paints every BoxShadow without its blur, so a glow
+      // came out as a hard slab under its widget; a phone blurs it. Put
+      // back before the test ends: the binding checks it was.
+      debugDisableShadows = false;
       const dpr = 2.0;
       tester.view.devicePixelRatio = dpr;
       tester.view.physicalSize = device.size * dpr;
@@ -133,7 +178,7 @@ void main() {
       final repo = StoresRepository(client: client);
       final app = MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: const Color(0xFF03040A)),
+        theme: _appTheme(),
         home: MyStoreScreen(repository: repo, listings: ListingsRepository(client: client),
             animateBackground: false),
         routes: {'/zeno': (_) => const Scaffold()},
@@ -222,10 +267,12 @@ void main() {
       await _shot(tester, d, '17-settings');
       await tester.drag(find.byKey(const Key('settings-list')), const Offset(0, -700));
       await _shot(tester, d, '18-settings-more');
+      debugDisableShadows = true;
     });
   }
 
   testWidgets('one order, on its own', (tester) async {
+    debugDisableShadows = false;
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize = const Size(412, 915) * 2;
     addTearDown(tester.view.reset);
@@ -234,11 +281,12 @@ void main() {
       key: _boundary,
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(brightness: Brightness.dark),
+        theme: _appTheme(),
         home: StoreOrderScreen(orderId: 'o1', repo: StoresRepository(client: client)),
       ),
     ));
     await tester.pumpAndSettle();
     await _shot(tester, '412x915', '19-order-screen');
+    debugDisableShadows = true;
   });
 }
