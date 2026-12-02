@@ -360,7 +360,7 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
             },
             textInputAction: TextInputAction.search,
             style: const TextStyle(color: CcColors.ink, fontSize: 14),
-            cursorColor: CcColors.cyan,
+            cursorColor: CcColors.violet,
             decoration: InputDecoration(
               hintText: 'Reference, buyer or product',
               hintStyle: const TextStyle(color: CcColors.inkMuted),
@@ -385,7 +385,7 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(CcRadius.md),
                   borderSide: const BorderSide(color: CcColors.hairline)),
               focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(CcRadius.md),
-                  borderSide: const BorderSide(color: CcColors.cyan, width: 1.4)),
+                  borderSide: const BorderSide(color: CcColors.violet, width: 1.5)),
             ),
           ),
         ),
@@ -560,14 +560,24 @@ class _PipelineStage extends StatelessWidget {
             const SizedBox(height: 6),
             Text(n == null ? '–' : '$n', style: CcText.metricSmall.copyWith(fontSize: 16, color: urgent ? tone.ink : CcColors.ink)),
             const SizedBox(height: 1),
-            Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: selected ? CcColors.ink : CcColors.inkMuted,
-                    fontSize: 10.5,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600)),
+            // Shrunk to fit its fifth of the row rather than cut: in the
+            // app's serif "With buyer" is wider than that on a 360dp phone,
+            // and read "With buy...". Inset, so two shrunk labels side by
+            // side never run together.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label,
+                    maxLines: 1,
+                    softWrap: false,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: selected ? CcColors.ink : CcColors.inkMuted,
+                        fontSize: 10.5,
+                        fontWeight: selected ? FontWeight.w800 : FontWeight.w600)),
+              ),
+            ),
           ]),
         ),
       ),

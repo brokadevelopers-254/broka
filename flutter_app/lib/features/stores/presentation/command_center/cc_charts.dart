@@ -14,6 +14,7 @@
 // ticks in the same places.
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -42,6 +43,7 @@ class CcTrendChart extends StatefulWidget {
     this.semanticsLabel,
     this.emptyText = 'No data yet',
     this.onSelected,
+    this.gradient,
   });
 
   final List<CcSeriesPoint> points;
@@ -65,6 +67,11 @@ class CcTrendChart extends StatefulWidget {
 
   /// The day under the finger, or null when it lifts the selection.
   final ValueChanged<CcSeriesPoint?>? onSelected;
+
+  /// The line in these colours from the first day to the last (the brand's
+  /// violet to blue, as the dashboard's own trend lines run); [color] when
+  /// null.
+  final List<Color>? gradient;
 
   @override
   State<CcTrendChart> createState() => _CcTrendChartState();
@@ -148,6 +155,7 @@ class _CcTrendChartState extends State<CcTrendChart> {
                 painter: _TrendPainter(
                   layout: layout,
                   color: widget.color,
+                  gradient: widget.gradient,
                   progress: t,
                   selected: selected,
                   format: widget.format,
@@ -246,6 +254,7 @@ class _TrendPainter extends CustomPainter {
   _TrendPainter({
     required this.layout,
     required this.color,
+    this.gradient,
     required this.progress,
     required this.selected,
     required this.format,
@@ -254,7 +263,25 @@ class _TrendPainter extends CustomPainter {
 
   final _ChartLayout layout;
   final Color color;
+  final List<Color>? gradient;
   final double progress;
+
+  /// The line's colour at [x]: along the gradient, or the one colour.
+  Color _at(double x) {
+    final g = gradient;
+    if (g == null || g.length < 2) return color;
+    final plot = layout.plot;
+    final t = plot.width <= 0 ? 0.0 : ((x - plot.left) / plot.width).clamp(0.0, 1.0);
+    final scaled = t * (g.length - 1);
+    final i = scaled.floor().clamp(0, g.length - 2);
+    return Color.lerp(g[i], g[i + 1], scaled - i)!;
+  }
+
+  Shader _lineShader(Rect plot, {double opacity = 1}) {
+    final g = gradient;
+    final colors = g == null || g.length < 2 ? [color, Color.lerp(color, Colors.white, 0.4)!] : g;
+    return LinearGradient(colors: [for (final c in colors) c.withOpacity(opacity)]).createShader(plot);
+  }
   final int? selected;
   final String Function(double) format;
   final String? unit;
@@ -304,7 +331,7 @@ class _TrendPainter extends CustomPainter {
     }
     if (current.isNotEmpty) segments.add(current);
 
-    final light = Color.lerp(color, Colors.white, 0.4)!;
+    final top = gradient?.first ?? color;
     for (final seg in segments) {
       if (seg.length == 1) continue;
       final path = Path()..moveTo(seg.first.dx, seg.first.dy);
@@ -321,7 +348,7 @@ class _TrendPainter extends CustomPainter {
             ..shader = LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [color.withOpacity(0.32), color.withOpacity(0.08), color.withOpacity(0)],
+              colors: [top.withOpacity(0.32), top.withOpacity(0.08), top.withOpacity(0)],
               stops: const [0, 0.6, 1],
             ).createShader(plot));
       canvas.drawPath(
@@ -331,7 +358,7 @@ class _TrendPainter extends CustomPainter {
             ..strokeWidth = 6
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round
-            ..color = color.withOpacity(0.45)
+            ..shader = _lineShader(plot, opacity: 0.45)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
       canvas.drawPath(
           path,
@@ -340,12 +367,12 @@ class _TrendPainter extends CustomPainter {
             ..strokeWidth = 2.4
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round
-            ..shader = LinearGradient(colors: [color, light]).createShader(plot));
+            ..shader = _lineShader(plot));
     }
     final all = [for (final s in segments) ...s];
     if (all.length <= 31) {
       for (final p in all) {
-        canvas.drawCircle(p, 3, Paint()..color = color);
+        canvas.drawCircle(p, 3, Paint()..color = _at(p.dx));
         canvas.drawCircle(p, 1.5, Paint()..color = CcColors.panelBottom.withOpacity(1));
       }
     }
@@ -358,19 +385,20 @@ class _TrendPainter extends CustomPainter {
     if (index == null) return;
     final v = l.points[index].value!;
     final at = Offset(l.x(index), l.y(v));
+    final dot = _at(at.dx);
     final guide = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [color.withOpacity(0), color.withOpacity(0.7)],
+        colors: [dot.withOpacity(0), dot.withOpacity(0.7)],
       ).createShader(Rect.fromLTRB(at.dx - 1, plot.top, at.dx + 1, plot.bottom))
       ..strokeWidth = selected == null ? 1 : 1.4;
     canvas.drawLine(Offset(at.dx, selected == null ? at.dy : plot.top), Offset(at.dx, plot.bottom), guide);
     canvas.drawCircle(at, 12, Paint()
-      ..color = color.withOpacity(0.22)
+      ..color = dot.withOpacity(0.22)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
-    canvas.drawCircle(at, 6.5, Paint()..color = color.withOpacity(0.35));
-    canvas.drawCircle(at, 4.2, Paint()..color = color);
+    canvas.drawCircle(at, 6.5, Paint()..color = dot.withOpacity(0.35));
+    canvas.drawCircle(at, 4.2, Paint()..color = dot);
     canvas.drawCircle(at, 1.9, Paint()..color = Colors.white);
     if (selected == null) return;
 
@@ -397,11 +425,11 @@ class _TrendPainter extends CustomPainter {
     canvas.drawRRect(box.shift(const Offset(0, 4)), Paint()
       ..color = Colors.black.withOpacity(0.45)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
-    canvas.drawRRect(box, Paint()..color = const Color(0xFF151F3C));
+    canvas.drawRRect(box, Paint()..color = const Color(0xFF111D35));
     canvas.drawRRect(box, Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = color.withOpacity(0.6));
+      ..color = dot.withOpacity(0.6));
     title.paint(canvas, Offset(bx + 10, by + 6));
     amount.paint(canvas, Offset(bx + 10, by + 8 + title.height));
   }
@@ -423,7 +451,11 @@ class _TrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TrendPainter old) =>
-      old.progress != progress || old.selected != selected || old.layout != layout || old.color != color;
+      old.progress != progress ||
+      old.selected != selected ||
+      old.layout != layout ||
+      old.color != color ||
+      !listEquals(old.gradient, gradient);
 }
 
 // ── Funnel ──────────────────────────────────────────────────────────────────

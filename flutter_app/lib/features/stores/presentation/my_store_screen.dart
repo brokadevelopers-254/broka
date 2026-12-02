@@ -40,6 +40,7 @@ import '../../../utils/backend_time.dart';
 import '../../../screens/sell_photos_screen.dart';
 import '../../../services/api_service.dart';
 import '../../../widgets/broka_image.dart';
+import '../../../widgets/collapsing_screen_header.dart' show BrokaHeaderButton;
 import '../../../widgets/constellation_background.dart';
 import '../../../widgets/gradient_button.dart';
 import '../../../widgets/motion_widgets.dart' show FadeSlideIn, ShimmerBox;
@@ -68,6 +69,7 @@ import 'store_order_screen.dart';
 import 'store_orders_tab.dart';
 import 'store_zeno.dart';
 import 'widgets/broka_default_logo.dart';
+import 'widgets/store_aurora_art.dart';
 import 'widgets/store_performance.dart';
 import 'widgets/store_share_card.dart';
 import 'widgets/store_stock_sheet.dart';
@@ -263,16 +265,13 @@ class _MyStoreScreenState extends State<MyStoreScreen> {
               backgroundColor: BrokaColors.bg,
               body: ConstellationBackground(
                 animate: widget.animateBackground,
-                // The stars stay, dimmed: behind a section's heading or a
-                // row of chips they were noise in the words (UI review M4).
+                // The Seller Dashboard's page: the constellation, with
+                // BROKA's violet washing down from the top. A dark scrim over
+                // the stars made this the one dim screen in the app; the
+                // panels are opaque, so the stars show in the gaps between
+                // them, never behind a panel's figures.
                 child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x8003040A), Color(0xB803040A)],
-                    ),
-                  ),
+                  decoration: BoxDecoration(gradient: CcGradients.wash),
                   child: _Dashboard(
                   store: store,
                   data: data,
@@ -633,18 +632,22 @@ class _Dashboard extends StatelessWidget {
     return Column(children: [
       CcCommandBar(
         key: const Key('my-store-bar'),
+        // The header every screen reached from Home wears (the Seller
+        // Dashboard's): a chevron back, the title in BROKA's gradient and
+        // light, and square header buttons.
         leading: IconButton(
           tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back_rounded, color: CcColors.ink),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: CcColors.ink, size: 19),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         avatar: StoreLogo(store: store, size: 34),
         // "My Store" and whether buyers can see it. The store's name is the
         // Overview's headline; said here too, it read twice, one above the
         // other.
-        title: const Text('My Store',
-            style: TextStyle(color: CcColors.ink, fontSize: 17, fontWeight: FontWeight.w800,
-                letterSpacing: -0.2)),
+        title: const CcGradientText('My Store',
+            colors: [CcColors.violet, CcColors.blue],
+            glow: CcColors.violet,
+            style: TextStyle(fontSize: 19, height: 1.15, fontWeight: FontWeight.w900, letterSpacing: 0.3)),
         subtitle: _StoreStatusLine(store: store),
         actions: [
           StoreZenoButton(
@@ -652,12 +655,14 @@ class _Dashboard extends StatelessWidget {
             changes: tabs,
             onOpen: () => _openZeno(context),
           ),
-          IconButton(
+          const SizedBox(width: 6),
+          BrokaHeaderButton(
             key: const Key('open-seller-dashboard'),
             tooltip: 'Seller Dashboard',
-            icon: const Icon(Icons.insights_rounded, color: CcColors.ink),
-            onPressed: () => Navigator.of(context).pushNamed('/seller-dashboard'),
+            icon: Icons.insights_rounded,
+            onTap: () => Navigator.of(context).pushNamed('/seller-dashboard'),
           ),
+          const SizedBox(width: 8),
         ],
       ),
       Expanded(

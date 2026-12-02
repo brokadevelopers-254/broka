@@ -252,6 +252,7 @@ class _StarterTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CcTile(
         onTap: onTap,
+        onCanvas: true,
         padding: const EdgeInsets.fromLTRB(11, 11, 10, 11),
         child: Row(children: [
           CcIconBadge(icon: icon, tone: CcTone.brand, size: 34),

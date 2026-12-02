@@ -1,3 +1,54 @@
+# My Store in BROKA's colours: the Seller Dashboard's surfaces and light, violet first, and labels that show whole (2026-12-01)
+
+Asked for: the redesigned My Store matched BROKA's theme colours only in
+part and still lacked a premium feeling; then, to fix the labels cut short
+and the other issues found along the way. Backend calls, data contracts,
+test keys and the redesign's rules stay as they were.
+`STORE_COMMAND_CENTER.md` ("BROKA's look") describes the result.
+
+- **Surfaces.** Panels are the app's card navy edged in
+  `BrokaColors.border`, as the Seller Dashboard's store card is; they were a
+  bluer navy of their own with white hairlines. A tile inside a panel is a
+  darker well, and a tile straight on the page is raised. The page has
+  BROKA's violet washing down from the top instead of a dark scrim, which
+  made My Store the one dim screen in the app.
+- **Colour.** Violet first, blue second; the info tone is blue, not cyan.
+  The Overview's hero and the Settings profile card were lit in the store's
+  category colour, cyan for Electronics, and the dashboard read as teal.
+  They are lit violet, and only the panel that leads a screen glows. The
+  Store visitors graph runs violet to blue. Cyan stays where the Seller
+  Dashboard uses it, for views and rank. In the rating's breakdown Reply
+  speed is blue, the colour reply time has in the Response time graph and
+  on the Seller Dashboard.
+- **Hero.** The store's sign across the top: the store page's aurora in
+  violet and blue, the store's name in light with its own glow, what kind of
+  store it is, whether buyers can see it, and its link to copy, on smoked
+  glass. Never the cover photo (`STORES_PLAN.md`, "Store pages
+  reorganised"). The aurora painter moved out of the Seller Dashboard's
+  store card into `widgets/store_aurora_art.dart`, so both draw the same one.
+- **Bar and controls.** "My Store" is written in BROKA's gradient, with the
+  app's back chevron and header button for the Seller Dashboard. A chosen
+  chip, segment or destination is filled with the violet-to-blue gradient,
+  as the dashboard's tab switcher is. Secondary buttons have a violet edge
+  and search fields focus in violet. Tracking is near zero for the serif.
+- **Labels cut short.** A phone draws the app in Noto Serif (Android's face
+  for the Georgia the theme asks for), which is wider than the Roboto the
+  redesign's screenshots were drawn in. "Interested" read "Intere..." three
+  across a 360dp phone, and the orders pipeline's "With buyer" read
+  "With buy...". Six across a 412dp phone, "WhatsApp", "Instagram" and
+  "Facebook" lost their ends in the share row. An order's stepper broke
+  "Confirmed" into "Confirme" over "d". Each label now shrinks to fit its
+  slot, and the stepper puts one word on a line. A review in recent
+  activity reads "5 stars from Peter K.": a screen reader read five "★" as
+  "black star" five times, and the serif has no star, so they were drawn
+  in another face.
+- **Tests.** `store_command_center_test.dart` adds "Labels show whole" (the
+  Overview's figures at 360dp, the share row six across, the orders
+  pipeline and an order's stepper at 360dp), and its recent activity test
+  checks a review's wording. Each fails on the old code. The screenshot
+  harness draws in the app's theme and its serif (`SERIF_DIR`), with shadows
+  blurred as a phone draws them.
+
 # My Store as a command centre: one design system, the five destinations redesigned, Zeno inside the dashboard (2026-12-01)
 
 Asked for: a premium redesign of My Store (Overview, Products, Marketing,

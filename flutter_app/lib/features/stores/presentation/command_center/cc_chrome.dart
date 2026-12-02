@@ -3,10 +3,13 @@
 //
 // The five destinations used to be pills in a collapsing header, 12px at
 // five across on a narrow phone and out of the thumb's reach. They are a
-// bottom navigation bar now: icons with their words, the selected one lit
-// in BROKA's gradient, and a count where something waits on the owner.
-// It follows the TabController's animation, so the light slides as a
-// destination changes.
+// bottom navigation bar now: icons with their words, the selected one in
+// BROKA's gradient - the Seller Dashboard's selected tab, with its blue
+// light - and a count where something waits on the owner. It follows the
+// TabController's animation, so the light slides as a destination changes.
+//
+// The top bar has no surface of its own: like the header of every screen
+// reached from Home, it sits on the page's violet wash.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -86,14 +89,11 @@ class CcNavBar extends StatelessWidget {
                   width: 52,
                   height: 30,
                   child: IgnorePointer(
-                    child: Container(
+                    child: DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [
-                          CcColors.violet.withOpacity(0.55),
-                          CcColors.blue.withOpacity(0.45),
-                        ]),
+                        gradient: CcGradients.brand,
                         borderRadius: BorderRadius.circular(CcRadius.pill),
-                        boxShadow: CcShadows.glow(CcColors.violet, strength: 0.9),
+                        boxShadow: CcShadows.selected,
                       ),
                     ),
                   ),
@@ -225,12 +225,8 @@ class CcCommandBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    return Container(
+    return Padding(
       padding: EdgeInsets.only(top: top),
-      decoration: const BoxDecoration(
-        color: CcColors.chrome,
-        border: Border(bottom: BorderSide(color: CcColors.hairline)),
-      ),
       // At least [height]; taller when large text needs it, rather than
       // clipping the title. The title and its line stay one line each.
       child: ConstrainedBox(

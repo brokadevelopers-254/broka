@@ -204,9 +204,9 @@ class StorePerformancePanel extends StatelessWidget {
           if (d == null) return const SizedBox.shrink();
           return CcPanel(
             key: const Key('store-trend-card'),
-            accent: CcColors.blue,
-            toneStrength: 0.9,
-            glow: true,
+            // One panel per screen glows (the hero); this one is lit at its
+            // corner like the rest. It was tinted and lit blue, and with the
+            // hero in cyan the Overview had no violet in it at all.
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
                 const Expanded(
@@ -223,7 +223,7 @@ class StorePerformancePanel extends StatelessWidget {
                           key: Key('period-changing'),
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: CcColors.cyan),
+                          child: CircularProgressIndicator(strokeWidth: 2, color: CcColors.violet),
                         )
                       : d.liveVisitors > 0
                           ? Row(key: const Key('store-live-visitors'), mainAxisSize: MainAxisSize.min, children: [
@@ -271,7 +271,8 @@ class StorePerformancePanel extends StatelessWidget {
               CcTrendChart(
                 key: const Key('store-chart-visits'),
                 points: _series(d.visitSeries),
-                color: CcColors.blue,
+                color: CcColors.violet,
+                gradient: const [CcColors.violet, CcColors.blue],
                 height: 168,
                 unit: 'visitors',
                 format: (v) => v.round().toString(),
@@ -609,19 +610,21 @@ class StoreReputationPanel extends StatelessWidget {
             weight: 0.55,
             color: CcColors.violet,
           ),
+          // Reply speed in blue, the colour reply time has in the Response
+          // time graph below and on the Seller Dashboard.
           _ComponentMeter(
             key: const Key('rating-response-bar'),
             label: 'Reply speed',
             value: breakdown.response,
             weight: 0.30,
-            color: CcColors.cyan,
+            color: CcColors.blue,
           ),
           _ComponentMeter(
             key: const Key('rating-tenure-bar'),
             label: 'Time on BROKA',
             value: breakdown.tenure,
             weight: 0.15,
-            color: CcColors.blue,
+            color: CcColors.cyan,
           ),
         ],
         if (d.ratingExplanation != null) ...[
