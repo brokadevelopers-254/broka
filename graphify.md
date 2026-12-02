@@ -53,14 +53,14 @@ Where things usually are:
 
 ## Backend endpoints
 
-442 endpoints served by `backend/main.py`. **Auth** is read from each
+455 endpoints served by `backend/main.py`. **Auth** is read from each
 handler's dependencies: `public` (none), `optional` (a token is used if sent),
 `user` (sign-in required), `admin`, `token` (WebSocket, checks its own token).
-Counts: admin 132, optional 7, public 72, token 6, user 225.
+Counts: admin 132, optional 7, public 74, token 6, user 236.
 
 | Method | Path | Auth | Handler |
 |---|---|---|---|
-| GET | `/` | public | `root` (backend/main.py:608) |
+| GET | `/` | public | `root` (backend/main.py:613) |
 | GET | `/admin/activity/engagement` | admin | `activity_engagement` (backend/api/domains/admin/activity.py:41) |
 | GET | `/admin/activity/live` | admin | `activity_live` (backend/api/domains/admin/activity.py:32) |
 | GET | `/admin/activity/retention` | admin | `activity_retention` (backend/api/domains/admin/activity.py:53) |
@@ -298,7 +298,7 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | GET | `/feedback` | user | `list_my_feedback` (backend/api/domains/feedback/router.py:405) |
 | POST | `/feedback` | user | `submit_feedback` (backend/api/domains/feedback/router.py:374) |
 | GET | `/feedback/{feedback_id}` | user | `get_my_feedback` (backend/api/domains/feedback/router.py:433) |
-| GET | `/health` | public | `health` (backend/main.py:636) |
+| GET | `/health` | public | `health` (backend/main.py:641) |
 | GET | `/listings/` | public | `list_listings` (backend/api/domains/listings/router.py:226) |
 | POST | `/listings/` | user | `create_listing` (backend/api/domains/listings/router.py:295) |
 | GET | `/listings/reported-unavailable` | user | `reported_unavailable` (backend/api/domains/listings/router.py:210) |
@@ -328,7 +328,7 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | DELETE | `/listings/{listing_id}/sold-out` | user | `revoke_sold_out` (backend/api/domains/listings/router.py:1239) |
 | POST | `/listings/{listing_id}/store` | user | `set_listing_store` (backend/api/domains/listings/router.py:1191) |
 | DELETE | `/listings/{listing_id}/store` | user | `remove_listing_store` (backend/api/domains/listings/router.py:1203) |
-| GET | `/live` | public | `live` (backend/main.py:730) |
+| GET | `/live` | public | `live` (backend/main.py:735) |
 | GET | `/media/chat-files/{file_id}` | user | `download_chat_file` (backend/api/routers/media.py:771) |
 | GET | `/media/i/{key:path}` | public | `serve_image` (backend/api/domains/media/router.py:85) |
 | POST | `/media/images` | user | `upload_image` (backend/api/domains/media/router.py:52) |
@@ -374,26 +374,38 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | POST | `/negotiate/{listing_id}/mark-read` | user | `mark_thread_read` (backend/api/routers/negotiate.py:4780) |
 | GET | `/negotiate/{listing_id}/read-status` | user | `get_read_status` (backend/api/routers/negotiate.py:4837) |
 | POST | `/negotiate/{listing_id}/zeno-read` | user | `mark_zeno_read` (backend/api/routers/negotiate.py:4814) |
-| GET | `/orders` | user | `my_orders` (backend/api/domains/store_orders/router.py:208) |
-| POST | `/orders` | user | `submit_order` (backend/api/domains/store_orders/router.py:168) |
-| GET | `/orders/notifications` | user | `my_order_updates` (backend/api/domains/store_orders/router.py:220) |
-| POST | `/orders/notifications/read` | user | `mark_order_updates_read` (backend/api/domains/store_orders/router.py:242) |
-| GET | `/orders/notifications/unread-count` | user | `my_unread_order_updates` (backend/api/domains/store_orders/router.py:234) |
-| GET | `/orders/{order_id}` | user | `get_order` (backend/api/domains/store_orders/router.py:253) |
-| POST | `/orders/{order_id}/accept` | user | `accept_order` (backend/api/domains/store_orders/router.py:277) |
-| POST | `/orders/{order_id}/cancel` | user | `cancel_order` (backend/api/domains/store_orders/router.py:318) |
-| POST | `/orders/{order_id}/confirm` | user | `confirm_order` (backend/api/domains/store_orders/router.py:303) |
-| POST | `/orders/{order_id}/decline` | user | `decline_order` (backend/api/domains/store_orders/router.py:297) |
-| POST | `/orders/{order_id}/delivered` | user | `mark_delivered` (backend/api/domains/store_orders/router.py:346) |
-| POST | `/orders/{order_id}/dispatch` | user | `dispatch_order` (backend/api/domains/store_orders/router.py:339) |
-| POST | `/orders/{order_id}/payment-arrangement` | user | `choose_payment_arrangement` (backend/api/domains/store_orders/router.py:366) |
-| POST | `/orders/{order_id}/payment-reports` | user | `report_payment` (backend/api/domains/store_orders/router.py:381) |
-| POST | `/orders/{order_id}/preparing` | user | `start_preparing` (backend/api/domains/store_orders/router.py:326) |
-| POST | `/orders/{order_id}/problem` | user | `report_problem` (backend/api/domains/store_orders/router.py:360) |
-| POST | `/orders/{order_id}/propose` | user | `propose_changes` (backend/api/domains/store_orders/router.py:287) |
-| POST | `/orders/{order_id}/ready` | user | `mark_ready` (backend/api/domains/store_orders/router.py:332) |
-| POST | `/orders/{order_id}/received` | user | `confirm_received` (backend/api/domains/store_orders/router.py:353) |
-| POST | `/orders/{order_id}/reject-proposal` | user | `reject_proposal` (backend/api/domains/store_orders/router.py:310) |
+| GET | `/notifications/deliveries` | user | `my_deliveries` (backend/api/domains/notifications/router.py:192) |
+| GET | `/notifications/links/conversation/{code}` | user | `conversation_link` (backend/api/domains/notifications/router.py:409) |
+| GET | `/notifications/preferences` | user | `get_preferences` (backend/api/domains/notifications/router.py:138) |
+| PATCH | `/notifications/preferences` | user | `update_preferences` (backend/api/domains/notifications/router.py:144) |
+| GET | `/notifications/summary` | user | `summary` (backend/api/domains/notifications/router.py:161) |
+| GET | `/notifications/web-push/config` | public | `web_push_config` (backend/api/domains/notifications/router.py:231) |
+| POST | `/notifications/web-push/receipt` | public | `receipt` (backend/api/domains/notifications/router.py:398) |
+| POST | `/notifications/web-push/subscriptions` | user | `subscribe` (backend/api/domains/notifications/router.py:250) |
+| POST | `/notifications/web-push/sync` | user | `sync` (backend/api/domains/notifications/router.py:351) |
+| POST | `/notifications/web-push/turn-off` | user | `turn_off_everywhere` (backend/api/domains/notifications/router.py:381) |
+| POST | `/notifications/web-push/unsubscribe` | user | `unsubscribe` (backend/api/domains/notifications/router.py:336) |
+| GET | `/orders` | user | `my_orders` (backend/api/domains/store_orders/router.py:210) |
+| POST | `/orders` | user | `submit_order` (backend/api/domains/store_orders/router.py:170) |
+| GET | `/orders/lookup` | user | `lookup_order` (backend/api/domains/store_orders/router.py:255) |
+| GET | `/orders/notifications` | user | `my_order_updates` (backend/api/domains/store_orders/router.py:222) |
+| POST | `/orders/notifications/read` | user | `mark_order_updates_read` (backend/api/domains/store_orders/router.py:244) |
+| GET | `/orders/notifications/unread-count` | user | `my_unread_order_updates` (backend/api/domains/store_orders/router.py:236) |
+| GET | `/orders/{order_id}` | user | `get_order` (backend/api/domains/store_orders/router.py:271) |
+| POST | `/orders/{order_id}/accept` | user | `accept_order` (backend/api/domains/store_orders/router.py:295) |
+| POST | `/orders/{order_id}/cancel` | user | `cancel_order` (backend/api/domains/store_orders/router.py:336) |
+| POST | `/orders/{order_id}/confirm` | user | `confirm_order` (backend/api/domains/store_orders/router.py:321) |
+| POST | `/orders/{order_id}/decline` | user | `decline_order` (backend/api/domains/store_orders/router.py:315) |
+| POST | `/orders/{order_id}/delivered` | user | `mark_delivered` (backend/api/domains/store_orders/router.py:364) |
+| POST | `/orders/{order_id}/dispatch` | user | `dispatch_order` (backend/api/domains/store_orders/router.py:357) |
+| POST | `/orders/{order_id}/payment-arrangement` | user | `choose_payment_arrangement` (backend/api/domains/store_orders/router.py:384) |
+| POST | `/orders/{order_id}/payment-reports` | user | `report_payment` (backend/api/domains/store_orders/router.py:399) |
+| POST | `/orders/{order_id}/preparing` | user | `start_preparing` (backend/api/domains/store_orders/router.py:344) |
+| POST | `/orders/{order_id}/problem` | user | `report_problem` (backend/api/domains/store_orders/router.py:378) |
+| POST | `/orders/{order_id}/propose` | user | `propose_changes` (backend/api/domains/store_orders/router.py:305) |
+| POST | `/orders/{order_id}/ready` | user | `mark_ready` (backend/api/domains/store_orders/router.py:350) |
+| POST | `/orders/{order_id}/received` | user | `confirm_received` (backend/api/domains/store_orders/router.py:371) |
+| POST | `/orders/{order_id}/reject-proposal` | user | `reject_proposal` (backend/api/domains/store_orders/router.py:328) |
 | GET | `/payments/zetupay/payments/{reference}` | admin | `zetupay_payment_status` (backend/api/domains/payments/router.py:108) |
 | POST | `/payments/zetupay/test-charge` | admin | `zetupay_test_charge` (backend/api/domains/payments/router.py:77) |
 | POST | `/payments/zetupay/webhook` | public | `zetupay_webhook` (backend/api/domains/payments/router.py:35) |
@@ -416,7 +428,7 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | GET | `/pricing/plans` | public | `pricing_plans` (backend/api/domains/pricing/router.py:197) |
 | GET | `/pricing/safe-payment` | public | `safe_payment_info` (backend/api/domains/pricing/router.py:229) |
 | GET | `/pricing/store-plan` | public | `store_plan` (backend/api/domains/pricing/router.py:203) |
-| GET | `/ready` | public | `ready` (backend/main.py:642) |
+| GET | `/ready` | public | `ready` (backend/main.py:647) |
 | POST | `/reviews/` | user | `submit_review` (backend/api/domains/reviews/router.py:48) |
 | GET | `/reviews/my-deals` | user | `my_reviewable_deals` (backend/api/domains/reviews/router.py:82) |
 | GET | `/reviews/seller/{seller_id}` | public | `get_seller_reviews` (backend/api/domains/reviews/router.py:63) |
@@ -449,14 +461,15 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | POST | `/stores/{store_id}/campaign/{token}/event` | public | `attribute_campaign_event` (backend/api/domains/stores/router.py:851) |
 | POST | `/stores/{store_id}/cart-events` | optional | `record_cart_event` (backend/api/domains/stores/router.py:793) |
 | GET | `/stores/{store_id}/categories` | public | `get_store_categories` (backend/api/domains/stores/router.py:694) |
-| POST | `/stores/{store_id}/enquiries` | user | `send_enquiry` (backend/api/domains/store_orders/router.py:458) |
+| GET | `/stores/{store_id}/conversations` | user | `store_conversations` (backend/api/domains/store_orders/router.py:458) |
+| POST | `/stores/{store_id}/enquiries` | user | `send_enquiry` (backend/api/domains/store_orders/router.py:498) |
 | POST | `/stores/{store_id}/follow` | user | `follow_store` (backend/api/domains/stores/router.py:826) |
 | DELETE | `/stores/{store_id}/follow` | user | `unfollow_store` (backend/api/domains/stores/router.py:839) |
 | GET | `/stores/{store_id}/insights` | user | `get_store_insights` (backend/api/domains/stores/router.py:1103) |
 | GET | `/stores/{store_id}/listings` | public | `get_store_listings` (backend/api/domains/stores/router.py:630) |
 | GET | `/stores/{store_id}/manage/listings` | user | `get_owner_listings` (backend/api/domains/stores/router.py:658) |
 | POST | `/stores/{store_id}/manage/listings/bulk` | user | `bulk_listing_action` (backend/api/domains/stores/router.py:680) |
-| PATCH | `/stores/{store_id}/manage/listings/{listing_id}/stock` | user | `set_listing_stock` (backend/api/domains/store_orders/router.py:440) |
+| PATCH | `/stores/{store_id}/manage/listings/{listing_id}/stock` | user | `set_listing_stock` (backend/api/domains/store_orders/router.py:480) |
 | POST | `/stores/{store_id}/marketing/ads-plan` | user | `meta_ads_plan` (backend/api/domains/stores/router.py:1076) |
 | GET | `/stores/{store_id}/marketing/campaigns` | user | `list_campaigns` (backend/api/domains/stores/router.py:874) |
 | POST | `/stores/{store_id}/marketing/campaigns` | user | `create_campaign` (backend/api/domains/stores/router.py:889) |
@@ -471,8 +484,8 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | POST | `/stores/{store_id}/marketing/sidekick` | user | `sidekick_chat` (backend/api/domains/stores/router.py:1005) |
 | POST | `/stores/{store_id}/marketing/video-script` | user | `video_script` (backend/api/domains/stores/router.py:1061) |
 | POST | `/stores/{store_id}/marketing/zeno/turn` | user | `zeno_marketing_turn` (backend/api/domains/stores/router.py:1025) |
-| GET | `/stores/{store_id}/orders` | user | `store_orders` (backend/api/domains/store_orders/router.py:402) |
-| GET | `/stores/{store_id}/orders/summary` | user | `store_orders_summary` (backend/api/domains/store_orders/router.py:423) |
+| GET | `/stores/{store_id}/orders` | user | `store_orders` (backend/api/domains/store_orders/router.py:420) |
+| GET | `/stores/{store_id}/orders/summary` | user | `store_orders_summary` (backend/api/domains/store_orders/router.py:441) |
 | GET | `/stores/{store_id}/reviews` | optional | `get_store_reviews` (backend/api/domains/stores/router.py:700) |
 | POST | `/stores/{store_id}/share` | optional | `record_share` (backend/api/domains/stores/router.py:774) |
 | GET | `/stores/{store_id}/stats` | user | `get_store_stats` (backend/api/domains/stores/router.py:1091) |
@@ -641,6 +654,11 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 - `router.py` — Image upload and serving.
 - `service.py` — Image assets: create them, turn them into URLs, check who may use them.
 
+### `backend/api/domains/notifications/`
+
+- `__init__.py` — Account notification preferences, browser notifications and the links texts carry (see router.py and api/core/notification_outbox.py).
+- `router.py` — HTTP contracts for how a person is told about orders and store conversations: their preferences, the browsers they turned notifications on…
+
 ### `backend/api/domains/payments/`
 
 - `__init__.py` — Money users pay BROKA - listing fees, plans, boosts, badges - through ZetuPay.
@@ -798,6 +816,7 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 - `compression.py` — Response compression for the API's JSON.
 - `conditional.py` — Conditional GETs: an ETag on a JSON answer, and an empty 304 for a caller that already holds it.
 - `config.py` — BROKA v3.0 - Centralised Configuration • All env vars read here — no os.getenv scattered across routers • Startup validation added for SECR…
+- `conversation_reminders.py` — Store conversations nobody has answered: a durable five-minute timer for each side, one text when it runs out, and a browser notification f…
 - `cost_ledger.py` — Platform cost ledger — record what BROKA spends, honestly.
 - `deal_hub.py` — BROKA v3.0 - Deal Status WebSocket Hub
 - `deal_hub_subscribers.py` — BROKA v3.0 - Deal Hub Event Subscribers
@@ -828,6 +847,8 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 - `mpesa_stk.py` — M-Pesa Express (STK push) for money that is BROKA's own: listing fees and premium plans.
 - `native.py` — The Rust extension (backend/native), and whether this process uses it.
 - `negotiation_actions.py` — Zeno structured actions for the negotiation engine.
+- `notification_outbox.py` — The outbox: telling people about orders and conversations on every channel they can be reached on - once each, and truthfully.
+- `notification_preferences.py` — What each account has chosen about being told things, and the defaults while it has chosen nothing (api/models/notification.py).
 - `nudge_templates.py` — BROKA — availability-nudge SMS composition.
 - `observability.py` — BROKA v3.0 - Observability Scaffold (issue #13 / #14)
 - `operations.py` — The admin operations workspace: is BROKA working, and if not, where not.
@@ -855,6 +876,7 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 - `tracing.py` — BROKA Platform - Distributed Tracing ════════════════════════════════════════════════════════════════════════════════ OpenTelemetry-based d…
 - `trader_specialization_subscribers.py` — Increments user_specializations on every new listing, so a seller's specializations are derived from what they actually sell (Ch.5), not se…
 - `vision.py` — Getting a user's photo ready for Zeno to look at.
+- `web_push.py` — Browser notifications: the Web Push protocol, sent from here.
 - `workers.py` — BROKA v4.0 - Background Worker Infrastructure
 - `workflow.py` — BROKA Platform - Workflow Versioning Engine ════════════════════════════════════════════════════════════════════════════════ Long-running t…
 - `zeno_subscribers.py` — BROKA Platform - Zeno Event Subscribers ════════════════════════════════════════════════════════════════════════════════ Zeno (Broka's AI)…
@@ -882,6 +904,7 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 - `marketing.py` — Marketing campaigns and the content generated for them.
 - `media.py` — Image assets - one uploaded image, stored as a few resized WebP files.
 - `message_delivery.py` — Message deliveries - what happened to each chat message, per recipient.
+- `notification.py` — Store communications: who wants to be told how, the browsers that can be told, and every attempt to tell someone on a channel - see api/cor…
 - `ops_sample.py` — OpsSample - one process's operations counters for one stretch of minutes.
 - `payment.py` — FeaturedPayment and VerificationPayment models — re-exported from api.database (duplicate-table fix, see models/user.py).
 - `payment_callback.py` — Durable inbox for payment-provider callbacks that arrive before BROKA can match them to its own payment row.
@@ -939,6 +962,7 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | `categories` | `Category` | backend/api/database.py:774 |
 | `category_filters` | `CategoryFilter` | backend/api/database.py:782 |
 | `chat_files` | `ChatFile` | backend/api/models/chat_file.py:29 |
+| `conversation_reminders` | `ConversationReminder` | backend/api/models/notification.py:201 |
 | `deals` | `Deal` | backend/api/database.py:1378 |
 | `dispute_cases` | `DisputeCase` | backend/api/models/dispute.py:282 |
 | `dispute_events` | `DisputeEvent` | backend/api/models/dispute.py:358 |
@@ -971,6 +995,9 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | `message_deliveries` | `MessageDelivery` | backend/api/models/message_delivery.py:59 |
 | `mpesa_transactions` | `MpesaTransaction` | backend/api/database.py:1647 |
 | `negotiation_messages` | `NegotiationMessage` | backend/api/database.py:979 |
+| `notification_consent_events` | `NotificationConsentEvent` | backend/api/models/notification.py:70 |
+| `notification_deliveries` | `NotificationDelivery` | backend/api/models/notification.py:131 |
+| `notification_preferences` | `NotificationPreference` | backend/api/models/notification.py:51 |
 | `ops_samples` | `OpsSample` | backend/api/models/ops_sample.py:23 |
 | `payment_callbacks` | `PaymentCallback` | backend/api/models/payment_callback.py:30 |
 | `phone_otps` | `PhoneOtp` | backend/api/database.py:732 |
@@ -1020,6 +1047,7 @@ Counts: admin 132, optional 7, public 72, token 6, user 225.
 | `user_specializations` | `UserSpecialization` | backend/api/database.py:1311 |
 | `users` | `User` | backend/api/database.py:622 |
 | `verification_payments` | `VerificationPayment` | backend/api/database.py:1791 |
+| `web_push_subscriptions` | `WebPushSubscription` | backend/api/models/notification.py:87 |
 | `wishlists` | `Wishlist` | backend/api/database.py:1284 |
 | `zeno_conversations` | `ZenoConversation` | backend/api/database.py:1114 |
 | `zeno_sessions` | `ZenoSession` | backend/api/models/zeno_session.py:27 |
@@ -1051,6 +1079,7 @@ of a change.
 - **listings** — domains: auctions, categories, escrow, media, premium, pricing, reviews, scam_reports, stores, trust; core: audit, config, events, geo, nudge_templates, push_devices, rate_limit, reconciliation, sms, text_search, timeutil; database, security
 - **media** — core: config, image_processing, media_storage, rate_limit; database, security
 - **negotiation** — nothing outside itself
+- **notifications** — domains: store_orders; core: client_ip, conversation_reminders, notification_outbox, notification_preferences, rate_limit, web_push; database, security
 - **payments** — domains: premium, pricing, service_costs, stores; core: audit, client_ip, config, cost_ledger, idempotency, mpesa_stk, rate_limit, reconciliation, zetupay; database, security
 - **premium** — domains: buy_agent, payments, pricing; core: audit, config, idempotency, mpesa_stk, rate_limit, reconciliation, zetupay; database, security
 - **pricing** — domains: escrow_directory, listings, payments, stores, trust, zeno_assistant; core: audit, config, events, idempotency, mpesa_stk, nudge_templates, rate_limit, reconciliation, sms, zetupay; database, security
@@ -1059,7 +1088,7 @@ of a change.
 - **service_communications** — core: audit, client_ip, config, idempotency, observability, permissions, push_devices, rate_limit, timeutil, workers; database, security
 - **service_costs** — core: audit, config, cost_ledger, permissions, timeutil; database
 - **showcase** — domains: media, premium; core: config, hf_image_client, image_processing, rate_limit; database, security
-- **store_orders** — domains: escrow_directory, listings, media, stores; core: client_ip, config, push_devices, rate_limit; database, security
+- **store_orders** — domains: escrow_directory, listings, media, stores; core: client_ip, config, conversation_reminders, notification_outbox, push_devices, rate_limit; database, security
 - **stores** — domains: auth, categories, listings, media, payments, pricing, reviews, store_orders, trust; core: audit, client_ip, config, cost_ledger, gemini, geo, idempotency, mpesa_stk, presence, rate_limit, reconciliation, text_search, zetupay; database, security
 - **traders** — domains: listings, media, reviews, trust; core: geo, text_search; database, security
 - **trending** — domains: listings; database
@@ -1073,45 +1102,45 @@ of a change.
 `task_*` functions in `backend/api/core/workers.py`: the in-process sweep
 (every 5 minutes) and ARQ workers.
 
-- `task_ai_summary` (backend/api/core/workers.py:2595)
-- `task_backfill_media` (backend/api/core/workers.py:677) — Convert a bounded batch of base64 images into image assets.
-- `task_check_call_expiry` (backend/api/core/workers.py:984) — Backstop cleanup for stale call sessions (api/core/call_state.py).
-- `task_check_deal_timers` (backend/api/core/workers.py:999) — Periodic sweep (see start_periodic_sweep): fires AI-announced auto-resolution timers once their deadline passes, IF the awaited party never…
-- `task_check_dispute_timers` (backend/api/core/workers.py:2226) — Sweep for DisputeTimer objects whose fires_at has passed.
-- `task_check_interest_nudges` (backend/api/core/workers.py:1580) — Periodic sweep (see start_periodic_sweep): if a buyer expressed interest in a listing and the seller hasn't replied within ~5 minutes, send…
-- `task_cleanup_admin_zeno_conversations` (backend/api/core/workers.py:660) — Delete administrative Zeno conversations past their 30-day retention.
-- `task_close_due_auctions` (backend/api/core/workers.py:2773) — Close auctions whose ends_at has passed, and hand winners to Deal.
-- `task_collect_abandoned_media` (backend/api/core/workers.py:686) — Remove uploads no listing, store or profile ever used, a week after they were made.
-- `task_expire_buy_agent_watches` (backend/api/core/workers.py:694) — End Zeno watches older than BUY_AGENT_WATCH_DAYS and tell their buyers.
-- `task_expire_featured_listings` (backend/api/core/workers.py:966)
-- `task_fraud_sweep` (backend/api/core/workers.py:2611)
-- `task_lapse_unpaid_auction_wins` (backend/api/core/workers.py:2949) — Release listings whose winner never paid.
-- `task_notify_auctions_ending_soon` (backend/api/core/workers.py:2867) — One reminder per auction, to everyone who has bid on it.
-- `task_notify_expiry_alerts` (backend/api/core/workers.py:559) — Text sellers 2 days before a listing/store goes offline (pricing/expiry_alerts.py).
-- `task_process_service_communications` (backend/api/core/workers.py:941) — One bounded scheduler/delivery pass.
-- `task_recompute_dcr_and_leaks` (backend/api/core/workers.py:2006) — Volume 2 §3.7: nightly leak-flagging + DCR/rank_score recompute.
-- `task_recompute_trust_score` (backend/api/core/workers.py:903)
-- `task_reconcile_econfirm_escrows` (backend/api/core/workers.py:602) — Periodic sweep (Phase 8 of the E-Confirm integration): E-Confirm's callbacks aren't exposed to BROKA (per the integration spec), so this is…
-- `task_reconcile_mpesa` (backend/api/core/workers.py:2631) — Settle pending STK prompts from provider evidence, never from age.
-- `task_reconcile_zetupay_payments` (backend/api/core/workers.py:645) — Ask ZetuPay about BROKA's own charges (listing fees, plans, boosts, badges) whose webhook never came - a lost delivery, or a prompt that ti…
-- `task_refresh_dispute_summary_cache` (backend/api/core/workers.py:2213) — Keeps the platform-wide dispute-resolution summary (Volume 2 §2.3) warm.
-- `task_refresh_store_ratings` (backend/api/core/workers.py:1972) — Recompute every store's rating, and write today's snapshot.
-- `task_retrain_ml_models` (backend/api/core/workers.py:1930) — Volume 2 §4.3's weekly retrain job, plus §4.4's "start logging collecting features from day one" (feature_extraction's queries run regardle…
-- `task_send_email_notification` (backend/api/core/workers.py:2590)
-- `task_send_fcm_notification` (backend/api/core/workers.py:948)
-- `task_store_order_sweep` (backend/api/core/workers.py:586) — Expire store orders whose store did not answer, or whose buyer did not confirm, in time - giving back any stock they reserved - and send th…
-- `task_sync_listing_stock` (backend/api/core/workers.py:570) — Show again a listing whose deals were refunded or cancelled, and mark one sold once every unit has been paid out (listings/stock.py).
+- `task_ai_summary` (backend/api/core/workers.py:2680)
+- `task_backfill_media` (backend/api/core/workers.py:750) — Convert a bounded batch of base64 images into image assets.
+- `task_check_call_expiry` (backend/api/core/workers.py:1061) — Backstop cleanup for stale call sessions (api/core/call_state.py).
+- `task_check_deal_timers` (backend/api/core/workers.py:1076) — Periodic sweep (see start_periodic_sweep): fires AI-announced auto-resolution timers once their deadline passes, IF the awaited party never…
+- `task_check_dispute_timers` (backend/api/core/workers.py:2311) — Sweep for DisputeTimer objects whose fires_at has passed.
+- `task_check_interest_nudges` (backend/api/core/workers.py:1657) — Periodic sweep (see start_periodic_sweep): if a buyer expressed interest in a listing and the seller hasn't replied within ~5 minutes, send…
+- `task_cleanup_admin_zeno_conversations` (backend/api/core/workers.py:733) — Delete administrative Zeno conversations past their 30-day retention.
+- `task_close_due_auctions` (backend/api/core/workers.py:2858) — Close auctions whose ends_at has passed, and hand winners to Deal.
+- `task_collect_abandoned_media` (backend/api/core/workers.py:759) — Remove uploads no listing, store or profile ever used, a week after they were made.
+- `task_expire_buy_agent_watches` (backend/api/core/workers.py:767) — End Zeno watches older than BUY_AGENT_WATCH_DAYS and tell their buyers.
+- `task_expire_featured_listings` (backend/api/core/workers.py:1043)
+- `task_fraud_sweep` (backend/api/core/workers.py:2696)
+- `task_lapse_unpaid_auction_wins` (backend/api/core/workers.py:3034) — Release listings whose winner never paid.
+- `task_notify_auctions_ending_soon` (backend/api/core/workers.py:2952) — One reminder per auction, to everyone who has bid on it.
+- `task_notify_expiry_alerts` (backend/api/core/workers.py:632) — Text sellers 2 days before a listing/store goes offline (pricing/expiry_alerts.py).
+- `task_process_service_communications` (backend/api/core/workers.py:1018) — One bounded scheduler/delivery pass.
+- `task_recompute_dcr_and_leaks` (backend/api/core/workers.py:2091) — Volume 2 §3.7: nightly leak-flagging + DCR/rank_score recompute.
+- `task_recompute_trust_score` (backend/api/core/workers.py:980)
+- `task_reconcile_econfirm_escrows` (backend/api/core/workers.py:675) — Periodic sweep (Phase 8 of the E-Confirm integration): E-Confirm's callbacks aren't exposed to BROKA (per the integration spec), so this is…
+- `task_reconcile_mpesa` (backend/api/core/workers.py:2716) — Settle pending STK prompts from provider evidence, never from age.
+- `task_reconcile_zetupay_payments` (backend/api/core/workers.py:718) — Ask ZetuPay about BROKA's own charges (listing fees, plans, boosts, badges) whose webhook never came - a lost delivery, or a prompt that ti…
+- `task_refresh_dispute_summary_cache` (backend/api/core/workers.py:2298) — Keeps the platform-wide dispute-resolution summary (Volume 2 §2.3) warm.
+- `task_refresh_store_ratings` (backend/api/core/workers.py:2057) — Recompute every store's rating, and write today's snapshot.
+- `task_retrain_ml_models` (backend/api/core/workers.py:2015) — Volume 2 §4.3's weekly retrain job, plus §4.4's "start logging collecting features from day one" (feature_extraction's queries run regardle…
+- `task_send_email_notification` (backend/api/core/workers.py:2675)
+- `task_send_fcm_notification` (backend/api/core/workers.py:1025)
+- `task_store_order_sweep` (backend/api/core/workers.py:659) — Expire store orders whose store did not answer, or whose buyer did not confirm, in time - giving back any stock they reserved - and send th…
+- `task_sync_listing_stock` (backend/api/core/workers.py:643) — Show again a listing whose deals were refunded or cancelled, and mark one sold once every unit has been paid out (listings/stock.py).
 
 ## Configuration (environment variables)
 
 Read by `backend/api/core/config.py`; documented in `.env.example` and
 `render.yaml`. The web storefront's are in `web/.env.example`.
 
-`ACCESS_TOKEN_EXPIRE_MINUTES`, `ACTIVITY_DAY_RETENTION_DAYS`, `ACTIVITY_SAMPLE_RETENTION_DAYS`, `ACTIVITY_SESSION_RETENTION_DAYS`, `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_DASHBOARD_URL`, `ADMIN_REPORTS_ENABLED`, `ADMIN_ZENO_RATE_LIMIT_PER_MINUTE`, `AI_COVERS_ENABLED`, `AI_DEEPSEEK_INPUT_PER_1M_USD`, `AI_DEEPSEEK_OUTPUT_PER_1M_USD`, `AI_FREE_PROVIDERS`, `AI_USD_TO_KES`, `ALLOWED_ORIGINS`, `AT_API_KEY`, `AT_SENDER_ID`, `AT_USERNAME`, `AUCTIONS_ENABLED`, `AUCTION_DEFAULT_DURATION_HOURS`, `AUCTION_DEFAULT_MIN_INCREMENT`, `AUCTION_ENDING_SOON_MINUTES`, `AUCTION_FUNDING_SETTLE_MINUTES`, `AUCTION_PAYMENT_DEADLINE_HOURS`, `BROKA_ADMIN_EMAIL_FROM`, `BROKA_NATIVE`, `BUY_AGENT_MAX_ACTIVE`, `BUY_AGENT_WATCH_DAYS`, `CALL_RINGING_PRECONNECT`, `CALL_TOKEN_EXPIRE_MINUTES`, `CLIENT_IP_HEADER`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_TURN_API_TOKEN`, `CLOUDFLARE_TURN_KEY_ID`, `DATABASE_URL`, `DCR_ENABLED`, `DEBUG`, `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `DEEPSEEK_TIMEOUT_SECONDS`, `ECONFIRM_API_KEY`, `ECONFIRM_BASE_URL`, `ECONFIRM_FALLBACK_EMAIL_DOMAIN`, `ECONFIRM_MAX_POLL_SECONDS`, `ECONFIRM_POLL_INTERVAL_SECONDS`, `ECONFIRM_TIMEOUT_SECONDS`, `ENV`, `ENVIRONMENT`, `ESCROW_GUIDANCE_ENABLED`, `ESCROW_PRICING_MAX_AGE_DAYS`, `ESCROW_PROVIDER_DOMAINS`, `ESCROW_RECORD_MAX_AGE_DAYS`, `EXPIRY_SMS_DAYS_BEFORE`, `EXPIRY_SMS_ENABLED`, `FOUNDING_DISCOUNT_DAYS`, `FOUNDING_SELLER_TIERS`, `FREE_LISTINGS_PER_SELLER`, `FREE_LISTING_OFFER_DAYS`, `FREE_LISTING_OFFER_LIMIT`, `FREE_STORE_OFFER_DAYS`, `FREE_STORE_OFFER_LIMIT`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY`, `HF_SHOWCASE_MODEL`, `HF_TOKEN`, `IN_APP_PAYMENTS_ENABLED`, `LISTING_FEES_ENABLED`, `MARKET_TRENDING_WEIGHTS`, `MAX_REQUEST_BODY_MB`, `MEDIA_PUBLIC_BASE_URL`, `MOBITECH_API_KEY`, `MOBITECH_BASE_URL`, `MOBITECH_SENDER_NAME`, `MOBITECH_SEND_ENDPOINT`, `MPESA_B2C_CREDENTIAL`, `MPESA_B2C_INITIATOR`, `MPESA_B2C_RESULT_URL`, `MPESA_B2C_TIMEOUT_URL`, `MPESA_CALLBACK_SECRET`, `MPESA_CALLBACK_URL`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_ENV`, `MPESA_FEATURED_CALLBACK_URL`, `MPESA_LISTING_FEE_CALLBACK_URL`, `MPESA_PASSKEY`, `MPESA_PREMIUM_CALLBACK_URL`, `MPESA_SHORTCODE`, `MPESA_STORE_CALLBACK_URL`, `MPESA_VERIFY_CALLBACK_URL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPS_SAMPLE_RETENTION_DAYS`, `OPS_SAMPLE_SECONDS`, `OTP_EXPIRY_SECONDS`, `OTP_LENGTH`, `OTP_MAX_ATTEMPTS`, `PHONE_VERIFY_TOKEN_EXPIRE_MINUTES`, `PLATFORM_FIXED_MONTHLY_COST_KES`, `PREMIUM_ENABLED`, `PUBLIC_API_BASE_URL`, `R2_ACCESS_KEY_ID`, `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_SECRET_ACCESS_KEY`, `REDIS_URL`, `REFRESH_TOKEN_EXPIRE_DAYS`, `RENDER`, `REPORT_TZ_OFFSET_HOURS`, `RESEND_API_KEY`, `RESEND_FROM`, `RESEND_REPLY_TO`, `SECRET_KEY`, `SENTRY_DSN`, `SERVICE_COMMUNICATION_ANNOUNCEMENT_TTL_DAYS`, `SERVICE_COMMUNICATION_CLAIM_SECONDS`, `SERVICE_COMMUNICATION_COMMUNICATION_BATCH`, `SERVICE_COMMUNICATION_MAX_ATTEMPTS`, `SERVICE_COMMUNICATION_MAX_AUDIENCE`, `SERVICE_COMMUNICATION_MAX_EXPLICIT_RECIPIENTS`, `SERVICE_COMMUNICATION_PROVIDER_CONCURRENCY`, `SERVICE_COMMUNICATION_PROVIDER_TIMEOUT_SECONDS`, `SERVICE_COMMUNICATION_RECIPIENT_BATCH`, `SERVICE_COMMUNICATION_RETENTION_DAYS`, `SERVICE_COMMUNICATION_RETRY_BASE_SECONDS`, `SERVICE_COMMUNICATION_RETRY_MAX_SECONDS`, `SERVICE_COMMUNICATION_SWEEP_SECONDS`, `SERVICE_USAGE_ENABLED`, `SERVICE_USAGE_RETENTION_DAYS`, `SMS_COST_MINOR_AT`, `SMS_COST_MINOR_MOBITECH`, `SMS_COST_MINOR_TEXIN`, `STOREFRONT_API_KEY`, `STORE_BILLING_ENABLED`, `STORE_BILLING_GRACE_DAYS`, `STORE_LINK_BASE`, `STORE_ORDER_MAX_OPEN_PER_STORE`, `STORE_ORDER_RESERVATION_HOURS`, `STORE_ORDER_SELLER_RESPONSE_HOURS`, `TEXIN_API_KEY`, `TEXIN_BASE_URL`, `TEXIN_SENDER_ID`, `TEXIN_TIMEOUT_SECONDS`, `TEXIN_WEBHOOK_SECRET`, `THREAD_TOKEN_EXPIRE_HOURS`, `TRUSTED_PROXY_HOPS`, `VERIFIED_BADGE_ENABLED`, `ZAC_SECRET`, `ZENO_FREE_AGENT_SESSIONS_PER_DAY`, `ZENO_FREE_LISTING_SESSIONS_PER_DAY`, `ZETUPAY_BASE_URL`, `ZETUPAY_ENABLED`, `ZETUPAY_FEE_PCT`, `ZETUPAY_SECRET_KEY`, `ZETUPAY_TIMEOUT_SECONDS`
+`ACCESS_TOKEN_EXPIRE_MINUTES`, `ACTIVITY_DAY_RETENTION_DAYS`, `ACTIVITY_SAMPLE_RETENTION_DAYS`, `ACTIVITY_SESSION_RETENTION_DAYS`, `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_DASHBOARD_URL`, `ADMIN_REPORTS_ENABLED`, `ADMIN_ZENO_RATE_LIMIT_PER_MINUTE`, `AI_COVERS_ENABLED`, `AI_DEEPSEEK_INPUT_PER_1M_USD`, `AI_DEEPSEEK_OUTPUT_PER_1M_USD`, `AI_FREE_PROVIDERS`, `AI_USD_TO_KES`, `ALLOWED_ORIGINS`, `AT_API_KEY`, `AT_SENDER_ID`, `AT_USERNAME`, `AUCTIONS_ENABLED`, `AUCTION_DEFAULT_DURATION_HOURS`, `AUCTION_DEFAULT_MIN_INCREMENT`, `AUCTION_ENDING_SOON_MINUTES`, `AUCTION_FUNDING_SETTLE_MINUTES`, `AUCTION_PAYMENT_DEADLINE_HOURS`, `BROKA_ADMIN_EMAIL_FROM`, `BROKA_NATIVE`, `BUY_AGENT_MAX_ACTIVE`, `BUY_AGENT_WATCH_DAYS`, `CALL_RINGING_PRECONNECT`, `CALL_TOKEN_EXPIRE_MINUTES`, `CLIENT_IP_HEADER`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_TURN_API_TOKEN`, `CLOUDFLARE_TURN_KEY_ID`, `DATABASE_URL`, `DCR_ENABLED`, `DEBUG`, `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `DEEPSEEK_TIMEOUT_SECONDS`, `ECONFIRM_API_KEY`, `ECONFIRM_BASE_URL`, `ECONFIRM_FALLBACK_EMAIL_DOMAIN`, `ECONFIRM_MAX_POLL_SECONDS`, `ECONFIRM_POLL_INTERVAL_SECONDS`, `ECONFIRM_TIMEOUT_SECONDS`, `ENV`, `ENVIRONMENT`, `ESCROW_GUIDANCE_ENABLED`, `ESCROW_PRICING_MAX_AGE_DAYS`, `ESCROW_PROVIDER_DOMAINS`, `ESCROW_RECORD_MAX_AGE_DAYS`, `EXPIRY_SMS_DAYS_BEFORE`, `EXPIRY_SMS_ENABLED`, `FOUNDING_DISCOUNT_DAYS`, `FOUNDING_SELLER_TIERS`, `FREE_LISTINGS_PER_SELLER`, `FREE_LISTING_OFFER_DAYS`, `FREE_LISTING_OFFER_LIMIT`, `FREE_STORE_OFFER_DAYS`, `FREE_STORE_OFFER_LIMIT`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY`, `HF_SHOWCASE_MODEL`, `HF_TOKEN`, `IN_APP_PAYMENTS_ENABLED`, `LISTING_FEES_ENABLED`, `MARKET_TRENDING_WEIGHTS`, `MAX_REQUEST_BODY_MB`, `MEDIA_PUBLIC_BASE_URL`, `MESSAGE_REMINDER_CYCLE_HOURS`, `MESSAGE_REMINDER_DELAY_SECONDS`, `MESSAGE_REMINDER_SMS_ENABLED`, `MOBITECH_API_KEY`, `MOBITECH_BASE_URL`, `MOBITECH_SENDER_NAME`, `MOBITECH_SEND_ENDPOINT`, `MPESA_B2C_CREDENTIAL`, `MPESA_B2C_INITIATOR`, `MPESA_B2C_RESULT_URL`, `MPESA_B2C_TIMEOUT_URL`, `MPESA_CALLBACK_SECRET`, `MPESA_CALLBACK_URL`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_ENV`, `MPESA_FEATURED_CALLBACK_URL`, `MPESA_LISTING_FEE_CALLBACK_URL`, `MPESA_PASSKEY`, `MPESA_PREMIUM_CALLBACK_URL`, `MPESA_SHORTCODE`, `MPESA_STORE_CALLBACK_URL`, `MPESA_VERIFY_CALLBACK_URL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPS_SAMPLE_RETENTION_DAYS`, `OPS_SAMPLE_SECONDS`, `ORDER_BUYER_SMS_DELAY_SECONDS`, `ORDER_SELLER_SMS_DELAY_SECONDS`, `ORDER_SMS_ENABLED`, `OTP_EXPIRY_SECONDS`, `OTP_LENGTH`, `OTP_MAX_ATTEMPTS`, `PHONE_VERIFY_TOKEN_EXPIRE_MINUTES`, `PLATFORM_FIXED_MONTHLY_COST_KES`, `PREMIUM_ENABLED`, `PUBLIC_API_BASE_URL`, `R2_ACCESS_KEY_ID`, `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_SECRET_ACCESS_KEY`, `REDIS_URL`, `REFRESH_TOKEN_EXPIRE_DAYS`, `RENDER`, `REPORT_TZ_OFFSET_HOURS`, `RESEND_API_KEY`, `RESEND_FROM`, `RESEND_REPLY_TO`, `SECRET_KEY`, `SENTRY_DSN`, `SERVICE_COMMUNICATION_ANNOUNCEMENT_TTL_DAYS`, `SERVICE_COMMUNICATION_CLAIM_SECONDS`, `SERVICE_COMMUNICATION_COMMUNICATION_BATCH`, `SERVICE_COMMUNICATION_MAX_ATTEMPTS`, `SERVICE_COMMUNICATION_MAX_AUDIENCE`, `SERVICE_COMMUNICATION_MAX_EXPLICIT_RECIPIENTS`, `SERVICE_COMMUNICATION_PROVIDER_CONCURRENCY`, `SERVICE_COMMUNICATION_PROVIDER_TIMEOUT_SECONDS`, `SERVICE_COMMUNICATION_RECIPIENT_BATCH`, `SERVICE_COMMUNICATION_RETENTION_DAYS`, `SERVICE_COMMUNICATION_RETRY_BASE_SECONDS`, `SERVICE_COMMUNICATION_RETRY_MAX_SECONDS`, `SERVICE_COMMUNICATION_SWEEP_SECONDS`, `SERVICE_USAGE_ENABLED`, `SERVICE_USAGE_RETENTION_DAYS`, `SMS_COST_MINOR_AT`, `SMS_COST_MINOR_MOBITECH`, `SMS_COST_MINOR_TEXIN`, `STOREFRONT_API_KEY`, `STORE_BILLING_ENABLED`, `STORE_BILLING_GRACE_DAYS`, `STORE_LINK_BASE`, `STORE_ORDER_MAX_OPEN_PER_STORE`, `STORE_ORDER_RESERVATION_HOURS`, `STORE_ORDER_SELLER_RESPONSE_HOURS`, `TEXIN_API_KEY`, `TEXIN_BASE_URL`, `TEXIN_SENDER_ID`, `TEXIN_TIMEOUT_SECONDS`, `TEXIN_WEBHOOK_SECRET`, `THREAD_TOKEN_EXPIRE_HOURS`, `TRUSTED_PROXY_HOPS`, `VERIFIED_BADGE_ENABLED`, `WEB_PUSH_ALLOWED_HOSTS`, `WEB_PUSH_VAPID_PRIVATE_KEY`, `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_SUBJECT`, `ZAC_SECRET`, `ZENO_FREE_AGENT_SESSIONS_PER_DAY`, `ZENO_FREE_LISTING_SESSIONS_PER_DAY`, `ZETUPAY_BASE_URL`, `ZETUPAY_ENABLED`, `ZETUPAY_FEE_PCT`, `ZETUPAY_SECRET_KEY`, `ZETUPAY_TIMEOUT_SECONDS`
 
 ## Backend tests
 
-196 files in `backend/tests/`.
+197 files in `backend/tests/`.
 
 - `test_account_moderation.py` — Restriction, suspension and reinstatement, enforced by the backend.
 - `test_admin_additions.py` — Admin additions: SMS cost hook, timeseries, detail reads, users search.
@@ -1276,6 +1305,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_sold_out_reports.py` — Sold out with payments outside BROKA: agreed deals no longer take a listing off sale (listings/stock.py), buyers report an item gone and it…
 - `test_store_billing.py` — Online store plans (PRICING.md §5; api/domains/stores/billing.py).
 - `test_store_calls.py` — Store-general calls use the same session, card and history path as chats.
+- `test_store_communications.py` — Store communications without the app (NOTIFICATIONS.md, "Store communications without the app"): order texts and browser notifications thro…
 - `test_store_conversations.py` — Store-general conversations land in the Inbox (regression).
 - `test_store_listing_categories.py` — What an online store may hold (stores/categories.may_hold).
 - `test_store_order_rules.py` — The store-order rules on their own: the state machine, the payment-report rules, the money arithmetic and the notification wording.
@@ -1905,15 +1935,33 @@ Routes under `web/src/app/` (`:name` is a dynamic segment):
 | `/.well-known/apple-app-site-association` | route | iOS Universal Links, for when there's an iOS build: APPLE_APP_IDS lists "<TeamID>.<bundle id>" entries, comma-separated. |
 | `/.well-known/assetlinks.json` | route | Android App Links: lets broka.co.ke/store links open straight in the app once ANDROID_CERT_SHA256 lists the app's signing certificate finge… |
 | `/api/stores/:id/cart-events` | route | A product went into this browser's cart: interest for the store owner's order funnel, counted once per visitor and product per half hour by… |
+| `/api/stores/:id/enquiries/read` | route | The buyer has the conversation with this store on screen: it is read up to the newest of the store's messages the page shows (POST {listing… |
 | `/api/stores/:id/enquiries` | route | A signed-in buyer's conversation with a store, or about one of its products: read it (GET ?listing=) and ask (POST {content, listing_id?}). |
 | `/api/stores/:id/listings` | route | More catalogue products for the store page's "Show more" button, as product-card data (never the raw API rows). |
 | `/api/stores/:id/orders` | route | Send this store an order request (POST), as the signed-in buyer. |
 | `/api/stores/:id/share` | route | A share-button tap on the web storefront, counted for the store owner. |
 | `/api/stores/:id/visit` | route | A store visit from the web storefront, passed on to the API with the visitor's own user agent (the API skips crawlers). |
 | `/api/stores/conversations` | route | The signed-in buyer's conversations with stores, newest first (GET ?user=<their id>, the id /api/stores/session gave the page): the website… |
+| `/api/stores/links/chat/:code` | route | Where a reminder text's conversation link goes (GET /store/account/chat/<code> asks this): the signed-in account's own side of that convers… |
+| `/api/stores/links/order/:reference` | route | Where a text's order link goes (GET /store/order/<reference> asks this): the signed-in account's own page for that order - the buyer's, or… |
+| `/api/stores/notifications/feed` | route | The signed-in account's order updates, newest first (GET ?unread=1&offset=): the same feed the app shows, for orders placed and orders rece… |
+| `/api/stores/notifications/preferences` | route | The signed-in account's notification choices: read them (GET) and change them (POST {order_sms?, message_reminder_sms?, browser_push?, mark… |
+| `/api/stores/notifications/read` | route | Mark order updates read (POST {ids?: string[], order_id?, all?: true}) only the caller's own: the API keys every update on its recipient. |
+| `/api/stores/notifications/summary` | route | What the account tabs badge (GET): unread order updates, store conversations with a reply not yet read, and - for a store's owner - new ord… |
 | `/api/stores/orders/:orderId/:action` | route | A buyer's action on their order (POST). |
 | `/api/stores/orders/:orderId` | route | One of the signed-in buyer's orders (GET). |
 | `/api/stores/orders` | route | The signed-in buyer's orders (GET ?scope=open\|closed\|all&offset=). |
+| `/api/stores/push/config` | route | Whether BROKA can send this browser notifications, and the public VAPID key to subscribe with (GET). |
+| `/api/stores/push/receipt` | route | From the service worker: it showed a notification, or the person tapped it (POST {d, t, e}). |
+| `/api/stores/push/subscription` | route | This browser's notifications for the signed-in account: turn them on (POST, the browser's push subscription) or off (DELETE {endpoint}). |
+| `/api/stores/push/sync` | route | "This browser holds this push endpoint, and this is who is signed in here now" (POST {endpoint}) - from the page after a sign-in, and from… |
+| `/api/stores/push/turn-off` | route | Turn browser notifications off for the account, in every browser (POST). |
+| `/api/stores/seller/conversations/read` | route | The store's owner has a customer's conversation on screen: read up to the newest of the customer's messages it shows (POST {store, buyer, p… |
+| `/api/stores/seller/conversations/reply` | route | The store answers a customer from the website (POST {store, buyer, product?, content, client_msg_id, me}) - through the chat engine the app… |
+| `/api/stores/seller/conversations` | route | The signed-in owner's store conversations (GET ?store=<id>): customers waiting for a reply first, each with its unread count and the newest… |
+| `/api/stores/seller/conversations/thread` | route | One of the store's conversations, as its owner reads it on the website (GET ?store=&buyer=&product=): the same thread the app shows the sto… |
+| `/api/stores/seller/orders/:orderId/:action` | route | A store's action on one of its orders (POST), from the website. |
+| `/api/stores/seller/orders` | route | The signed-in store owner's orders (GET ?store=<id>&group=&offset=). |
 | `/api/stores/session/account` | route | Create a buyer account for the phone just verified (POST {name, age_confirmed, terms_accepted, privacy_acknowledged}). |
 | `/api/stores/session/code` | route | Send a sign-in code to a phone number (POST {phone}). |
 | `/api/stores/session` | route | Who is signed in on this browser (GET), and signing out (DELETE). |
@@ -1927,10 +1975,18 @@ Routes under `web/src/app/` (`:name` is a dynamic segment):
 | `/store/:name/p/:listingId` | page | One product in a store: https://broka.co.ke/store/<name>/p/<id> - a shop's product page: the path back through the store, the gallery, the… |
 | `/store/:name` | page | A store's home on the web: https://broka.co.ke/store/<name> - the shop's front window. |
 | `/store/:name/shop` | page | A store's full catalogue: https://broka.co.ke/store/<name>/shop - every product with search, departments, sorting, condition and price filt… |
+| `/store/account/chat/:code` | page | A reminder text's conversation link: https://broka.co.ke/store/account/chat/<code> ("account" is a reserved store link name). |
 | `/store/account/messages` | page | A buyer's conversations with every store, on the web: https://broka.co.ke/store/account/messages - their BROKA account, beside their orders… |
+| `/store/account/notifications` | page | The account's updates and notification settings: https://broka.co.ke/store/account/notifications ("account" is a reserved store link name). |
 | `/store/legal/:doc` | page | The documents a new account accepts when it signs up on the website: https://broka.co.ke/store/legal/terms and /privacy. |
+| `/store/manifest.webmanifest` | route | The web app manifest: what BROKA is when it is added to a Home Screen. |
+| `/store/order/:reference` | page | A text's order link: https://broka.co.ke/store/order/BK-7K3F9QX2. |
 | `/store/orders/:orderId` | page | One order: https://broka.co.ke/store/orders/<id>. |
 | `/store/orders` | page | A buyer's orders on the web: https://broka.co.ke/store/orders. |
+| `/store/seller/messages` | page | A store's conversations with its customers, answered on the website: https://broka.co.ke/store/seller/messages, and one conversation with ?… |
+| `/store/seller/orders/:orderId` | page | One of a store's orders, as its owner answers it: https://broka.co.ke/store/seller/orders/<id> - where a new-order text and a browser notif… |
+| `/store/seller` | page | A store's own page on the website, for its owner: https://broka.co.ke/store/seller - its new orders, the orders waiting on it and the custo… |
+| `/store/sw.js` | route | The storefront's service worker (lib/service-worker.ts), at /store/sw.js so its scope can be /store/ - every page broka.co.ke passes to thi… |
 
 Modules:
 
@@ -1952,18 +2008,25 @@ Modules:
 - `web/src/lib/legal.ts` — The documents a new BROKA account accepts, as the web storefront shows them, and the revisions it sends with the acceptance.
 - `web/src/lib/links.ts` — URLs the storefront builds: its own pages, links into the app, and link preview images.
 - `web/src/lib/messages.ts` — A conversation with a store as the website draws it: the messages in days, consecutive ones from the same side within a few minutes drawn a…
+- `web/src/lib/notifications.ts` — How the website tells someone about their orders and conversations, as the API describes it (backend api/domains/notifications/router.py):…
 - `web/src/lib/orders.ts` — Store orders as the API returns them (backend api/domains/store_orders/), and the words the storefront puts beside them.
+- `web/src/lib/push-client.ts` — Browser notifications on the storefront (the Push API, through the service worker at /store/sw.js - lib/service-worker.ts).
 - `web/src/lib/ratings.ts` — The storefront's rating scales, in one place.
 - `web/src/lib/safety.ts` — What the storefront tells a buyer about paying - all of it, here, so it is one file to change when payments come back.
+- `web/src/lib/seller.ts` — A store's own side of the website: its orders and its conversations with customers, as the API gives them to the store's owner (backend api…
 - `web/src/lib/server-config.ts` — Settings only the server may read.
+- `web/src/lib/service-worker.ts` — The storefront's service worker, served at /store/sw.js (app/store/sw.js/route.ts) with the scope /store/.
 - `web/src/lib/session-client.ts` — Whether this browser is signed in to BROKA, for the pages that need it (checkout, orders, messages).
 - `web/src/lib/session.ts` — A buyer's BROKA session on the web storefront, kept by this site's server.
 - `web/src/lib/store-nav.ts` — The sections of a store's website and where each one is, as its navigation shows them: the row under the header on a wide screen (StoreHead…
 - `web/src/lib/storefront.ts` — Server-side view data for the store and product pages: images resolved against the API, link previews, and structured data for search engin…
+- `web/src/lib/thread-shape.ts` — A conversation's history as the website shows it - to the buyer on a store's page, and to the store in its workspace: only the direct conve…
 - `web/src/lib/types.ts` — The shapes the BROKA API returns, as far as the storefront reads them.
 - `web/src/lib/visitor.ts` — This browser's anonymous visitor id, and the campaign link that brought it to a store - for the owner's counts (visits, cart additions) and…
 - `web/src/lib/web-api.ts` — The browser's calls to this site's own /api/stores routes - the only API the pages talk to.
+- `web/src/lib/web-app.ts` — BROKA as an installed web app (the manifest at /store/manifest.webmanifest).
 - `web/src/components/AccountHeader.tsx` — The top of the buyer's own BROKA pages - their orders and their messages, from every store.
+- `web/src/components/AccountTabs.tsx` — The account's sections as tabs, each with what is waiting in it: order updates not yet read, store conversations with a reply not yet read,…
 - `web/src/components/AddToCart.tsx` — Add to cart on a product card, and the − n + stepper it becomes once the product is in the cart - the way shops show it.
 - `web/src/components/AppButton.tsx` — A button into the BROKA app for this page: on Android it opens the app (or the APK download when the app isn't installed); elsewhere it's t…
 - `web/src/components/BrandBackground.tsx` — Pages where the buyer reads and types - a conversation, the cart's checkout, their orders - keep the background still: the drifting particl…
@@ -1974,7 +2037,7 @@ Modules:
 - `web/src/components/CheckoutView.tsx` — The cart page: every product, how many, the total - and how to buy them.
 - `web/src/components/Constellation.tsx` — The glowing connected dots behind every page, as in the app.
 - `web/src/components/ConversationHeader.tsx` — The top of a conversation with a store: who it is with - the store's sign and name, a link to its shop - and, for a question about one prod…
-- `web/src/components/ConversationList.tsx` — The buyer's conversations with stores, as rows: with whom, about what, the newest line and when (lib/conversations.ts).
+- `web/src/components/ConversationList.tsx` — The buyer's conversations with stores, as rows: with whom, about what, the newest line and when, and how many of the store's messages are u…
 - `web/src/components/EmptyState.tsx` — What a page shows when there is nothing to list - no products match, no orders yet, no conversations: what is missing, why it may be, and t…
 - `web/src/components/EnquiryThread.tsx` — Asking a store a question from its website - about the shop, or about one product - and reading its replies, with no app.
 - `web/src/components/EscrowBox.tsx` — "Pay with escrow" - the independent escrow services BROKA lists, where a buyer decides how to pay: the cart, the product page and the store…
@@ -1984,9 +2047,12 @@ Modules:
 - `web/src/components/InboxView.tsx` — The buyer's conversations with every store on BROKA: their account's Messages page.
 - `web/src/components/LastStore.tsx` — Remembering the store a buyer is in (every store page renders RememberStore), and offering the way back to it from their BROKA account page…
 - `web/src/components/LegalText.tsx` — A legal document, from the Markdown the app ships (lib/legal-text.ts): the little of it these documents use - headings, paragraphs, "- " li…
+- `web/src/components/LinkResolver.tsx` — Where a text's link goes: /store/order/<reference> and store/account/chat/<code>.
 - `web/src/components/MessageComposer.tsx` — Writing to a store: a box that grows with the message (up to a few lines, then scrolls), and Send.
-- `web/src/components/MessageHistory.tsx` — A conversation with a store as bubbles: the buyer's on the right in BROKA's violet, the store's on the left beside its sign, in days, with…
+- `web/src/components/MessageHistory.tsx` — A conversation with a store as bubbles: the viewer's own on the right in BROKA's violet, the other side's on the left beside their sign, in…
 - `web/src/components/MessagingWorkspace.tsx` — The messages page of a store's website.
+- `web/src/components/NotificationCenter.tsx` — The account's updates and how they reach the person: every update about their orders - placed, and received by their store - newest first,…
+- `web/src/components/NotificationOptIn.tsx` — "Enable order and message notifications": the one place the website asks for browser notifications - and only when the person presses the b…
 - `web/src/components/OpenInApp.tsx` — "Open in the BROKA app" for Android visitors.
 - `web/src/components/OrderStatusBadge.tsx` — An order's status as a badge, in the colour of what it means for the buyer (lib/orders.ts orderTone) - the same badge in the list of orders…
 - `web/src/components/OrderView.tsx` — One order, as its buyer follows it on the web: where it is, what the store answered, what to do next, how the buyer is paying, and everythi…
@@ -1997,6 +2063,10 @@ Modules:
 - `web/src/components/ProductCard.tsx` — A product in the store's catalogue, as a shop shows it: the photo (a little zoom on hover) with its condition, the name, the price, and Add…
 - `web/src/components/ProductGrid.tsx` — The catalogue grid: the first page rendered on the server, more pages fetched on request through /api/stores/[id]/listings.
 - `web/src/components/ProductStickyBar.tsx` — On a phone, once the buy box has scrolled away - into the description, the escrow services, the seller, more from the store - the product,…
+- `web/src/components/SellerHome.tsx` — The store's front desk on the website, for its owner - no app needed: what is waiting (new orders, orders that need the store, customers wa…
+- `web/src/components/SellerMessages.tsx` — The store's conversations with its customers, answered from the website: store/seller/messages, and one conversation with ?store=&buyer=&pr…
+- `web/src/components/SellerOrderView.tsx` — One order, as the store answers it on the website - no app needed: who ordered and what, how it is handed over, what to do next, what the b…
+- `web/src/components/SellerThreads.tsx` — The store's conversations with customers, for its owner: customers waiting for a reply first (marked, and counted on the "My store" tab), t…
 - `web/src/components/ShareButtons.tsx` — Sharing a store or product from the web: WhatsApp (how most people here share), and the system share sheet or a copied link.
 - `web/src/components/SignInPanel.tsx` — Signing in on the website with an SMS code - no app, no password.
 - `web/src/components/SiteFooter.tsx`
@@ -2040,7 +2110,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — My Store in BROKA's colours: the Seller Dashboard's surfaces and light, violet first, and labels that show whole (2026-12-01)
+- `CHANGES.md` — Store orders and conversations reach people without the app: texts from Zeno, browser notifications, a reminder when nobody answers, and th…
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
