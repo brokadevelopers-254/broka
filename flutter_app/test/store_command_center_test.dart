@@ -3,8 +3,9 @@
 // are about, its questions going to the Marketing Studio), the visitors
 // chart read out under a finger, the products' bulk archive, the orders'
 // search, sort and All, planning a promotion by channel, recent activity
-// when part of it fails, reduced motion, and the destinations the 320dp
-// test in store_setup_test.dart does not open.
+// when part of it fails, labels that must show whole in a wide face,
+// reduced motion, and the destinations the 320dp test in
+// store_setup_test.dart does not open.
 //
 // The backend is test/support/store_fixture.dart - the one the screenshot
 // harness draws - and every test reads back what the screens asked it.
@@ -15,8 +16,11 @@ import 'package:broka/core/network/api_client.dart';
 import 'package:broka/features/listings/data/repositories/listings_repository.dart';
 import 'package:broka/features/stores/data/repositories/stores_repository.dart';
 import 'package:broka/features/stores/presentation/my_store_screen.dart';
+import 'package:broka/features/stores/presentation/widgets/store_order_lifecycle.dart';
+import 'package:broka/features/stores/presentation/widgets/store_share_card.dart';
 import 'package:broka/services/api_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -92,6 +96,21 @@ List<http.Request> _asked(StoreFixture backend, String path, {int since = 0}) =>
       for (final r in backend.requests.skip(since))
         if (r.url.path == path) r,
     ];
+
+/// [label] is laid out at its full width - not ended with an ellipsis or a
+/// fade - and drawn inside [slot], shrunk to fit if it has to be. The test
+/// font draws every letter a full em wide, wider than any real face, so a
+/// label that keeps its end here keeps it in the app's serif too.
+void _expectWhole(WidgetTester tester, Finder label, Finder slot) {
+  final text = tester.renderObject<RenderParagraph>(label);
+  final name = text.text.toPlainText();
+  expect(text.size.width, greaterThanOrEqualTo(text.getMaxIntrinsicWidth(double.infinity) - 0.01),
+      reason: '"$name" is cut short');
+  final drawn = tester.getRect(label);
+  final room = tester.getRect(slot);
+  expect(drawn.left, greaterThanOrEqualTo(room.left - 0.01), reason: '"$name" runs out of its slot');
+  expect(drawn.right, lessThanOrEqualTo(room.right + 0.01), reason: '"$name" runs out of its slot');
+}
 
 void main() {
   setUp(() {
@@ -281,6 +300,9 @@ void main() {
       expect(order, findsOneWidget);
       expect(review, findsOneWidget);
       expect(tester.getTopLeft(order).dy, lessThan(tester.getTopLeft(review).dy));
+      // The rating in words, which a screen reader reads as one: five "★"
+      // were read as "black star" five times.
+      expect(find.descendant(of: review, matching: find.text('5 stars from Peter K.')), findsOneWidget);
       expect(find.byKey(const Key('activity-partial')), findsNothing);
       final asked = _asked(backend, '/stores/s1/orders')
           .where((r) => r.url.queryParameters['sort'] == 'updated')
@@ -301,6 +323,96 @@ void main() {
       expect(find.byKey(const Key('activity-review-r1')), findsNothing);
       expect(find.byKey(const Key('activity-partial')), findsOneWidget);
       expect(find.textContaining("Couldn't load your latest reviews"), findsOneWidget);
+    });
+  });
+
+  // In the app's serif, wider than the sans these rows were laid out in,
+  // labels lost their ends: "WhatsAp", "Instagra" and "Faceboo" six across
+  // a 412dp phone, and "Intere..." and the orders pipeline's "With buy..."
+  // at 360dp. A label too long for its slot is shrunk to fit it, never cut.
+  group('Labels show whole', () {
+    testWidgets("the Overview's figures, three across at 360dp", (tester) async {
+      await _open(tester, size: const Size(360, 780));
+      // Top to bottom: the list only scrolls down to reveal.
+      for (final (key, name) in const [
+        ('visits-total', 'Visitors'),
+        ('kpi-interested', 'Interested'),
+        ('kpi-chats', 'Chats'),
+        ('kpi-saves', 'Saves'),
+        ('kpi-views', 'Product views'),
+      ]) {
+        final tile = find.byKey(Key(key));
+        await _reveal(tester, tile, const Key('overview-list'));
+        _expectWhole(tester, find.descendant(of: tile, matching: find.text(name)), tile);
+      }
+    });
+
+    testWidgets('the share row, six across', (tester) async {
+      await _open(tester);
+      final card = find.byType(StoreShareCard);
+      await _reveal(tester, card, const Key('overview-list'));
+
+      final rects = <Rect>[];
+      for (final name in const ['WhatsApp', 'TikTok', 'Instagram', 'Facebook']) {
+        final label = find.descendant(of: card, matching: find.text(name));
+        _expectWhole(tester, label, card);
+        rects.add(tester.getRect(label));
+      }
+      // One row: a label that was shrunk is shorter, so their centres
+      // differ by a pixel or two, but every one lies across the first.
+      for (final r in rects) {
+        expect(r.top < rects.first.bottom && r.bottom > rects.first.top, isTrue,
+            reason: 'one row, six across, at 412dp');
+      }
+      for (var i = 0; i + 1 < rects.length; i++) {
+        expect(rects[i].right, lessThanOrEqualTo(rects[i + 1].left), reason: 'labels ${i + 1} and ${i + 2} overlap');
+      }
+    });
+
+    testWidgets("an order's stages at 360dp, never broken inside a word", (tester) async {
+      await _open(tester, size: const Size(360, 780));
+      await _go(tester, _orders);
+      await tester.tap(find.byKey(const Key('store-order-o1')));
+      await tester.pumpAndSettle();
+
+      final stepper = find.byWidgetPredicate((w) => w is StoreOrderStepper && !w.compact);
+      expect(stepper, findsOneWidget);
+      final rects = <Rect>[];
+      // A word to a line: "Handed over" is two.
+      for (final name in const ['Requested', 'Answered', 'Confirmed', 'Handed\nover', 'Received']) {
+        final label = find.descendant(of: stepper, matching: find.text(name));
+        _expectWhole(tester, label, stepper);
+        rects.add(tester.getRect(label));
+      }
+      for (var i = 0; i + 1 < rects.length; i++) {
+        expect(rects[i + 1].left - rects[i].right, greaterThanOrEqualTo(2),
+            reason: 'stages ${i + 1} and ${i + 2} run together');
+      }
+    });
+
+    testWidgets("the orders pipeline's stages at 360dp", (tester) async {
+      await _open(tester, size: const Size(360, 780));
+      await _go(tester, _orders);
+
+      final rects = <Rect>[];
+      for (final (group, name) in const [
+        ('new', 'New'),
+        ('awaiting_buyer', 'With buyer'),
+        ('to_fulfil', 'To prepare'),
+        ('ready_or_dispatched', 'On its way'),
+        ('completed', 'Received'),
+      ]) {
+        final stage = find.byKey(Key('orders-stage-$group'));
+        final label = find.descendant(of: stage, matching: find.text(name));
+        _expectWhole(tester, label, stage);
+        rects.add(tester.getRect(label));
+      }
+      // Each fills its own fifth when shrunk; two of them must not read as
+      // one ("With buyerTo prepare").
+      for (var i = 0; i + 1 < rects.length; i++) {
+        expect(rects[i + 1].left - rects[i].right, greaterThanOrEqualTo(4),
+            reason: 'labels ${i + 1} and ${i + 2} run together');
+      }
     });
   });
 

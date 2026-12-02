@@ -1072,7 +1072,10 @@ class _RecentActivity extends StatelessWidget {
             at: r.createdAt!,
             icon: Icons.star_rounded,
             tone: r.rating >= 4 ? CcTone.success : (r.rating <= 2 ? CcTone.danger : CcTone.warning),
-            title: '${'★' * r.rating.clamp(0, 5)} from ${r.reviewerName}',
+            // In words: a screen reader said "black star" five times, and
+            // the app's serif has no star, so the row drew its stars in
+            // another face.
+            title: '${r.rating.clamp(0, 5)} star${r.rating == 1 ? '' : 's'} from ${r.reviewerName}',
             detail: r.comment.trim().isEmpty ? 'A review with no comment' : '"${r.comment.trim()}"',
           ),
       for (final p in products)

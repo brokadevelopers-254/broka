@@ -560,14 +560,24 @@ class _PipelineStage extends StatelessWidget {
             const SizedBox(height: 6),
             Text(n == null ? '–' : '$n', style: CcText.metricSmall.copyWith(fontSize: 16, color: urgent ? tone.ink : CcColors.ink)),
             const SizedBox(height: 1),
-            Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: selected ? CcColors.ink : CcColors.inkMuted,
-                    fontSize: 10.5,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600)),
+            // Shrunk to fit its fifth of the row rather than cut: in the
+            // app's serif "With buyer" is wider than that on a 360dp phone,
+            // and read "With buy...". Inset, so two shrunk labels side by
+            // side never run together.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label,
+                    maxLines: 1,
+                    softWrap: false,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: selected ? CcColors.ink : CcColors.inkMuted,
+                        fontSize: 10.5,
+                        fontWeight: selected ? FontWeight.w800 : FontWeight.w600)),
+              ),
+            ),
           ]),
         ),
       ),

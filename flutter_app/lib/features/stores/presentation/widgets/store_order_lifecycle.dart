@@ -140,15 +140,25 @@ class StoreOrderStepper extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 6),
-            Text(stages[i],
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                style: TextStyle(
-                  color: i == stage ? tone.ink : (i < stage ? CcColors.inkSoft : CcColors.inkFaint),
-                  fontSize: 10.5,
-                  height: 1.2,
-                  fontWeight: i == stage ? FontWeight.w800 : FontWeight.w600,
-                )),
+            // A word to a line, shrunk to fit its fifth of the row if one
+            // is wider: left to wrap, a word too long for the line was
+            // broken inside it, and on a 360dp phone "Confirmed" read
+            // "Confirme" over "d".
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(stages[i].replaceAll(' ', '\n'),
+                    textAlign: TextAlign.center,
+                    softWrap: false,
+                    style: TextStyle(
+                      color: i == stage ? tone.ink : (i < stage ? CcColors.inkSoft : CcColors.inkFaint),
+                      fontSize: 10.5,
+                      height: 1.2,
+                      fontWeight: i == stage ? FontWeight.w800 : FontWeight.w600,
+                    )),
+              ),
+            ),
           ]),
         ),
     ]);

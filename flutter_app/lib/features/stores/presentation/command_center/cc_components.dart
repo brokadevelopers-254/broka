@@ -707,9 +707,14 @@ class CcStatTile extends StatelessWidget {
           Row(children: [
             Icon(icon, size: 15, color: tone.ink),
             const SizedBox(width: 6),
+            // Shrunk to fit rather than cut: three across a 360dp phone, the
+            // app's serif made "Interested" read "Intere...".
             Expanded(
-              child: Text(label,
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: CcText.micro),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(label, maxLines: 1, softWrap: false, style: CcText.micro),
+              ),
             ),
             if (onTap != null)
               const Icon(Icons.chevron_right_rounded, size: 15, color: CcColors.inkFaint),

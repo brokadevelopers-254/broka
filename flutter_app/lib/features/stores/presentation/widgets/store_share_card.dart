@@ -192,8 +192,14 @@ class _ShareButton extends StatelessWidget {
                       fontSize: 18, fontWeight: FontWeight.w900)),
             ),
             const SizedBox(height: 6),
-            Text(label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false,
-                style: CcText.micro.copyWith(color: CcColors.inkSoft)),
+            // A name shrinks to fit its slot rather than lose its end: six
+            // across a 412dp phone, the app's serif made "WhatsApp",
+            // "Instagram" and "Facebook" wider than their sixth of the row.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label, maxLines: 1, softWrap: false,
+                  style: CcText.micro.copyWith(color: CcColors.inkSoft)),
+            ),
           ]),
         ),
       ),
