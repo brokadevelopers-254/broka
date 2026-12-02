@@ -16,9 +16,20 @@
 // and at once when the buyer comes back to the tab. The view follows new
 // messages only while the buyer is at the latest ones: someone reading
 // further up gets a "New messages" button instead of being pulled down.
+//
+// What is on screen is read: while the page is visible, the thread is
+// marked read up to the newest of the other side's messages it shows (never
+// "up to now" - a message that reached the server after the last read is
+// not read). That is what the unread badges count down from, what the
+// other side's "Seen" means, and what tells BROKA not to text a reminder
+// about a message already seen.
+//
+// The same thread is the store's, in its workspace (`asStore`): the
+// owner's replies go through the chat engine as the store's, to a customer
+// who wrote to it first - the API checks both.
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { MAX_MESSAGE_LENGTH, MIN_MESSAGE_LENGTH, sendFailure, type ThreadMessage } from '@/lib/messages'
+import { MAX_MESSAGE_LENGTH, MIN_MESSAGE_LENGTH, sendFailure, type Side, type ThreadMessage } from '@/lib/messages'
 import { refreshSession, useSession } from '@/lib/session-client'
 import { newKey, webFetch } from '@/lib/web-api'
 
@@ -26,6 +37,7 @@ import { Icon } from './Icon'
 import { MessageComposer } from './MessageComposer'
 import { MessageHistory, type ShownMessage } from './MessageHistory'
 import styles from './messaging.module.css'
+import { NotificationOptIn } from './NotificationOptIn'
 import { SignInPanel } from './SignInPanel'
 
 const POLL_MS = 20_000
@@ -47,7 +59,10 @@ interface Pending {
   retryable?: boolean
 }
 
-const draftKey = (storeId: string, listingId?: string) => `broka_enquiry_draft:${storeId}:${listingId ?? 'store'}`
+const draftKey = (storeId: string, listingId?: string, buyerId?: string) =>
+  buyerId
+    ? `broka_reply_draft:${storeId}:${listingId ?? 'store'}:${buyerId}`
+    : `broka_enquiry_draft:${storeId}:${listingId ?? 'store'}`
 
 function readDraft(key: string): string {
   try {
@@ -84,7 +99,7 @@ function sameThread(a: ThreadMessage[] | null, b: ThreadMessage[]): boolean {
 }
 
 /** The thread as read, then this browser's messages it doesn't have yet. */
-function shownMessages(messages: ThreadMessage[] | null, pending: Pending[]): ShownMessage[] {
+function shownMessages(messages: ThreadMessage[] | null, pending: Pending[], me: Side): ShownMessage[] {
   const shown: ShownMessage[] = [...(messages ?? [])]
   const ids = new Set(shown.map((m) => m.id).filter(Boolean))
   const clientIds = new Set(shown.map((m) => m.client_msg_id).filter(Boolean))
@@ -92,7 +107,7 @@ function shownMessages(messages: ThreadMessage[] | null, pending: Pending[]): Sh
     if (clientIds.has(p.id) || (p.serverId && ids.has(p.serverId))) continue
     shown.push({
       id: null,
-      role: 'buyer',
+      role: me,
       content: p.content,
       kind: 'text',
       created_at: p.at,
@@ -108,6 +123,37 @@ const STARTERS = {
   store: ['Do you deliver to my area?', 'When are you open?', 'Can you help me find something?'],
 }
 
+/** The store's own side of a conversation: which customer it is with. */
+export interface StoreSide {
+  buyerId: string
+  buyerName: string
+}
+
+/** Where the thread is read, sent and marked read: the buyer's side, or -
+ *  with the customer's id - the store's. */
+function endpoints(storeId: string, listingId: string | undefined, buyerId: string | undefined) {
+  if (buyerId) {
+    const q = new URLSearchParams({ store: storeId, buyer: buyerId })
+    if (listingId) q.set('product', listingId)
+    const conversation = { store: storeId, buyer: buyerId, product: listingId }
+    return {
+      thread: `/api/stores/seller/conversations/thread?${q}`,
+      send: '/api/stores/seller/conversations/reply',
+      sendBody: (content: string, clientId: string, me: string) => ({ ...conversation, content, client_msg_id: clientId, me }),
+      read: '/api/stores/seller/conversations/read',
+      readBody: (upTo: string) => ({ ...conversation, up_to_message_id: upTo }),
+    }
+  }
+  const base = `/api/stores/${encodeURIComponent(storeId)}/enquiries`
+  return {
+    thread: `${base}${listingId ? `?listing=${encodeURIComponent(listingId)}` : ''}`,
+    send: base,
+    sendBody: (content: string, clientId: string) => ({ content, listing_id: listingId, client_msg_id: clientId }),
+    read: `${base}/read`,
+    readBody: (upTo: string) => ({ listing_id: listingId, up_to_message_id: upTo }),
+  }
+}
+
 export function EnquiryThread({
   storeId,
   storeName,
@@ -116,6 +162,7 @@ export function EnquiryThread({
   productName,
   header,
   onActivity,
+  asStore,
 }: {
   storeId: string
   storeName: string
@@ -126,17 +173,24 @@ export function EnquiryThread({
   header?: ReactNode
   /** The conversation moved - a message sent, or new ones read - so a list of conversations can catch up. */
   onActivity?: () => void
+  /** The store's owner answering this customer, in the store's workspace. */
+  asStore?: StoreSide
 }) {
   const session = useSession()
   const signedIn = session.status === 'signed_in'
+  const userId = signedIn ? session.user.id : null
+  const me: Side = asStore ? 'seller' : 'buyer'
+  const them: Side = asStore ? 'buyer' : 'seller'
+  /** Who the messages are with, as the page names them. */
+  const otherName = asStore ? asStore.buyerName : storeName
   const [messages, setMessages] = useState<ThreadMessage[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending[]>([])
-  const draftAt = draftKey(storeId, listingId)
+  const draftAt = draftKey(storeId, listingId, asStore?.buyerId)
   const [text, setText] = useState(() => readDraft(draftAt))
   const [unseen, setUnseen] = useState(false)
-  const url = `/api/stores/${encodeURIComponent(storeId)}/enquiries`
-  const query = listingId ? `?listing=${encodeURIComponent(listingId)}` : ''
+  const customerId = asStore?.buyerId
+  const api = useMemo(() => endpoints(storeId, listingId, customerId), [storeId, listingId, customerId])
 
   const historyRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
@@ -190,7 +244,7 @@ export function EnquiryThread({
     try {
       do {
         readAgain.current = false
-        const r = await webFetch<{ messages: ThreadMessage[] }>(`${url}${query}`)
+        const r = await webFetch<{ messages: ThreadMessage[] }>(api.thread)
         lastRead.current = Date.now()
         if (r.ok) {
           const next = Array.isArray(r.data.messages) ? r.data.messages : []
@@ -205,7 +259,7 @@ export function EnquiryThread({
     } finally {
       reading.current = false
     }
-  }, [url, query])
+  }, [api])
 
   // Reads the thread once signed in, and again while the page is on screen,
   // so the store's reply appears without a reload.
@@ -257,10 +311,49 @@ export function EnquiryThread({
     return () => viewport.removeEventListener('resize', onResize)
   }, [scrollToLatest])
 
-  const shown = useMemo(() => shownMessages(messages, pending), [messages, pending])
+  const shown = useMemo(() => shownMessages(messages, pending, me), [messages, pending, me])
   const last = shown.at(-1)
   const lastKey = last ? keyOf(last, shown.length - 1) : null
   const lastRole = last?.role ?? null
+
+  // Read while it is on screen: up to the newest of the other side's
+  // messages this page shows, once per message, and only while the page is
+  // visible - a thread polled in a background tab has been read by no one.
+  const newestTheirs = useMemo(() => {
+    for (let i = (messages?.length ?? 0) - 1; i >= 0; i--) {
+      const m = messages![i]!
+      if (m.role === them && m.id) return m.id
+    }
+    return null
+  }, [messages, them])
+  const marked = useRef<string | null>(null)
+  const markTarget = useRef<string | null>(null)
+  const marking = useRef(false)
+  useEffect(() => {
+    if (!signedIn || !newestTheirs) return
+    markTarget.current = newestTheirs
+    const mark = async () => {
+      // One at a time; a newer message that arrived meanwhile is marked next.
+      while (
+        document.visibilityState === 'visible' &&
+        !marking.current &&
+        markTarget.current &&
+        marked.current !== markTarget.current
+      ) {
+        marking.current = true
+        const upTo = markTarget.current
+        const r = await webFetch(api.read, { method: 'POST', body: api.readBody(upTo) })
+        marking.current = false
+        if (!r.ok) return
+        marked.current = upTo
+        activity.current?.()
+      }
+    }
+    void mark()
+    const onVisible = () => void mark()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [signedIn, newestTheirs, api])
 
   // A new newest message: follow it, or - reading further up - say so.
   useEffect(() => {
@@ -269,7 +362,7 @@ export function EnquiryThread({
     latestKey.current = lastKey
     const behavior = follow.current
     follow.current = null
-    if (!first && lastRole === 'seller') activity.current?.()
+    if (!first && lastRole === them) activity.current?.()
     if (behavior || nearLatest.current) {
       scrollToLatest(behavior ?? smoothly())
       return
@@ -277,15 +370,15 @@ export function EnquiryThread({
     // The flag follows the scroll position, which only the browser knows.
     const t = setTimeout(() => setUnseen(true), 0)
     return () => clearTimeout(t)
-  }, [lastKey, lastRole, scrollToLatest])
+  }, [lastKey, lastRole, them, scrollToLatest])
 
   const deliver = useCallback(
     async (id: string, content: string) => {
       sending.current = true
       setPending((list) => list.map((p) => (p.id === id ? { ...p, status: 'sending', error: undefined } : p)))
-      const r = await webFetch<{ message?: { id?: unknown } }>(url, {
+      const r = await webFetch<{ message?: { id?: unknown } }>(api.send, {
         method: 'POST',
-        body: { content, listing_id: listingId, client_msg_id: id },
+        body: api.sendBody(content, id, userId ?? ''),
       })
       sending.current = false
       if (r.ok) {
@@ -308,7 +401,7 @@ export function EnquiryThread({
         list.map((p) => (p.id === id ? { ...p, status: 'failed', error: failure.message, retryable: failure.retryable } : p)),
       )
     },
-    [url, listingId, read],
+    [api, userId, read],
   )
 
   const busy = pending.some((p) => p.status === 'sending')
@@ -347,7 +440,11 @@ export function EnquiryThread({
     inputRef.current?.focus()
   }
 
-  const title = productName ? `Ask ${storeName} about ${productName}` : `Message ${storeName}`
+  const title = asStore
+    ? `Conversation with ${asStore.buyerName}${productName ? ` about ${productName}` : ''}`
+    : productName
+      ? `Ask ${storeName} about ${productName}`
+      : `Message ${storeName}`
 
   if (session.status !== 'signed_in') {
     return (
@@ -362,10 +459,17 @@ export function EnquiryThread({
           </div>
         ) : (
           <div className={styles.signIn}>
-            <SignInPanel
-              title={`Sign in to message ${storeName}`}
-              lead="We'll text you a code - no app needed. The store replies here and in the BROKA app."
-            />
+            {asStore ? (
+              <SignInPanel
+                title="Sign in to answer your customers"
+                lead="Use the phone number your store is registered with. We'll text you a code - no app needed."
+              />
+            ) : (
+              <SignInPanel
+                title={`Sign in to message ${storeName}`}
+                lead="We'll text you a code - no app needed. The store replies here and in the BROKA app."
+              />
+            )}
           </div>
         )}
       </section>
@@ -382,7 +486,7 @@ export function EnquiryThread({
         ref={historyRef}
         className={styles.history}
         role="log"
-        aria-label={`Messages with ${storeName}`}
+        aria-label={`Messages with ${otherName}`}
         aria-busy={messages === null}
       >
         {messages === null && !loadError && <HistoryPlaceholder />}
@@ -394,7 +498,18 @@ export function EnquiryThread({
             </button>
           </div>
         )}
-        {messages !== null && shown.length === 0 && (
+        {messages !== null && shown.length === 0 && asStore && (
+          <div className={styles.emptyThread}>
+            <span className={styles.emptyIcon} aria-hidden="true">
+              <Icon name="chat" size={28} />
+            </span>
+            <p className={styles.emptyTitle}>No messages here yet</p>
+            <p className={styles.emptyText}>
+              When {asStore.buyerName} writes to your store, the conversation shows here and in the BROKA app.
+            </p>
+          </div>
+        )}
+        {messages !== null && shown.length === 0 && !asStore && (
           <div className={styles.emptyThread}>
             <span className={styles.emptyIcon} aria-hidden="true">
               <Icon name="chat" size={28} />
@@ -422,12 +537,26 @@ export function EnquiryThread({
           </div>
         )}
         {shown.length > 0 && (
-          <MessageHistory messages={shown} storeName={storeName} storeLogo={storeLogo} onRetry={retry} onEdit={edit} />
+          <MessageHistory
+            messages={shown}
+            storeName={otherName}
+            storeLogo={asStore ? null : storeLogo}
+            onRetry={retry}
+            onEdit={edit}
+            me={me}
+          />
         )}
         {messages !== null && loadError && (
           <p className={styles.refreshNote} role="status">
             Couldn&apos;t check for new messages just now - trying again shortly.
           </p>
+        )}
+        {/* Once the buyer has written: the offer to hear about the reply with
+            the page closed. Only ever on a press (NotificationOptIn). */}
+        {!asStore && shown.some((m) => m.role === 'buyer') && (
+          <div className={styles.threadOptIn}>
+            <NotificationOptIn context="messages" />
+          </div>
         )}
         <div ref={endRef} className={styles.end} aria-hidden="true" />
       </div>
@@ -448,11 +577,16 @@ export function EnquiryThread({
         onChange={setText}
         onSend={submit}
         sending={busy}
-        storeName={storeName}
+        storeName={otherName}
         inputRef={inputRef}
         onFocusChange={(focused) => {
           typing.current = focused
         }}
+        note={
+          asStore
+            ? `${asStore.buyerName} sees your reply here and in the BROKA app. Never ask for payment to a number or a link in a chat - agree the order on BROKA first.`
+            : undefined
+        }
       />
     </section>
   )

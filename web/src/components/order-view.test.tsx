@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type EscrowDirectory, REQUIRED_NOTICE } from '@/lib/escrow-providers'
 import { type Order, orderTone } from '@/lib/orders'
@@ -8,7 +8,13 @@ import { json, order, SIGNED_IN, stubFetch } from '@/test/fixtures'
 
 import { OrderView } from './OrderView'
 
-beforeEach(() => resetSession())
+const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => router }))
+
+beforeEach(() => {
+  resetSession()
+  router.replace.mockReset()
+})
 
 const escrow: EscrowDirectory = {
   providers: [

@@ -3,7 +3,9 @@
 // for the "create your account" step.
 import { type NextRequest, NextResponse } from 'next/server'
 
-import { callApi, crossSite, errorBody, phoneVerified, readJson, signedIn, withCookies } from '@/lib/session'
+import {
+  callApi, crossSite, endPreviousSession, errorBody, phoneVerified, readJson, signedIn, withCookies,
+} from '@/lib/session'
 
 export async function POST(req: NextRequest) {
   const refused = crossSite(req)
@@ -18,6 +20,7 @@ export async function POST(req: NextRequest) {
   if (result.status !== 200) return withCookies(NextResponse.json(errorBody(result.status, result.data), { status: result.status }), [])
   const d = (result.data ?? {}) as Record<string, unknown>
   if (d.account_exists === true) {
+    await endPreviousSession(req)
     return withCookies(
       NextResponse.json({ signed_in: true, user: { id: d.user_id ?? null, name: d.name ?? null, phone: d.phone ?? null } }),
       signedIn(d),

@@ -50,6 +50,7 @@ def _loop_intervals() -> dict[str, int]:
         "message_delivery": 30,
         "activity": 60,
         "service_communications": int(getattr(settings, "service_communication_sweep_seconds", 15) or 15),
+        "notification_outbox": 30,
     }
 
 
@@ -59,6 +60,7 @@ LOOP_LABELS = {
     "message_delivery": "Chat push retries",
     "activity": "Sessions and presence",
     "service_communications": "Service communications",
+    "notification_outbox": "Store texts and browser notifications",
 }
 
 DEFINITIONS = {

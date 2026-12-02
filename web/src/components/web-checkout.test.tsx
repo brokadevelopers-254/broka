@@ -287,6 +287,68 @@ describe('checkout with store orders on', () => {
     })
   })
 
+  describe('texts about the order', () => {
+    const preferences = (orderSms: boolean) =>
+      json({
+        preferences: {
+          order_sms: { enabled: orderSms, chosen: false, category: 'transactional' },
+          message_reminder_sms: { enabled: true, chosen: false, category: 'transactional' },
+          browser_push: { enabled: false, chosen: false, category: 'transactional' },
+          marketing_sms: { enabled: false, chosen: false, category: 'marketing' },
+        },
+        phone: '+254 7•• ••• 678',
+        phone_verified: true,
+        quiet_hours: { start: '21:00', end: '07:00', timezone: 'Africa/Nairobi' },
+        browsers: [],
+        web_push: { available: false },
+      })
+
+    it("shows the account's choice as it stands, and a box left as it was records nothing", async () => {
+      const stub = stubFetch({
+        '/api/stores/session': json(SIGNED_IN),
+        '/api/stores/notifications/preferences': preferences(true),
+        '/api/stores/s1/orders': json({ id: 'o9' }, 201),
+      })
+      cart.add('s1', line)
+      render(<CheckoutView {...store} ordering={on} />)
+      const box = (await screen.findByLabelText('Text me the important updates about my orders')) as HTMLInputElement
+      expect(box.checked).toBe(true)
+      expect(screen.getByTestId('order-texts').textContent).toMatch(/\+254 7•• ••• 678/)
+      expect(screen.getByTestId('order-texts').textContent).toMatch(/never adverts/)
+      fireEvent.click(await screen.findByLabelText(/Collect from the store/))
+      fireEvent.click(screen.getByTestId('send-order'))
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/store/orders/o9'))
+      // Ordering is not a new yes: nothing was written.
+      expect(stub.to('/api/stores/notifications/preferences', 'POST')).toHaveLength(0)
+    })
+
+    it('a box the buyer unticked is saved as their choice, from the checkout, before the order goes', async () => {
+      const stub = stubFetch({
+        '/api/stores/session': json(SIGNED_IN),
+        '/api/stores/notifications/preferences': (c) => (c.method === 'GET' ? preferences(true) : preferences(false)),
+        '/api/stores/s1/orders': json({ id: 'o9' }, 201),
+      })
+      cart.add('s1', line)
+      render(<CheckoutView {...store} ordering={on} />)
+      fireEvent.click(await screen.findByLabelText('Text me the important updates about my orders'))
+      fireEvent.click(screen.getByLabelText(/Collect from the store/))
+      fireEvent.click(screen.getByTestId('send-order'))
+      await waitFor(() => expect(push).toHaveBeenCalled())
+      expect(stub.to('/api/stores/notifications/preferences', 'POST')[0]!.body).toEqual({ order_sms: false, source: 'checkout' })
+      const order = stub.calls.findIndex((c) => c.url === '/api/stores/s1/orders')
+      const choice = stub.calls.findIndex((c) => c.url === '/api/stores/notifications/preferences' && c.method === 'POST')
+      expect(choice).toBeLessThan(order)
+    })
+
+    it("offers no box when the account's choice can't be read - nothing is guessed", async () => {
+      stubFetch({ '/api/stores/session': json(SIGNED_IN) })
+      cart.add('s1', line)
+      render(<CheckoutView {...store} ordering={on} />)
+      await screen.findByTestId('send-order')
+      expect(screen.queryByTestId('order-texts')).toBeNull()
+    })
+  })
+
   it('credits the campaign link that brought the buyer, if they came by one', async () => {
     const stub = stubFetch({
       '/api/stores/session': json(SIGNED_IN),

@@ -6,6 +6,7 @@
 // page's scripts cannot read (lib/session.ts).
 import { useEffect, useSyncExternalStore } from 'react'
 
+import { releaseBeforeSignOut, syncForUser } from './push-client'
 import { webFetch } from './web-api'
 
 export interface SessionUser {
@@ -24,9 +25,25 @@ let state: SessionState = LOADING
 let loading: Promise<void> | null = null
 const listeners = new Set<() => void>()
 
+// Whose browser notifications this tab has checked (lib/push-client.ts).
+const SYNCED = 'broka_push_synced'
+
+function syncPush(userId: string) {
+  try {
+    if (sessionStorage.getItem(SYNCED) === userId) return
+    sessionStorage.setItem(SYNCED, userId)
+  } catch {
+    // Private mode: checked on every page instead.
+  }
+  // A browser another account turned notifications on in stops showing
+  // that account's updates now; the same person's come back.
+  void syncForUser(userId).catch(() => undefined)
+}
+
 function set(next: SessionState) {
   state = next
   for (const l of listeners) l()
+  if (next.status === 'signed_in' && next.user.id) syncPush(next.user.id)
 }
 
 export async function refreshSession(): Promise<void> {
@@ -45,7 +62,15 @@ export function setSignedIn(user: SessionUser) {
 }
 
 export async function signOut(): Promise<void> {
+  // While the session can still say so: this browser stops getting this
+  // account's notifications (the API also ends them with the session).
+  await releaseBeforeSignOut().catch(() => undefined)
   await webFetch('/api/stores/session', { method: 'DELETE' })
+  try {
+    sessionStorage.removeItem(SYNCED)
+  } catch {
+    // Nothing kept.
+  }
   set({ status: 'signed_out' })
 }
 

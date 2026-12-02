@@ -1978,7 +1978,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2059,6 +2059,14 @@ SCHEMA_REVISIONS = (
     # from create_all(); without the revision a replica would answer the
     # operations and report-builder endpoints against missing tables.
     (22, "reporting_and_operations"),
+    # Store communications without the app (api/models/notification.py):
+    # notification preferences and their consent history, browser push
+    # subscriptions, the per-channel delivery outbox and the unanswered-
+    # message reminders. New tables only, from create_all(). Every chat
+    # message in a store conversation and every order change writes to them
+    # in its own transaction, so a replica must not serve those against a
+    # database that does not have them yet.
+    (23, "store_communications_outbox"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2336,6 +2344,10 @@ async def _init_db_impl():
         ("api.models.store_order", (
             "StoreOrder", "StoreOrderItem", "StoreOrderEvent", "StoreOrderPayment",
             "StoreOrderPaymentReport", "StoreOrderNotification",
+        )),
+        ("api.models.notification", (
+            "NotificationPreference", "NotificationConsentEvent", "WebPushSubscription",
+            "NotificationDelivery", "ConversationReminder",
         )),
         ("api.models.scam_report", ("ScamReportDetail", "ScamReportEvidence",
                                     "AccountRestriction", "RestrictionAppeal")),

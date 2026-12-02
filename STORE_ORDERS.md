@@ -217,8 +217,33 @@ screen: "store_order", title, body}` on the `broka_updates` channel, tagged
 `store_order:<order_id>` so the latest update replaces the one before. The app
 opens `/store-order` on tap and draws the update itself while in front.
 
-A buyer who only uses the web gets no push: they see updates on the order page
-(it re-reads every 30 seconds while open) and in the updates feed.
+**Without the app** (2026-12-02, `NOTIFICATIONS.md`, "Store communications
+without the app"): the same transaction also plans each update's **text** and
+**browser notifications** in `notification_deliveries`, one row per recipient
+and channel, beside the `StoreOrderNotification` they accompany (which stays
+the feed and the app's outbox, unchanged).
+
+- **The store** is texted a new order only if it is still `submitted` five
+  minutes after the push (`ORDER_SELLER_SMS_DELAY_SECONDS`); accepting,
+  proposing or declining first cancels the text. The same escalation for a
+  buyer's rejected changes and confirmation; a text, unless the store opened
+  it, for a confirmed order the buyer cancelled and a reported problem.
+- **The buyer** is texted acceptance, proposed changes, a decline, a
+  cancellation by the store, ready for collection, dispatched, reported
+  delivered, and a request that lapsed unanswered - 60 seconds later, unless
+  they opened the update meanwhile, and only while the order is still there.
+  Never for preparing or payment events.
+- One text per event and recipient (a unique key), to the account's verified
+  number only, signed "Zeno from BROKA", with the store, the reference and a
+  link (`https://broka.co.ke/store/order/<reference>`, which opens only after
+  sign-in and only for the order's two people). No note, reason, address or
+  phone number anyone typed. None between 21:00 and 07:00 Kenya time.
+- "Reported delivered" is the store's report. The text and the notification
+  ask the buyer to confirm or report a problem; only the buyer's "I received
+  it" completes the order.
+
+Polling stays: the order page re-reads every 30 seconds and the lists every
+minute while open.
 
 ## 6. Analytics
 
@@ -285,8 +310,35 @@ page keeps the app handoff (the production default).
   the cached public reads (at most 40 threads, 6 lookups at a time). Shown
   beside the open conversation on a wide screen, and on the account's
   Messages page (`/store/account/messages`; "account" is a reserved link
-  name). No unread counts: the website marks nothing read (`mark-read` would
-  also send the seller "seen" receipts), so they would never go down.
+  name), each with the inbox's own unread count. A conversation on screen is
+  marked read up to the newest store message the page shows (`POST
+  /api/stores/[id]/enquiries/read`, never "up to now" and never from a hidden
+  tab), so the counts go down, the store's "Seen" is true, and no reminder is
+  texted about a reply already read.
+- **Updates** (`/store/account/notifications`): the account's order updates,
+  newest first, unread ones marked, each opening the order on the account's
+  own side; the notification choices (texts about orders, texts when a
+  conversation waits, offers - off unless turned on); the browsers with
+  notifications on. The account tabs badge unread updates and conversations,
+  and for a store's owner what is waiting (`GET /notifications/summary`).
+- **Browser notifications** only from a button, "Enable order and message
+  notifications", offered after an order, beside a conversation, in the
+  store's workspace and in Updates - never on page load. On iPhone and iPad
+  Safari it explains adding BROKA to the Home Screen first
+  (`/store/manifest.webmanifest`); the service worker is `/store/sw.js`.
+- **The store's workspace** (`/store/seller`; "seller" is a reserved link
+  name): new orders, orders that need the store, customers waiting for a
+  reply; its orders by what they wait for; each order answered on
+  `/store/seller/orders/<id>` with the actions `allowed_actions` lists
+  (through `/api/stores/seller/orders/[id]/[action]`, which passes only the
+  store's own actions and their fields); its conversations with customers,
+  waiting ones first, each answered on `/store/seller/messages?store=&buyer=`
+  through `negotiate.direct_message` as the store. Assumes one store per
+  owner (the account's first).
+- **Links in texts**: `/store/order/<reference>` and
+  `/store/account/chat/<code>` open the signed-in account's side of the order
+  or conversation, and nothing for anyone else. Signing in on the website
+  ends the session the browser held before (`/auth/token/revoke`).
 - Product pages say "Out of stock" (counted stock, none left) or "not taking
   orders for this product for now" (paused), separately from "no longer
   available" (sold, removed, or every unit of a stated quantity promised).
@@ -329,6 +381,13 @@ page keeps the app handoff (the production default).
 | `PATCH /stores/{id}` with `accepting_orders`, `orders_pause_note` | store owner |
 | `POST /stores/{id}/enquiries`, `POST /stores/{id}/cart-events` | signed-in buyer; anyone (counted) |
 | `GET /auth/legal/current`, `POST /auth/otp/sign-in/request`, `/verify`, `/register` | public |
+| `GET /orders/lookup?reference=` | the order's buyer or store owner (404 otherwise) |
+| `GET /stores/{id}/conversations` | store owner |
+| `GET`, `PATCH /notifications/preferences`; `GET /notifications/summary`; `GET /notifications/deliveries?order_id=` | the account itself |
+| `GET /notifications/web-push/config` | public |
+| `POST /notifications/web-push/subscriptions`, `/unsubscribe`, `/sync`, `/turn-off` | the account itself |
+| `POST /notifications/web-push/receipt` | the service worker, with the notification's own token |
+| `GET /notifications/links/conversation/{code}` | the conversation's two people (404 otherwise) |
 
 Errors are `{"detail": {"code", "message", ...}}` with an `X-Error-Code`
 header. Order codes: `ORDERS_OFF`, `IDEMPOTENCY_KEY_REQUIRED`,
@@ -340,6 +399,8 @@ header. Order codes: `ORDERS_OFF`, `IDEMPOTENCY_KEY_REQUIRED`,
 `PAYMENT_PROVIDER_UNKNOWN`, `PAYMENT_ARRANGEMENT_LOCKED`,
 `PAYMENT_ALREADY_REPORTED`, `PAYMENT_REPORT_TOO_EARLY`. Stock codes:
 `STOCK_BELOW_RESERVED`, `STOCK_QUANTITY_REQUIRED`, `STOCK_QUANTITY_INVALID`.
+Notification codes: `WEB_PUSH_OFF`, `SESSION_REQUIRED`, `SESSION_ENDED`,
+`WEB_PUSH_ENDPOINT`, `WEB_PUSH_KEYS`, `WEB_PUSH_TURNED_OFF`, `LINK_NOT_FOUND`.
 
 ## 10. Configuration and migration
 
@@ -373,6 +434,26 @@ switched on, so that only concerns development and test databases.
 To switch on in production: set `STORE_ORDERS_ENABLED=true` on the API after
 the release step has migrated to revision 19. The web storefront needs no
 setting of its own; it follows the store payload.
+
+**Texts and browser notifications** (2026-12-02, schema revision 23,
+`store_communications_outbox`, new tables only: `notification_preferences`,
+`notification_consent_events`, `web_push_subscriptions`,
+`notification_deliveries`, `conversation_reminders`):
+
+| Setting | Default |
+|---|---|
+| `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY` | unset: no browser notifications. Secrets, `sync: false`; make them with `python -m api.core.web_push generate-keys`. |
+| `WEB_PUSH_VAPID_SUBJECT` | `mailto:support@broka.co.ke` |
+| `WEB_PUSH_ALLOWED_HOSTS` | the FCM, Mozilla, Windows and Apple push services |
+| `ORDER_SMS_ENABLED` | true |
+| `ORDER_SELLER_SMS_DELAY_SECONDS` | 300 |
+| `ORDER_BUYER_SMS_DELAY_SECONDS` | 60 |
+| `MESSAGE_REMINDER_SMS_ENABLED` | unset: follows `STORE_ORDERS_ENABLED` (off in production) |
+| `MESSAGE_REMINDER_DELAY_SECONDS` | 300 |
+| `MESSAGE_REMINDER_CYCLE_HOURS` | 12 |
+
+The texts use the existing provider and its secrets (`TEXIN_API_KEY`,
+`TEXIN_WEBHOOK_SECRET` for delivery reports).
 
 ## 11. Trying it by hand
 
@@ -412,8 +493,11 @@ On a development API (`STORE_ORDERS_ENABLED` on by default):
   counting paid deals while payments are off, which is a business decision.
 - Pausing a product (`temporarily_unavailable`) stops new orders, not chat
   deals.
-- Web-only buyers get no push notifications (the page and the feed show
-  updates).
+- Web-only buyers and stores get texts and, once they turn them on, browser
+  notifications (§5). Browser notifications have not been tried on real
+  devices yet, and on iPhone and iPad they need BROKA on the Home Screen
+  (iOS 16.4+). The app has no screen for the notification choices; they are
+  on the website and apply to the app's texts too.
 - The app's own cart still hands each product to its deal room; in-app buyers
   order through the web storefront.
 - Terms §7 still says "Where BROKA offers escrow, the buyer's payment is held

@@ -97,6 +97,20 @@ export const signedOut: CookieChange[] = [
   { name: PHONE_COOKIE, value: null },
 ]
 
+/**
+ * Someone is signing in on this browser: the session it held before - this
+ * person's, or the last person's - is ended on the API first, so whatever
+ * was bound to it ends with it (above all the browser notifications that
+ * session turned on: the next person must never be shown the last one's
+ * orders and messages). Best-effort; a failure here does not stop the
+ * sign-in, and the browser's own check (push-client syncForUser) runs too.
+ */
+export async function endPreviousSession(req: NextRequest): Promise<void> {
+  const previous = req.cookies.get(REFRESH_COOKIE)?.value
+  if (!previous) return
+  await callApi(req, '/auth/token/revoke', { method: 'POST', body: { refresh_token: previous }, auth: false })
+}
+
 /** The API's error, in the one shape the pages read: {error: {code, message}}. */
 export function errorBody(status: number, data: unknown): { error: Record<string, unknown> } {
   const detail = (data as { detail?: unknown } | null)?.detail

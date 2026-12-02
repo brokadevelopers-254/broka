@@ -1,7 +1,8 @@
 'use client'
 
 // The buyer's conversations with stores, as rows: with whom, about what,
-// the newest line and when (lib/conversations.ts). On a store's messages
+// the newest line and when, and how many of the store's messages are unread
+// (lib/conversations.ts). On a store's messages
 // page it lists that store's conversations - and the one open on the page,
 // before its first message - with the way to every other store's; on the
 // account's Messages page, every store's. Each row links to the
@@ -134,6 +135,8 @@ export function ConversationList({
             // once the inbox has it, the inbox's row (with its last line) wins.
             const isDraft = c === draft
             const active = c.key === activeKey
+            // The open conversation is being read on this page: no badge.
+            const unread = isDraft || active ? 0 : (c.unread ?? 0)
             const title = variant === 'inbox' ? c.store.name : (c.product?.name ?? 'Questions for the store')
             const sub = variant === 'inbox' ? (c.product ? `About ${c.product.name}` : 'Store conversation') : null
             const when = listTime(c.last.at)
@@ -156,7 +159,10 @@ export function ConversationList({
                   </span>
                   <span className={styles.rowBody}>
                     <span className={styles.rowTop}>
-                      <span className={styles.rowTitle}>{title}</span>
+                      <span className={styles.rowTitle}>
+                        {unread > 0 && <span className="visually-hidden">New reply: </span>}
+                        {title}
+                      </span>
                       {when && !isDraft && (
                         <time className={styles.rowTime} dateTime={c.last.at ?? undefined}>
                           {when}
@@ -164,8 +170,19 @@ export function ConversationList({
                       )}
                     </span>
                     {sub && <span className={styles.rowSub}>{sub}</span>}
-                    <span className={`${styles.rowPreview} ${c.last.from === 'seller' ? styles.rowPreviewTheirs : ''}`}>
-                      {preview(c, isDraft)}
+                    <span className={styles.rowBottom}>
+                      <span
+                        className={`${styles.rowPreview} ${c.last.from === 'seller' ? styles.rowPreviewTheirs : ''} ${
+                          unread > 0 ? styles.rowPreviewUnread : ''
+                        }`}
+                      >
+                        {preview(c, isDraft)}
+                      </span>
+                      {unread > 0 && (
+                        <span className={styles.unreadBadge} aria-label={`${unread} unread`} data-testid="unread">
+                          {unread > 99 ? '99+' : unread}
+                        </span>
+                      )}
                     </span>
                   </span>
                 </Link>

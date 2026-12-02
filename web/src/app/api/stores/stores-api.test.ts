@@ -587,6 +587,7 @@ describe("the buyer's conversations with stores", () => {
           product: null,
           last: { text: 'Yes, two left.', from: 'seller', at: '2026-11-17T08:05:00Z' },
           href: '/store/clanix/messages',
+          unread: 2,
         },
       ],
       partial: false,

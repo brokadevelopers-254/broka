@@ -1,3 +1,63 @@
+# Store orders and conversations reach people without the app: texts from Zeno, browser notifications, a reminder when nobody answers, and the store's own pages on the web (2026-12-02)
+
+Asked for: webstore orders and buyer-seller conversations must reach people
+who are offline or have no app - the app's push, plus browser notifications,
+plus texts through the existing SMS provider signed "Zeno from BROKA" - with
+the negotiation engine, the order rules and stock untouched, no second SMS
+provider, no claimed delivery that didn't happen, no payment handling, and
+nothing private in a text or a notification. `NOTIFICATIONS.md` ("Store
+communications without the app") describes the result; `STORE_ORDERS.md`
+§5, §7, §9, §10 and §12 are updated.
+
+- **One outbox per channel** (`api/core/notification_outbox.py`,
+  `notification_deliveries`): a row per recipient and channel, planned in the
+  transaction of the order change or the message it announces, claimed with a
+  conditional update, sent with no database connection held, bounded retries,
+  and statuses that say only what happened - `accepted` by the provider is
+  never `delivered`, which comes only from Texin's delivery report or the
+  browser itself. `StoreOrderNotification` stays the feed and the app's
+  outbox, unchanged.
+- **Order texts** (`store_orders/messages.SMS_RULES`): the store hears about a
+  new order by push at once and by text only if it is still unanswered five
+  minutes later; answering first cancels the text. The buyer is texted the
+  store's answer and every important step after, a minute later and only if
+  they haven't opened it meanwhile. "Reported delivered" is said as the
+  store's report, never as the buyer's receipt. No text for preparing or
+  payment events.
+- **Unanswered conversations** (`api/core/conversation_reminders.py`): a
+  durable five-minute timer per conversation and side, read against the
+  conversation itself when it runs out, one text per unanswered cycle, in
+  both directions, for store threads and store products' threads. Answering,
+  reading, or unsending every unanswered message cancels it.
+- **Browser notifications** (`api/core/web_push.py`): RFC 8291 and RFC 8292
+  on the pinned `cryptography`, checked against the RFC's test vector; only
+  to the known push services; bound to the session that turned them on, so
+  signing out, another account signing in on the browser, or a revoked or
+  suspended session stops them, and the service worker shows another
+  account's update only as "sign in to see it".
+- **Choices** (`api/core/notification_preferences.py`): texts about orders
+  and about waiting conversations on until turned off, browser notifications
+  only after the person presses the button, marketing off unless explicitly
+  turned on; every change recorded with where it was made. Signing in by SMS
+  code is never consent to anything else.
+- **Web storefront**: "Enable order and message notifications" offered after
+  an order, beside a conversation and in the store's workspace - never on
+  page load - with Home Screen steps on iPhone and iPad; Updates
+  (`/store/account/notifications`) with the order updates feed and the
+  choices; unread counts on the Messages tab and in the conversation list,
+  which now go down because a conversation on screen is marked read; the
+  store's workspace (`/store/seller`) to answer orders and customers on the
+  web; the links in texts; the checkout's texts box; the web app manifest,
+  service worker and icons.
+- **Schema revision 23** (`store_communications_outbox`): five new tables,
+  nothing changed in existing ones. New settings: the VAPID keys (secrets),
+  `ORDER_SMS_*`, `MESSAGE_REMINDER_*` (`.env.example`, `render.yaml`).
+- **Tests**: `backend/tests/test_store_communications.py` (58, with real
+  orders and messages through the API, on SQLite and PostgreSQL 16), and on
+  the web `notifications-api.test.ts`, `service-worker.test.ts`,
+  `notifications.test.tsx`, `seller.test.tsx`, `seller.test.ts`, plus updates
+  to the checkout, conversation, order and page tests.
+
 # My Store in BROKA's colours: the Seller Dashboard's surfaces and light, violet first, and labels that show whole (2026-12-01)
 
 Asked for: the redesigned My Store matched BROKA's theme colours only in

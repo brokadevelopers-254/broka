@@ -32,7 +32,7 @@ const isWide = () => typeof window.matchMedia === 'function' && window.matchMedi
 /** Whether the list of conversations has room beside the open one. On a
  *  phone it is not mounted at all, rather than hidden - a hidden list would
  *  still read the inbox on every visit, for nothing anyone sees. */
-function useWide(): boolean {
+export function useWide(): boolean {
   return useSyncExternalStore(subscribeWide, isWide, () => false)
 }
 

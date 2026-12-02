@@ -65,6 +65,162 @@ class Note:
     push: bool
 
 
+# ── Texts (api/core/notification_outbox.py) ────────────────────────────────
+# Which updates are worth a text, to whom, and how long after the update
+# the text waits. A store's text is an escalation: the push goes at once and
+# the text only if the order is still where the update left it after
+# ORDER_SELLER_SMS_DELAY_SECONDS - an answer from the app or the website in
+# the meantime cancels it. A buyer's text waits ORDER_BUYER_SMS_DELAY_SECONDS,
+# so a buyer watching the order page is not texted what they just saw.
+# Starting to prepare, payment reports and the store's view of its own
+# expiries are not worth a text: they are in the order's updates.
+
+@dataclass(frozen=True)
+class SmsRule:
+    recipient_role: str
+    # "seller" or "buyer": which delay applies.
+    wait: str
+    # Whether the order must still be in the status (and offer revision) the
+    # update left it in when the text goes. A problem report changes no
+    # status, so there is nothing to check.
+    guard: bool = True
+    # Whether opening the order since (its update marked read, which the app
+    # and the website both do) makes the text pointless. Not for a store's
+    # escalations: a new order the store looked at and left still needs its
+    # answer, and that is what the text is for.
+    unless_seen: bool = True
+
+
+SMS_RULES = {
+    SUBMITTED: SmsRule(lc.SELLER, "seller", unless_seen=False),
+    BUYER_REJECTED_PROPOSAL: SmsRule(lc.SELLER, "seller", unless_seen=False),
+    BUYER_CONFIRMED: SmsRule(lc.SELLER, "seller", unless_seen=False),
+    BUYER_CANCELLED: SmsRule(lc.SELLER, "seller"),
+    PROBLEM_REPORTED: SmsRule(lc.SELLER, "seller", guard=False),
+    SELLER_ACCEPTED: SmsRule(lc.BUYER, "buyer"),
+    SELLER_PROPOSED_CHANGES: SmsRule(lc.BUYER, "buyer"),
+    SELLER_DECLINED: SmsRule(lc.BUYER, "buyer"),
+    SELLER_CANCELLED: SmsRule(lc.BUYER, "buyer"),
+    READY_FOR_PICKUP: SmsRule(lc.BUYER, "buyer"),
+    DISPATCHED: SmsRule(lc.BUYER, "buyer"),
+    DELIVERED: SmsRule(lc.BUYER, "buyer"),
+    EXPIRED: SmsRule(lc.BUYER, "buyer"),
+}
+
+
+def sms_rule(kind: str, recipient_role: str, *, from_status: Optional[str],
+             detail: Optional[dict]) -> Optional[SmsRule]:
+    """The text an update earns its recipient, or None."""
+    rule = SMS_RULES.get(kind)
+    if rule is None or rule.recipient_role != recipient_role:
+        return None
+    # A buyer withdrawing a request the store had not committed to is in the
+    # updates; one cancelling an order the store may be packing is a text.
+    if kind == BUYER_CANCELLED and from_status != lc.CONFIRMED:
+        return None
+    # The buyer hears that the store never answered. An offer the buyer let
+    # lapse is their own doing, and in the updates.
+    if kind == EXPIRED and (detail or {}).get("stage") != "seller_response":
+        return None
+    return rule
+
+
+SMS_PART = 160
+
+
+def _shorten(name: str, limit: int) -> str:
+    name = " ".join((name or "").split())
+    return name if len(name) <= limit else name[:max(limit - 3, 1)].rstrip() + "..."
+
+
+def fit_sms(build, store_name: str, first_name: Optional[str]) -> str:
+    """The text in one 160-character part where that is possible: the
+    greeting goes first, then the store's name is shortened - never the
+    link or what to do. A long one goes as two parts rather than lose those."""
+    first = (first_name or "").strip()
+    for greet in ((f"Hi {first}, " if first else ""), ""):
+        text = build(greet, store_name)
+        if len(text) <= SMS_PART:
+            return text
+    over = len(build("", store_name)) - SMS_PART
+    return build("", _shorten(store_name, max(12, len(store_name) - over)))
+
+
+def sms_text(kind: str, recipient_role: str, *, first_name: Optional[str], store_name: str,
+             reference: str, item_count: int, total_minor: Optional[int], link: str) -> Optional[str]:
+    """What the text says. Facts the person already has a right to - the
+    store, the order reference, its count and total - and where to act. No
+    reason, note or address a person typed: those stay on the order page,
+    behind sign-in."""
+    total = format_minor(total_minor) if total_minor is not None else ""
+    what = f" ({total})" if total else ""
+
+    def say(sentence):
+        # Signed as Zeno, as every text BROKA sends is (listings/sold_out.py).
+        return lambda greet, store: f"{greet}Zeno from BROKA: {sentence(store)} {link}"
+
+    if recipient_role == lc.SELLER:
+        builds = {
+            SUBMITTED: lambda s: f"new order {reference} for {s}{what} is waiting. Accept or decline:",
+            BUYER_REJECTED_PROPOSAL: lambda s: f"the buyer turned down your changes to order {reference} for {s}. Answer it:",
+            BUYER_CONFIRMED: lambda s: f"the buyer confirmed order {reference} for {s}{what}. Prepare it:",
+            BUYER_CANCELLED: lambda s: f"the buyer cancelled confirmed order {reference} for {s}. Details:",
+            PROBLEM_REPORTED: lambda s: f"the buyer reported a problem with order {reference} for {s}. See it:",
+        }
+    else:
+        builds = {
+            SELLER_ACCEPTED: lambda s: f"{s} accepted order {reference}{what}. Confirm it to go ahead:",
+            SELLER_PROPOSED_CHANGES: lambda s: f"{s} proposed changes to order {reference}. Review them:",
+            SELLER_DECLINED: lambda s: f"{s} declined order {reference}. Details:",
+            SELLER_CANCELLED: lambda s: f"{s} cancelled order {reference}. Details:",
+            READY_FOR_PICKUP: lambda s: f"order {reference} from {s} is ready for collection. Details:",
+            DISPATCHED: lambda s: f"order {reference} from {s} is on its way. Details:",
+            # The store's word, not the buyer's: only the buyer completes it.
+            DELIVERED: lambda s: f"{s} reports order {reference} delivered. Got it? Confirm or report a problem:",
+            EXPIRED: lambda s: f"{s} didn't answer order {reference} in time, so the request expired. Details:",
+        }
+    sentence = builds.get(kind)
+    if sentence is None:
+        return None
+    return fit_sms(say(sentence), store_name or "the store", first_name)
+
+
+def web_push_note(kind: str, recipient_role: str, *, reference: str,
+                  store_name: str) -> tuple[str, str]:
+    """A browser notification's title and body. A browser notification shows
+    on a lock screen and on a shared computer, so it carries less than the
+    in-app feed: no buyer's name, no amount, no reason or note anyone typed,
+    nothing about payment beyond that a report was made."""
+    store = store_name or "The store"
+    if recipient_role == lc.SELLER:
+        notes = {
+            SUBMITTED: ("New order request", f"Order {reference} for {store} is waiting for your answer."),
+            BUYER_CONFIRMED: (f"Order {reference} confirmed", "The buyer confirmed. You can start preparing it."),
+            BUYER_REJECTED_PROPOSAL: (f"Changes rejected on {reference}",
+                                      "The buyer didn't accept your changes. The request is back with you."),
+            BUYER_CANCELLED: (f"Order {reference} cancelled", "The buyer cancelled the order."),
+            COMPLETED: (f"Order {reference} completed", "The buyer confirmed they received it."),
+            PROBLEM_REPORTED: (f"Problem reported on {reference}",
+                               "The buyer reported a problem. Open the order to see it."),
+            PAYMENT_REPORTED: (f"Payment update on {reference}",
+                               "Reported by the buyer. BROKA does not see or verify payments."),
+        }
+    else:
+        notes = {
+            SELLER_ACCEPTED: (f"{store} accepted your order", f"Order {reference}: confirm the final details to go ahead."),
+            SELLER_PROPOSED_CHANGES: (f"{store} proposed changes", f"Order {reference}: review the new details."),
+            SELLER_DECLINED: (f"{store} declined your order", f"Order {reference}. Open it for the details."),
+            SELLER_CANCELLED: (f"{store} cancelled your order", f"Order {reference}. Open it for the details."),
+            READY_FOR_PICKUP: ("Your order is ready for collection", f"Order {reference} from {store}."),
+            DISPATCHED: ("Your order is on its way", f"Order {reference} from {store}."),
+            DELIVERED: (f"{store} reports your order delivered",
+                        f"Order {reference}: confirm you received it, or report a problem."),
+            EXPIRED: ("Your order request expired", f"Order {reference} with {store} has expired."),
+            PAYMENT_REPORTED: (f"{store}: payment update", f"Order {reference}. BROKA does not see or verify payments."),
+        }
+    return notes.get(kind, (f"Update on order {reference}", f"{store}. Open the order to see it."))
+
+
 def _items(n: int) -> str:
     return f"{n} item{'s' if n != 1 else ''}"
 

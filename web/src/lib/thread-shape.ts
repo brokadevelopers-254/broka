@@ -1,0 +1,35 @@
+// A conversation's history as the website shows it - to the buyer on a
+// store's page, and to the store in its workspace: only the direct
+// conversation. No private notes from Zeno, no message to Zeno, no call
+// card, no unsent message, and media as a mention (the app shows photos and
+// voice notes), never a media address. The viewer's own messages keep the
+// id their browser sent them with, so a page can tell the stored copy of a
+// message it is still showing as "Sending…" from a second one.
+import type { Side, ThreadMessage } from './messages'
+
+const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/
+
+export function threadFrom(data: unknown, me: Side): { messages: ThreadMessage[] } {
+  const rows = Array.isArray(data) ? data : []
+  const messages: ThreadMessage[] = []
+  for (const raw of rows) {
+    const m = (raw ?? {}) as Record<string, unknown>
+    const role = m.role
+    if (m.via_ai === true || (role !== 'buyer' && role !== 'seller')) continue
+    const kind = typeof m.msg_type === 'string' ? m.msg_type : 'text'
+    if (kind === 'deleted' || kind === 'call') continue
+    messages.push({
+      id: typeof m.id === 'string' ? m.id : null,
+      role,
+      content: kind === 'text' ? String(m.content ?? '') : '',
+      kind,
+      created_at: typeof m.created_at === 'string' ? m.created_at : null,
+      ...(role === me && typeof m.client_msg_id === 'string' && CLIENT_ID.test(m.client_msg_id)
+        ? { client_msg_id: m.client_msg_id }
+        : {}),
+    })
+  }
+  return { messages }
+}
+
+export const isClientId = (value: unknown): value is string => typeof value === 'string' && CLIENT_ID.test(value)

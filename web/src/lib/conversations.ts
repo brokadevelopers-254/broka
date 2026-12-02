@@ -11,10 +11,11 @@
 // same cached public reads the store pages make (lib/api.ts) - and a
 // conversation whose store could not be read is left out, never guessed.
 //
-// No unread counts. The inbox counts what the buyer has not marked read,
-// and the website marks nothing read - doing so would also send the seller
-// "seen" ticks (POST /negotiate/.../mark-read), which the website has never
-// sent - so a count here would stay up after the buyer had read the reply.
+// Unread counts are the inbox's own: the store's direct messages after the
+// buyer's read watermark. The website moves that watermark when the
+// conversation is on screen (EnquiryThread marks it read up to the newest
+// store message it shows), so a count here goes down when the buyer has read
+// the reply - on the website or in the app - and the store's "Seen" is true.
 import { resolveImage, resolveSizes } from './images'
 import { storeMessagesPath } from './links'
 import type { Listing, Store } from './types'
@@ -32,6 +33,8 @@ export interface Conversation {
   last: { text: string | null; from: 'buyer' | 'seller' | null; at: string | null }
   /** The conversation's page on the store's website. */
   href: string
+  /** The store's messages the buyer has not read (0 when unknown). */
+  unread?: number
 }
 
 export interface ConversationList {
@@ -74,6 +77,14 @@ function storeLogo(store: Store, apiUrl: string): string | null {
 /** Whether the store's messages page opens: it sends visitors elsewhere otherwise. */
 function messagesOpen(store: Store): boolean {
   return store.is_active && store.orders_enabled === true
+}
+
+/** The store's direct messages the buyer has not read, from the inbox row:
+ *  `unread` counts the other side's direct messages only - Zeno's are
+ *  `zeno_unread`, and stay in the app. */
+export function unreadOf(row: Record<string, unknown>): number {
+  const n = row.unread
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? Math.min(n, 999) : 0
 }
 
 /** The newest message's line, as the thread on the website would show it. */
@@ -145,6 +156,7 @@ export async function conversationsFrom(data: unknown, sources: ConversationSour
           product: null,
           last: lastMessageOf(row),
           href: storeMessagesPath(store.slug),
+          unread: unreadOf(row),
         }
       }
       const listingId = id(row.listing_id)
@@ -163,6 +175,7 @@ export async function conversationsFrom(data: unknown, sources: ConversationSour
         },
         last: lastMessageOf(row),
         href: storeMessagesPath(store.slug, listing.id),
+        unread: unreadOf(row),
       }
     } catch {
       // The API did not answer for this one: say the list is incomplete

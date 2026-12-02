@@ -142,4 +142,11 @@ async def texin_dlr(
     # Redacted by design: message IDs and statuses only — never the OTP
     # text or the recipient phone number.
     logger.info("[sms:texin:dlr] message_id=%s status=%s", message_id, normalized)
+    # A store order or conversation text (api/core/notification_outbox.py):
+    # the carrier's report is the only thing that makes it "delivered".
+    try:
+        from api.core.notification_outbox import record_sms_receipt
+        await record_sms_receipt(message_id, normalized)
+    except Exception as exc:  # noqa: BLE001 - the report itself is recorded above
+        logger.warning("[sms:texin:dlr] delivery record not updated: %s", type(exc).__name__)
     return {"received": True}

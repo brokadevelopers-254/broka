@@ -6,6 +6,7 @@ import { OpenInApp } from '@/components/OpenInApp'
 import { SITE_URL } from '@/lib/config'
 import { DEFAULT_PREVIEW_IMAGE, asset } from '@/lib/links'
 import { PAY_RULE } from '@/lib/safety'
+import { MANIFEST_PATH } from '@/lib/web-app'
 
 import './globals.css'
 
@@ -53,6 +54,11 @@ export const metadata: Metadata = {
     icon: { url: asset('/icon.png'), type: 'image/png', sizes: '192x192' },
     apple: { url: asset('/apple-icon.png'), type: 'image/png', sizes: '180x180' },
   },
+  // What BROKA is on a Home Screen (lib/web-app.ts) - on an iPhone or iPad,
+  // the only way a website can show notifications.
+  manifest: MANIFEST_PATH,
+  // A solid status bar: the pages don't draw under it.
+  appleWebApp: { capable: true, title: 'BROKA', statusBarStyle: 'black' },
   openGraph: {
     siteName: 'BROKA',
     type: 'website',

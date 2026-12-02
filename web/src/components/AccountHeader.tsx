@@ -4,21 +4,19 @@
 // brand here, the account's two sections are the tabs, and the way back to
 // shopping names the store the buyer came from (LastStore.tsx).
 import Image from 'next/image'
-import Link from 'next/link'
 
-import { accountMessagesPath, asset } from '@/lib/links'
-import { ordersPath } from '@/lib/orders'
+import { asset } from '@/lib/links'
 
+import { type AccountPage, AccountTabs } from './AccountTabs'
 import { HomeLink } from './HomeLink'
-import { Icon } from './Icon'
 import { ContinueShopping } from './LastStore'
 import styles from './store-nav.module.css'
 
-/** Which account page this is: the list of orders, one order, or the messages. */
-export type AccountPage = 'orders' | 'order' | 'messages'
+export type { AccountPage }
 
+/** The top of every account page. The tabs are drawn in the browser
+ *  (AccountTabs.tsx): their badges are this account's own counts. */
 export function AccountHeader({ active }: { active: AccountPage }) {
-  const ordersMark = active === 'orders' ? 'page' : active === 'order' ? 'true' : undefined
   return (
     <>
       <a className="skip-link" href="#main-content">
@@ -34,18 +32,7 @@ export function AccountHeader({ active }: { active: AccountPage }) {
           <span className={styles.accountContext}>Your account</span>
           <ContinueShopping className={styles.continue} />
         </div>
-        <nav className={styles.accountTabs} aria-label="Your account">
-          <Link href={ordersPath} className={styles.accountTab} aria-current={ordersMark}>
-            <Icon name="receipt" size={18} /> Orders
-          </Link>
-          <Link
-            href={accountMessagesPath}
-            className={styles.accountTab}
-            aria-current={active === 'messages' ? 'page' : undefined}
-          >
-            <Icon name="chat" size={18} /> Messages
-          </Link>
-        </nav>
+        <AccountTabs active={active} />
       </header>
     </>
   )

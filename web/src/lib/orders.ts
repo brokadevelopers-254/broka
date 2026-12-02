@@ -132,6 +132,9 @@ export interface Order {
   created_at: string | null
   updated_at: string | null
   replayed?: boolean
+  /** The store's view only: who ordered (their name; contact is in `fulfilment`).
+   *  `id` names the store's conversation with them. */
+  buyer?: { id?: string; name: string | null; phone_verified: boolean }
 }
 
 export interface OrderSummary {
@@ -151,6 +154,9 @@ export interface OrderSummary {
   updated_at: string | null
   expires_at: string | null
   store: { id: string; name: string | null; slug: string | null }
+  /** The store's view only. */
+  buyer_name?: string | null
+  problem_reported?: boolean
 }
 
 const wholeShillings = new Intl.NumberFormat('en-KE', { maximumFractionDigits: 0 })
@@ -214,3 +220,32 @@ export function orderTone(status: OrderStatus, waitingOnBuyer: boolean): OrderTo
  *  only paths broka.co.ke passes to this site - lib/links.ts). */
 export const ordersPath = '/store/orders'
 export const orderPath = (id: string) => `/store/orders/${encodeURIComponent(id)}`
+
+/** The store owner's own pages: "seller" is a reserved store link name
+ *  (backend stores/naming.py), so no store can own these addresses. */
+export const sellerPath = '/store/seller'
+export const sellerOrderPath = (id: string) => `${sellerPath}/orders/${encodeURIComponent(id)}`
+export const sellerMessagesPath = (conversation?: { storeId: string; buyerId: string; listingId?: string | null }) => {
+  if (!conversation) return `${sellerPath}/messages`
+  const q = new URLSearchParams({ store: conversation.storeId, buyer: conversation.buyerId })
+  if (conversation.listingId) q.set('product', conversation.listingId)
+  return `${sellerPath}/messages?${q}`
+}
+
+/** What a store-side button says, by action name (allowed_actions). */
+export const SELLER_ACTION_LABELS: Record<string, string> = {
+  accept: 'Accept the order',
+  propose: 'Propose changes',
+  decline: 'Decline',
+  start_preparing: 'Start preparing',
+  mark_ready: 'Ready for collection',
+  dispatch: 'Mark dispatched',
+  mark_delivered: 'Report delivered',
+  cancel: 'Cancel the order',
+}
+
+/** The store's payment-report buttons: what the store SAYS it received. */
+export const SELLER_REPORT_BUTTONS: Record<string, string> = {
+  seller_confirmed_receipt: 'I received the payment',
+  seller_reported_escrow_release: 'The escrow service released the payment to me',
+}
