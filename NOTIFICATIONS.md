@@ -1081,4 +1081,241 @@ store, the store's answer to the buyer, and every step after
 
 - A buyer who uses only the web storefront has no phone to push to. They see
   updates on the order page, which re-reads every 30 seconds while open, and
-  in the feed.
+  in the feed. (Since 2026-12-02 they are also texted, and can turn on
+  browser notifications: "Store communications without the app", below.)
+
+## Store communications without the app (2026-12-02)
+
+Store orders and store conversations now reach people who have no app open,
+or no app at all: the existing push to the app, plus **texts** through the
+existing SMS provider (Texin, Africa's Talking as its fallback; every text
+signed "Zeno from BROKA") and **browser notifications** (Web Push) on the
+web storefront. The store-order rules are untouched: the state machine,
+stock, the negotiation engine and the FCM paths stay as they were.
+
+### What was wrong
+
+- A store that used only the website, or had the app closed and no signal
+  for FCM, did not hear about a new order until it opened BROKA. Requests
+  lapsed unanswered.
+- A buyer who ordered on the website had no push at all (§"Store order
+  updates", Not covered): they learned the store's answer only by reloading.
+- A store conversation nobody answered stayed unanswered. The availability
+  nudge (2026-11-12) covered one case: chats about listings outside stores.
+
+### What reaches whom
+
+| Event | Push (app) | Browser | Text |
+|---|---|---|---|
+| New order request (store) | at once | at once | after 5 minutes, only if still unanswered |
+| Buyer rejected the changes, buyer confirmed (store) | at once | at once | after 5 minutes, only if the order is still there |
+| Buyer cancelled a **confirmed** order, problem reported (store) | at once | at once | after 5 minutes, unless the store opened it |
+| Accepted, changes proposed, declined, cancelled by the store, ready for collection, dispatched, **reported delivered**, request expired unanswered (buyer) | at once | at once | after 60 seconds, unless the buyer opened the update |
+| Completed (store), payment reported (either) | at once | at once | never |
+| Preparing, payment arrangement chosen, an offer the buyer let lapse (store) | updates feed only | no | never |
+| A message in a store conversation | as before | at once (one per conversation a minute) | one, if unanswered and unread for 5 minutes |
+
+"Reported delivered" is the store's word. The text and the notification say
+so ("Clanix reports order BK-... delivered. Got it? Confirm or report a
+problem"), and only the buyer's "I received it" completes the order.
+
+### The outbox (`api/core/notification_outbox.py`, `api/models/notification.py`)
+
+- **One row per recipient and channel** (`notification_deliveries`): recipient,
+  channel (`sms` or `web_push`), destination (`account_phone` or a browser
+  subscription), state, attempts, claim time, next attempt, provider and its
+  reference, receipt times, failure category, and a unique idempotency key
+  (`<source>:<id>:<recipient>:<channel>[:<subscription>]`). The app's FCM
+  keeps its own rows (`store_order_notifications`, unchanged), so each
+  channel's state is its own.
+- **Planned in the change's own transaction.** Order rows are written in
+  `store_orders/service._record`, beside the `StoreOrderNotification` they
+  accompany; message rows by the session hook in
+  `api/core/conversation_reminders.py`, which sees every `NegotiationMessage`
+  flushed, whichever code path wrote it. An order that rolled back is never
+  announced, and a restart forgets nothing.
+- **Claimed, then sent with no connection held.** A conditional `UPDATE`
+  (`pending -> sending`) claims a row and commits; the provider call runs
+  with no session checked out; another conditional `UPDATE` on that claim
+  records the answer. Two replicas, or a request and the sweep, can both try:
+  one sends.
+- **Checked again just before it goes.** An order text goes only if the order
+  is still in the status and revision the event left it in (the store
+  answered: `cancelled / order_moved_on`, and an answer cancels it at once in
+  `_record` too); a buyer's text not if they opened the update
+  (`StoreOrderNotification.read_at`); every text only if the person's choice
+  allows it and not between 21:00 and 07:00 Kenya time (it waits for 07:00;
+  the wait costs no try).
+- **Retries are bounded.** Texts: 4 tries, only after an outage
+  (`circuit_open`, `connect_error`, `provider_unavailable`) - a refusal is
+  final. Browsers: 5 tries; a `404`/`410` from the push service revokes the
+  subscription, three other refusals do too. Backoff 1, 3, 10, 30 minutes.
+  A text older than 24 hours, or a browser notification older than 12, is
+  `expired`, not sent late.
+- **A send that never answered.** After 120 seconds in `sending` the sweep
+  takes it back: a browser notification goes again (its tag replaces itself),
+  a text never does - it may be on the phone already - and is recorded
+  `failed / outcome_unknown`.
+- **What each status claims.** `accepted` is "the SMS provider or the push
+  service took it", never "delivered". `delivered` comes only from Texin's
+  signed delivery report (`POST /sms/texin/dlr`) or the service worker saying
+  it showed the notification; `opened` from a tap. With no SMS provider
+  configured (development), a text is `simulated`.
+- **Choices are read when it goes.** A text or notification for someone who
+  has turned that channel off by then is `skipped / opted_out`.
+- **The sweep** runs every 30 seconds on one replica at a time
+  (`workers._notification_outbox_loop`, lease
+  `broka:scheduler:notification_outbox`, safe on all of them at once): due
+  reminders, due deliveries, and every 15 minutes the cleanup - browsers
+  whose session ended without saying so are revoked, finished rows older than
+  90 days and revoked subscriptions older than 30 are deleted.
+
+### Unanswered conversations (`api/core/conversation_reminders.py`)
+
+- **Which**: a store's own thread with a buyer, and the thread about any of
+  its products - both directions. Chats about listings outside stores keep
+  the availability nudge only. The first cycle of a product thread is covered
+  by the nudge when it fires, so the store is not texted twice about one
+  question.
+- **The timer is a row** (`conversation_reminders`): opened by the first
+  unanswered direct message, due 5 minutes later, unique per conversation,
+  recipient and open cycle (`open_key`). A second or tenth message in the
+  same cycle neither restarts it nor earns a second text.
+- **It is cancelled** by the recipient writing in the conversation since the
+  cycle began (to the other person, or to Zeno, who relays it), by the
+  recipient reading the messages (their read watermark - which the website
+  now moves, see below), or by every unanswered message being unsent. A
+  private message to Zeno, Zeno's own messages and call cards never start a
+  cycle.
+- **When it runs out** the conversation itself is read again (the messages,
+  not a flag), and the outbox checks once more just before the text goes.
+- **One text per cycle**, then the cycle stays open until the other side
+  answers, so it is never texted twice. One nobody answers ends after 12
+  hours (`MESSAGE_REMINDER_CYCLE_HOURS`).
+- **Never the message.** "Zeno from BROKA: a customer is waiting for your
+  reply at Clanix about "Samsung A15". Reply: https://broka.co.ke/store/account/chat/7KQ3MP2XHD".
+  No words of the message, no private notes to Zeno, no AI drafts, no media
+  addresses. The code in the link opens nothing by itself.
+
+### Browser notifications (`api/core/web_push.py`, `web/src/lib/service-worker.ts`)
+
+- **RFC 8291 encryption and RFC 8292 (VAPID) signing on the pinned
+  `cryptography`**, no new dependency; checked byte for byte against the RFC
+  8291 test vector (`test_rfc8291_test_vector`). Requests go over `httpx`
+  with a 10-second timeout, after the claim's commit.
+- **Only to the push services** in `WEB_PUSH_ALLOWED_HOSTS`: a browser
+  registering any other endpoint is refused, so a subscription can't make the
+  API call an address of someone's choosing.
+- **Never asked on page load.** The storefront offers a button, "Enable order
+  and message notifications", after saying what it brings; the browser's own
+  question comes only after the press. On an iPhone or iPad in Safari the card
+  explains adding BROKA to the Home Screen first (iOS 16.4+), which is the
+  only way Apple lets a website notify (`/store/manifest.webmanifest`).
+- **A browser is not an account.** A subscription is bound to the account and
+  to the signed-in session that turned it on (`session_id`, the access
+  token's `sid`). Signing out, a revoked session and a suspended account end
+  it (`api/core/activity.py` hooks); at send time a session whose refresh
+  tokens are all gone sends nothing. When someone signs in on the website,
+  the previous session on that browser is revoked first, and the page tells
+  the API which endpoint the browser holds (`POST
+  /notifications/web-push/sync`): another account's is revoked at once and
+  whatever was still on its way to it is cancelled. The service worker checks
+  who is signed in before it shows anything: for anyone else, or nobody, it
+  shows only "You have a new update on BROKA. Sign in to see it." and unbinds
+  the browser. The person who turned notifications on gets them back when they
+  sign in on that browser again (`restore`), without a prompt - unless they
+  have turned browser notifications off for the account since.
+- **No private content.** Titles and bodies name the store, the order
+  reference and what to do; never a buyer's name, an amount, a reason, an
+  address, a payment detail or a message's words. A payload carries its
+  delivery id, a receipt token (HMAC) and a recipient tag (a hash), nothing
+  that names the account.
+- **No flooding.** Tags `order-<reference>` and `conv-<hash>`, the
+  `Topic` header to the same effect at the push service (a newer message
+  replaces one still waiting there), and at most one notification a minute
+  per browser per conversation (newer messages supersede the waiting one).
+- **The service worker** (`/store/sw.js`, scope `/store/`) does nothing else:
+  no caching and no fetch handler, so it can never serve a stale page or
+  order. A tap opens only a path under `/store/` on this site.
+
+### Choices and consent (`api/core/notification_preferences.py`)
+
+`notification_preferences` holds an account's choices and
+`notification_consent_events` every change, with where it was made
+(`settings`, `checkout`, `messages`, `browser`, `system`).
+
+| Choice | Default | Category |
+|---|---|---|
+| Texts about orders (`order_sms`) | on, until turned off | transactional |
+| Texts when a conversation is waiting (`message_reminder_sms`) | on, until turned off | transactional |
+| Browser notifications (`browser_push`) | off until the person presses the button in a browser and allows it | transactional |
+| Offers and news (`marketing_sms`) | **off**; only an explicit yes turns it on, and nothing sends it yet | marketing |
+
+Signing in with an SMS code, ordering or messaging records no choice and is
+never consent to marketing. Texts go only to the account's own verified
+number - never a contact number typed into an order. The website's account
+page (`/store/account/notifications`) shows and changes all four; the
+checkout shows `order_sms` as it stands and saves it only if the box is
+changed. A choice is read again just before each send, so turning one off
+stops what was still waiting on that channel too.
+
+### On the website
+
+- **Updates** (`/store/account/notifications`): every order update, unread
+  ones marked, each opening the order on the account's own side; the
+  choices; the browsers with notifications on; "Turn off in every browser".
+- **Badges** on the account tabs (`GET /notifications/summary`, read every
+  minute while open): unread order updates, store conversations with a reply
+  not yet read, and for a store's owner new orders, orders that need the
+  store and customers waiting for a reply.
+- **Read means read.** A conversation on screen is marked read up to the
+  newest of the other side's messages the page shows - never "up to now",
+  and never from a hidden tab. That moves the unread counts, the other side's
+  "Seen", and stops the reminder text.
+- **The store's workspace** (`/store/seller`): the counts, its orders by what
+  they wait for, its conversations with customers waiting for a reply first;
+  each order answered on `/store/seller/orders/<id>` (accept with a delivery
+  charge, propose changes line by line, decline or cancel with a reason,
+  preparing, ready, dispatched, reported delivered, payment reports), each
+  conversation answered on `/store/seller/messages` through the same chat
+  engine as the app. Polling stays: pages re-read every 20 to 60 seconds
+  while open; a notification is for when they are closed.
+- **Links in texts** (`/store/order/<reference>`, `/store/account/chat/<code>`)
+  ask who is signed in and open that account's side of the order or
+  conversation; anyone else is told it is not theirs and shown nothing.
+
+### Setup that only the owner can do
+
+1. Generate the VAPID pair once: `python -m api.core.web_push generate-keys`.
+   Set `WEB_PUSH_VAPID_PUBLIC_KEY` and `WEB_PUSH_VAPID_PRIVATE_KEY` on the API
+   (Render, `sync: false`). Changing the pair later makes every browser
+   subscribe again.
+2. Texin is already configured (`TEXIN_API_KEY`, `TEXIN_WEBHOOK_SECRET` for
+   the delivery reports). No second SMS provider is used.
+3. `MESSAGE_REMINDER_SMS_ENABLED=true` when store orders go live
+   (`STORE_ORDERS_ENABLED`); unset, it follows that setting.
+
+### The log (Render)
+
+Every step is one line with ids and codes only, never a phone number, an
+endpoint or what a text says: `NOTIFY_DELIVERY status=accepted delivery_id=...
+channel=sms source=store_order_notification:... attempt=1 category=-`,
+`NOTIFY_DELIVERY_LOST` (a send that never reported back), `NOTIFY_RECEIPT`,
+`WEB_PUSH_SUBSCRIBED`, `WEB_PUSH_SUBSCRIPTION_REVOKED reason=...`,
+`CONVERSATION_REMINDER`, `[notify] PREFERENCE_SET`. The admin operations
+workspace shows the loop as `notification_outbox`.
+
+### Not covered
+
+- Not tried on real devices: Chrome and Firefox on Android and a computer,
+  Safari on macOS, and a Home Screen web app on iOS 16.4+ should each be
+  checked once with real keys before relying on them.
+- The Flutter app has no screen for these choices yet; they are on the
+  website, and they apply to the app's texts too.
+- Reminders cover store conversations only; other chats keep the availability
+  nudge.
+- Off in production until switched on: store orders, and with them the
+  reminder texts.
+- Text delivery reports come only from Texin; Africa's Talking texts stay
+  `accepted`.
+- The website's store pages assume one store per owner (the account's first).

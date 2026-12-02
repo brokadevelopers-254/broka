@@ -239,6 +239,33 @@ services:
                              # stock stays reserved this long, then is released.
       - key: STORE_ORDER_MAX_OPEN_PER_STORE
         value: "5"           # Open orders one buyer may have with one store at once.
+      # Store communications without the app (NOTIFICATIONS.md): texts through the SMS
+      # provider above, and browser notifications on the web storefront.
+      - key: WEB_PUSH_VAPID_PUBLIC_KEY
+        sync: false          # Browser notifications. Make the pair once with
+                             # `python -m api.core.web_push generate-keys`. Either key unset:
+                             # no browser notifications are offered or sent.
+      - key: WEB_PUSH_VAPID_PRIVATE_KEY
+        sync: false          # Backend-only secret. Changing it makes every browser subscribe again.
+      - key: WEB_PUSH_VAPID_SUBJECT
+        value: "mailto:support@broka.co.ke"  # Who a push service contacts about BROKA's pushes.
+      - key: WEB_PUSH_ALLOWED_HOSTS
+        value: "fcm.googleapis.com,push.services.mozilla.com,notify.windows.com,push.apple.com"
+                             # Push services the API posts to (host suffixes). Any other
+                             # endpoint a browser registers is refused.
+      - key: ORDER_SMS_ENABLED
+        value: "true"        # Texts about store orders (only while store orders are on).
+      - key: ORDER_SELLER_SMS_DELAY_SECONDS
+        value: "300"         # A store's text waits this long; answering first cancels it.
+      - key: ORDER_BUYER_SMS_DELAY_SECONDS
+        value: "60"          # A buyer who opened the update meanwhile isn't texted it.
+      - key: MESSAGE_REMINDER_SMS_ENABLED
+        sync: false          # One text when a store conversation waits 5 minutes for a reply.
+                             # Unset here = OFF in production (follows STORE_ORDERS_ENABLED).
+      - key: MESSAGE_REMINDER_DELAY_SECONDS
+        value: "300"
+      - key: MESSAGE_REMINDER_CYCLE_HOURS
+        value: "12"          # An unanswered cycle ends after this long.
       - key: ADMIN_REPORTS_ENABLED
         value: "true"        # The sweep writes daily/weekly/monthly founder briefs once each
                              # period closes (api/core/admin_reports.py).
