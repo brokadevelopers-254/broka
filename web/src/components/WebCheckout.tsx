@@ -11,10 +11,18 @@
 // a price or a total; the API reads those from the listings. One request
 // key per attempt (kept in this tab), so a double tap or a retry after a
 // dropped connection returns the order the first one made.
+//
+// Texts about the order: the form says that BROKA texts the important
+// changes to the account's own number, and the box beside it is the
+// account's choice as it stands (on unless they turned it off). Only a
+// change to the box is saved - a box left as it was records nothing, so
+// placing an order is never taken as a new yes - and it never covers
+// marketing, which is a separate consent (lib/notifications.ts).
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import { type CartLine, cart } from '@/lib/cart'
+import { type NotificationSettings, notificationsPath } from '@/lib/notifications'
 import { orderPath } from '@/lib/orders'
 import { useSession } from '@/lib/session-client'
 import { newKey, webFetch } from '@/lib/web-api'
@@ -114,6 +122,25 @@ export function WebCheckout({
     writeSession(DRAFT + storeId, draft)
   }, [draft, storeId])
 
+  // The account's texts-about-orders choice, and the box's state: null until
+  // read (and if it can't be read, the box isn't offered - nothing is guessed).
+  const signedIn = session.status === 'signed_in'
+  const [texts, setTexts] = useState<{ phone: string | null; enabled: boolean } | null>(null)
+  const [textsBox, setTextsBox] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!signedIn) return
+    let live = true
+    void webFetch<NotificationSettings>('/api/stores/notifications/preferences').then((r) => {
+      if (live && r.ok && r.data?.preferences?.order_sms) {
+        setTexts({ phone: r.data.phone, enabled: r.data.preferences.order_sms.enabled === true })
+      }
+    })
+    return () => {
+      live = false
+    }
+  }, [signedIn])
+  const textsOn = textsBox ?? texts?.enabled ?? false
+
   // The number the store can reach the buyer on: what they typed, or until
   // they type, the one on their account.
   const accountPhone = session.status === 'signed_in' ? (session.user.phone ?? '') : ''
@@ -151,6 +178,16 @@ export function WebCheckout({
     sending.current = true
     setBusy(true)
     setError(null)
+    // The buyer changed the box: their choice, saved first - it then holds
+    // for this order's texts. Best-effort; the order goes either way, and
+    // the choice can be made again on Updates.
+    if (texts && textsBox !== null && textsBox !== texts.enabled) {
+      const saved = await webFetch('/api/stores/notifications/preferences', {
+        method: 'POST',
+        body: { order_sms: textsBox, source: 'checkout' },
+      })
+      if (saved.ok) setTexts({ ...texts, enabled: textsBox })
+    }
     // Same request, same key: a retry can only ever return the first order.
     const fingerprint = JSON.stringify(body)
     const attempt = readSession<{ key: string; fingerprint: string }>(ATTEMPT + storeId)
@@ -249,6 +286,25 @@ export function WebCheckout({
         </li>
         <li>You follow the order here, on any device - no app needed.</li>
       </ol>
+      {texts && (
+        <div className={styles.field} data-testid="order-texts">
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={textsOn}
+              onChange={(e) => setTextsBox(e.target.checked)}
+              aria-describedby="order-texts-detail"
+            />
+            <span>Text me the important updates about my orders</span>
+          </label>
+          <p className={styles.hint} id="order-texts-detail">
+            Zeno from BROKA texts {texts.phone ?? 'the number you signed in with'} when {storeName} accepts, changes,
+            declines or cancels your order, and when it is ready, on its way or reported delivered - unless you have
+            already seen it here. Never what a message says, never adverts, nothing at night. For all your orders: change
+            it any time on <a href={notificationsPath}>Updates</a>.
+          </p>
+        </div>
+      )}
       {error && (
         <p className={styles.error} role="alert" data-testid="checkout-error">
           {problemLine ? `${problemLine.name}: ` : ''}

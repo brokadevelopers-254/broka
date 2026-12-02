@@ -194,6 +194,40 @@
   color: var(--text-mid);
 }
 
+/* The preview and, when the store wrote since the buyer last looked, how
+   many messages are new. */
+.rowBottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rowBottom .rowPreview {
+  flex: 1;
+  min-width: 0;
+}
+
+.rowPreviewUnread {
+  color: var(--text-high);
+  font-weight: 600;
+}
+
+.unreadBadge {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pink);
+  color: #1a0710;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .rowPlaceholder {
   display: flex;
   align-items: center;
@@ -453,6 +487,15 @@
 
 .turns {
   gap: 12px;
+}
+
+/* The offer of browser notifications, under the buyer's messages. */
+.threadOptIn {
+  margin: 16px 0 4px;
+}
+
+.threadOptIn:empty {
+  display: none;
 }
 
 .dayLabel {

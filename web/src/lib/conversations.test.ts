@@ -71,6 +71,7 @@ describe("the buyer's conversations with stores", () => {
         product: null,
         last: { text: 'Yes, two left.', from: 'seller', at: '2026-11-18T05:00:00Z' },
         href: '/store/clanix/messages',
+        unread: 3,
       },
       {
         key: 'product:l1',
@@ -78,13 +79,19 @@ describe("the buyer's conversations with stores", () => {
         product: { id: 'l1', name: 'Samsung A15', image: 'https://cdn/c1/thumb.webp' },
         last: { text: 'Is it in stock?', from: 'buyer', at: '2026-11-18T04:00:00Z' },
         href: '/store/clanix/messages?product=l1',
+        unread: 0,
       },
     ])
   })
 
-  it('carries no unread count: the website marks nothing read, so one would never go down', async () => {
-    const { conversations } = await conversationsFrom([storeRow({ unread: 7 })], sources())
-    expect(JSON.stringify(conversations)).not.toMatch(/unread/)
+  it("counts the store's unread direct messages only - never Zeno's, never junk", async () => {
+    // The website marks a conversation read when it is on screen
+    // (EnquiryThread), so this count goes down once the buyer has read it.
+    const { conversations } = await conversationsFrom(
+      [storeRow({ unread: 7, zeno_unread: 4 }), productRow({ unread: 'lots', zeno_unread: 9 })],
+      sources(),
+    )
+    expect(conversations.map((c) => c.unread)).toEqual([7, 0])
   })
 
   it('reads each store once, however many of its products the buyer asked about', async () => {

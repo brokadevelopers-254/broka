@@ -149,6 +149,7 @@ describe("the buyer's account pages", () => {
     expect(linksOf(tabs)).toEqual([
       ['Orders', '/store/orders'],
       ['Messages', '/store/account/messages'],
+      ['Updates', '/store/account/notifications'],
     ])
     expect(currentIn(tabs)).toEqual([['Orders', 'page']])
     expect(screen.queryByRole('navigation', { name: 'Store sections' })).toBeNull()
@@ -178,7 +179,8 @@ describe("the buyer's account pages", () => {
 
 describe('the moving background', () => {
   it('keeps still where the buyer reads and types: a conversation, the cart, their orders and messages', () => {
-    for (const path of ['/store/clanix/messages', '/store/clanix/cart', '/store/orders', '/store/orders/o1', '/store/account/messages']) {
+    for (const path of ['/store/clanix/messages', '/store/clanix/cart', '/store/orders', '/store/orders/o1', '/store/account/messages',
+      '/store/account/notifications', '/store/seller', '/store/seller/orders/o1', '/store/order/BK-ABCDEFGH']) {
       expect(calmBackground(path)).toBe(true)
     }
     for (const path of ['/store/clanix', '/store/clanix/shop', '/store/clanix/p/l1', '/store/clanix/about', '/', null]) {

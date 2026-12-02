@@ -12,7 +12,7 @@ import { asset } from '@/lib/links'
  * the battery and smoothness the typing needs.
  */
 export function calmBackground(pathname: string | null): boolean {
-  return /^\/store\/(?:[^/]+\/(?:messages|cart)|orders|account)(?:\/|$)/.test(pathname ?? '')
+  return /^\/store\/(?:[^/]+\/(?:messages|cart)|orders?|account|seller)(?:\/|$)/.test(pathname ?? '')
 }
 
 export function BrandBackground() {

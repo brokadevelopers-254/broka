@@ -14,6 +14,7 @@
 // messages one tap away - and each product links back to its page in that
 // store: an order is where buying from a store continues, not a dead end.
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 
 import { type EscrowDirectory, isOfficialUrl, UNAVAILABLE } from '@/lib/escrow-providers'
@@ -26,6 +27,7 @@ import {
   type OrderItem,
   orderTone,
   ordersPath,
+  sellerOrderPath,
   UNSUCCESSFUL,
 } from '@/lib/orders'
 import { productPath, storeMessagesPath, storePath } from '@/lib/links'
@@ -33,6 +35,7 @@ import { refreshSession, useSession } from '@/lib/session-client'
 import { webFetch } from '@/lib/web-api'
 
 import { Icon } from './Icon'
+import { NotificationOptIn } from './NotificationOptIn'
 import { OrderStatusBadge } from './OrderStatusBadge'
 import styles from './orders.module.css'
 import { SignInPanel } from './SignInPanel'
@@ -140,6 +143,8 @@ function eventDetail(e: Order['events'][number]): string | null {
 
 export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; escrow?: EscrowDirectory }) {
   const session = useSession()
+  const router = useRouter()
+  const [storePage, setStorePage] = useState<string | null>(null)
   const [order, setOrder] = useState<Order | null>(null)
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -163,6 +168,11 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
     const read = async () => {
       const r = await webFetch<Order>(`/api/stores/orders/${encodeURIComponent(orderId)}`)
       if (!live) return
+      if (r.ok && r.data.role === 'seller') {
+        // An order to this account's own store: the store's page answers it.
+        setStorePage(sellerOrderPath(r.data.id))
+        return
+      }
       if (r.ok) {
         setOrder(r.data)
         setLoadError(null)
@@ -187,6 +197,10 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
     }
   }, [session.status, orderId, reads])
 
+  useEffect(() => {
+    if (storePage) router.replace(storePage)
+  }, [storePage, router])
+
   // While the order is open, the store's answer appears without a reload.
   const open = order?.open === true
   useEffect(() => {
@@ -200,6 +214,13 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
   if (session.status === 'loading') return <p className={styles.muted}>Loading your order…</p>
   if (session.status === 'signed_out') {
     return <SignInPanel title="Sign in to see this order" lead="Use the phone number you ordered with. We'll text you a code." />
+  }
+  if (storePage) {
+    return (
+      <p className={styles.muted} data-testid="to-store-page">
+        This order is to your store. <Link href={storePage}>Opening it on your store&apos;s page…</Link>
+      </p>
+    )
   }
   if (loadError) {
     return (
@@ -305,6 +326,14 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
           The store changed your order. Check every line below - nothing goes ahead unless you confirm the new details.
         </p>
       )}
+      {order.status === 'delivered' && (
+        <p className={styles.notice} role="status">
+          {storeName} reports it handed your order over. It is complete only when you confirm you have it - below.
+        </p>
+      )}
+      {/* While the order is open: the offer to hear about the store's answer
+          with this page closed. Only ever on a press (NotificationOptIn). */}
+      {order.open && <NotificationOptIn context="order" />}
       {order.seller_note && (
         <p className={styles.notice}>
           <strong>From {order.store.name}:</strong> {order.seller_note}

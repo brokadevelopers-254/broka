@@ -27,15 +27,19 @@ export function MessageComposer({
   storeName,
   inputRef,
   onFocusChange,
+  note,
 }: {
   value: string
   onChange: (value: string) => void
   onSend: () => void
   /** A message is on its way: Send waits for it. */
   sending: boolean
+  /** Who the message is to: the store - or, from the store's workspace, the customer. */
   storeName: string
   inputRef: RefObject<HTMLTextAreaElement | null>
   onFocusChange?: (focused: boolean) => void
+  /** The line above the box. The buyer's safety rule unless given. */
+  note?: string
 }) {
   const id = useId()
   const ready = value.trim().length >= MIN_MESSAGE_LENGTH
@@ -69,8 +73,9 @@ export function MessageComposer({
       }}
     >
       <p className={styles.composerNote} id={`${id}-note`}>
-        <Icon name="shield" size={14} /> Keep the conversation here: never pay to a number or link sent in a chat - agree
-        the order on BROKA first.
+        <Icon name="shield" size={14} />{' '}
+        {note ??
+          'Keep the conversation here: never pay to a number or link sent in a chat - agree the order on BROKA first.'}
       </p>
       <div className={styles.composerRow}>
         <label htmlFor={id} className="visually-hidden">

@@ -4,6 +4,11 @@
 // the ones waiting on them marked. Works the same on a phone, a tablet and
 // a computer; nothing here needs the app. Each order names its store, so a
 // list with several stores' orders in it never reads as one store's.
+//
+// The list keeps itself current while it is open - read again every minute
+// it is on screen, and when the buyer comes back to the tab - so a store's
+// answer shows without a reload. A browser notification or a text is for
+// when the page is closed.
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
@@ -15,12 +20,15 @@ import account from './account.module.css'
 import { EmptyState } from './EmptyState'
 import { Icon } from './Icon'
 import { ContinueShopping } from './LastStore'
+import { NotificationOptIn } from './NotificationOptIn'
 import { OrderStatusBadge } from './OrderStatusBadge'
 import styles from './orders.module.css'
 import { SignInPanel } from './SignInPanel'
 import { StoreAvatar } from './StoreAvatar'
 
 type Scope = 'open' | 'closed' | 'all'
+
+const POLL_MS = 60_000
 
 const SCOPES: ReadonlyArray<{ key: Scope; label: string }> = [
   { key: 'open', label: 'In progress' },
@@ -54,8 +62,17 @@ export function OrdersList() {
       }
     }
     void read()
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void read()
+    }, POLL_MS)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void read()
+    }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       live = false
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [session.status, scope, reads])
 
@@ -157,6 +174,9 @@ export function OrdersList() {
         </ul>
       )}
       {orders && total > orders.length && <p className={styles.hint}>Showing the latest {orders.length} of {total}.</p>}
+      {/* With an order in progress: the offer to hear about it with the page
+          closed. Only ever on a press (NotificationOptIn). */}
+      {scope === 'open' && orders && orders.length > 0 && <NotificationOptIn context="order" />}
     </section>
   )
 }

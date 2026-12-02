@@ -1,9 +1,11 @@
-// A conversation with a store as bubbles: the buyer's on the right in
-// BROKA's violet, the store's on the left beside its sign, in days, with
-// consecutive messages from one side drawn as one turn under one time
+// A conversation with a store as bubbles: the viewer's own on the right in
+// BROKA's violet, the other side's on the left beside their sign, in days,
+// with consecutive messages from one side drawn as one turn under one time
 // (lib/messages.ts daysOf). A message the browser is still sending, or
 // could not send, says so under it - with Retry when sending again is safe.
-import { daysOf, mention, type ThreadMessage, timeLabel } from '@/lib/messages'
+// The viewer is the buyer on a store's pages, and the store in its own
+// workspace (`me`); `storeName` and `storeLogo` are then the customer's.
+import { daysOf, mention, type Side, type ThreadMessage, timeLabel } from '@/lib/messages'
 
 import { Icon } from './Icon'
 import styles from './messaging.module.css'
@@ -20,12 +22,16 @@ export function MessageHistory({
   storeLogo,
   onRetry,
   onEdit,
+  me = 'buyer',
 }: {
   messages: ShownMessage[]
+  /** The other side's name: the store's - or, in the store's workspace, the customer's. */
   storeName: string
   storeLogo: string | null
   onRetry: (clientId: string) => void
   onEdit: (clientId: string) => void
+  /** Whose screen this is. */
+  me?: Side
 }) {
   const days = daysOf(messages)
   return (
@@ -37,7 +43,7 @@ export function MessageHistory({
           </p>
           <ol className={styles.turns}>
             {day.turns.map((turn) => {
-              const mine = turn.role === 'buyer'
+              const mine = turn.role === me
               const last = turn.messages.at(-1)
               const status = last?.local?.status
               return (

@@ -4,7 +4,9 @@
 import { type NextRequest, NextResponse } from 'next/server'
 
 import { PRIVACY_VERSION, TERMS_VERSION } from '@/lib/legal'
-import { PHONE_COOKIE, callApi, crossSite, errorBody, readJson, signedIn, withCookies } from '@/lib/session'
+import {
+  PHONE_COOKIE, callApi, crossSite, endPreviousSession, errorBody, readJson, signedIn, withCookies,
+} from '@/lib/session'
 
 export async function POST(req: NextRequest) {
   const refused = crossSite(req)
@@ -37,6 +39,7 @@ export async function POST(req: NextRequest) {
   if (result.status !== 201 && result.status !== 200) {
     return NextResponse.json(errorBody(result.status, result.data), { status: result.status })
   }
+  await endPreviousSession(req)
   const d = (result.data ?? {}) as Record<string, unknown>
   return withCookies(
     NextResponse.json({ signed_in: true, user: { id: d.user_id ?? null, name: d.name ?? null, phone: d.phone ?? null } }),
