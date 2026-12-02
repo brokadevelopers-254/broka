@@ -416,7 +416,15 @@ async def _record(
     from_status: Optional[str], to_status: Optional[str], detail: Optional[dict] = None,
 ) -> list[str]:
     """The event, and a notification for everyone it concerns. Returns the
-    ids of those to push (in-app-only ones are written as 'skipped')."""
+    ids of those to push (in-app-only ones are written as 'skipped').
+
+    Each notification's text and browser notifications are planned here too
+    (api/core/notification_outbox.py), in this same transaction: the order
+    change and everything that will announce it commit together or not at
+    all. Texts this change has made untrue - the store's "new order is
+    waiting" once it answers - are cancelled with it."""
+    from api.core import notification_outbox as outbox
+
     now = datetime.utcnow()
     event = StoreOrderEvent(
         id=_uuid(), order_id=order.id, kind=kind, actor_id=actor_id, actor_role=actor_role,
@@ -426,6 +434,8 @@ async def _record(
     )
     db.add(event)
     await db.flush()
+    await outbox.cancel_order_texts_moved_on(db, order_id=order.id, status=order.status,
+                                             revision=order.revision, now=now)
     total = order.total_minor if order.total_minor is not None else order.requested_subtotal_minor
     push_ids: list[str] = []
     for note in msg.notes_for(
@@ -433,9 +443,10 @@ async def _record(
         item_count=item_count, total_minor=total, detail=detail,
     ):
         nid = _uuid()
+        recipient_id = order.buyer_id if note.recipient_role == lc.BUYER else order.seller_id
         db.add(StoreOrderNotification(
             id=nid, order_id=order.id, event_id=event.id,
-            recipient_id=order.buyer_id if note.recipient_role == lc.BUYER else order.seller_id,
+            recipient_id=recipient_id,
             recipient_role=note.recipient_role, kind=kind,
             title=note.title[:160], body=note.body[:400],
             push_state="pending" if note.push else "skipped",
@@ -443,6 +454,11 @@ async def _record(
         ))
         if note.push:
             push_ids.append(nid)
+        rule = msg.sms_rule(kind, note.recipient_role, from_status=from_status, detail=detail)
+        if note.push or rule is not None:
+            await outbox.plan_order_notification(
+                db, notification_id=nid, order=order, recipient_id=recipient_id,
+                push=note.push, rule=rule, now=now)
     return push_ids
 
 
@@ -457,6 +473,25 @@ async def _lock(db: AsyncSession, order_id: str) -> StoreOrder:
     if order is None:
         raise order_error(404, "ORDER_NOT_FOUND", "Order not found")
     return order
+
+
+_REFERENCE = re.compile(r"^BK-[" + _REFERENCE_ALPHABET + r"]{8}$")
+
+
+async def by_reference(db: AsyncSession, reference: str, user_id: str) -> tuple[StoreOrder, str]:
+    """The order a text's link names (/store/order/<reference>), and the
+    caller's role in it. The reference opens nothing by itself: anyone who
+    is not the buyer or the store's owner gets the same 404 as for a
+    reference that does not exist."""
+    ref = (reference or "").strip().upper()
+    if not _REFERENCE.match(ref):
+        raise order_error(404, "ORDER_NOT_FOUND", "Order not found")
+    order = (await db.execute(
+        select(StoreOrder).where(StoreOrder.reference == ref).execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if order is None:
+        raise order_error(404, "ORDER_NOT_FOUND", "Order not found")
+    return order, await _role(db, order, user_id)
 
 
 async def get_for(db: AsyncSession, order_id: str, user_id: str) -> tuple[StoreOrder, str]:
@@ -1269,7 +1304,10 @@ async def view(db: AsyncSession, order: StoreOrder, role: str) -> dict:
             campaign_title = (await db.execute(
                 select(MarketingCampaign.title).where(MarketingCampaign.id == order.campaign_id)
             )).scalar_one_or_none()
-        out["buyer"] = {"name": buyer.name if buyer else None, "phone_verified": bool(buyer and buyer.phone_verified)}
+        # The id is the store's conversation key with this buyer (the
+        # website's workspace links the order to it) - not a contact detail.
+        out["buyer"] = {"id": order.buyer_id, "name": buyer.name if buyer else None,
+                        "phone_verified": bool(buyer and buyer.phone_verified)}
         out["attribution"] = {
             "surface": order.source_surface,
             "source": order.source_channel,

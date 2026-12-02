@@ -259,6 +259,33 @@ class SMSProvider(Protocol):
     async def send(self, phone: str, message: str) -> bool: ...
 
 
+# Why the last send() of a provider answered False, for a caller that decides
+# whether to try again later (api/core/notification_outbox.py). OTP callers
+# ignore it and keep their own rule - a new code, never a resend.
+#   circuit_open        nothing was sent: the breaker is open
+#   connect_error       nothing was sent: the provider could not be reached
+#   provider_unavailable  the provider refused it as a transient failure (5xx, 429)
+#   outcome_unknown     sent, and the answer was lost (a read timeout): it may
+#                       have been accepted, so it is never sent again
+#   rejected            the provider said no (auth, balance, recipient)
+#   invalid_phone       not a number a text can go to - nothing was sent
+#   invalid_content     nothing left to send once made GSM-7
+#   not_configured      no provider (production refuses to log instead)
+SEND_ERRORS_RETRYABLE = frozenset({"circuit_open", "connect_error", "provider_unavailable"})
+
+
+def _transport_error(exc: BaseException) -> str:
+    if isinstance(exc, CircuitOpenError):
+        return "circuit_open"
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+        return "connect_error"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return "provider_unavailable" if exc.response.status_code >= 500 else "rejected"
+    if isinstance(exc, _TransientTexinError):
+        return "provider_unavailable"
+    return "outcome_unknown"
+
+
 class ConsoleSMS:
     """Dev/CI fallback — logs instead of sending. Never raises.
 
@@ -270,8 +297,11 @@ class ConsoleSMS:
     (e.g. /auth/otp/request answers 503), and the body is never logged.
     """
 
+    last_error: Optional[str] = None
+
     async def send(self, phone: str, message: str) -> bool:
         if settings.is_production:
+            self.last_error = "not_configured"
             logger.error(
                 "[sms:console] no SMS provider configured in production — "
                 "message NOT sent (set TEXIN_API_KEY "
@@ -313,7 +343,10 @@ class AfricasTalkingSMS:
             r.get("status", "").lower() in ("success", "sent") for r in recipients
         )
 
+    last_error: Optional[str] = None
+
     async def send(self, phone: str, message: str) -> bool:
+        self.last_error = None
         try:
             # One cost row per actual provider handoff: only a True from
             # _send_once means Africa's Talking accepted the message, and a
@@ -321,6 +354,8 @@ class AfricasTalkingSMS:
             # the fact on a detached session so accounting can never fail
             # the send itself.
             ok = await _at_breaker.call(self._send_once, phone, message)
+            if not ok:
+                self.last_error = "rejected"
             if ok:
                 from api.core.cost_ledger import record_sms_cost
                 # The segment count is computed here, from the exact text
@@ -334,6 +369,7 @@ class AfricasTalkingSMS:
                 )
             return ok
         except (CircuitOpenError, httpx.HTTPError) as e:
+            self.last_error = _transport_error(e)
             logger.error("[sms:africastalking] send failed err=%s", type(e).__name__)
             return False
 
@@ -649,6 +685,8 @@ class TexinSMS:
         timeout = settings.texin_timeout_seconds or 15
         self._timeout = float(timeout) if float(timeout) > 0 else 15.0
         self.last_message_id: Optional[str] = None
+        # Why the last send() answered False (SEND_ERRORS_RETRYABLE above).
+        self.last_error: Optional[str] = None
 
     def _headers(self) -> dict:
         return {
@@ -761,10 +799,12 @@ class TexinSMS:
     async def _send_once(self, phone: str, message: str) -> Optional[dict]:
         recipient = normalize_ke_phone(phone)
         if not recipient:
+            self.last_error = "invalid_phone"
             logger.error("[sms:texin] send failed: malformed phone number")
             return None
         gsm_text = sms_to_gsm7(message)
         if not gsm_text:
+            self.last_error = "invalid_content"
             logger.error("[sms:texin] send failed: message has no GSM-7 content")
             return None
         try:
@@ -776,15 +816,20 @@ class TexinSMS:
             return await self._attempt_send(recipient, gsm_text)
 
     async def send(self, phone: str, message: str) -> bool:
+        self.last_error = None
         try:
             info = await _texin_breaker.call(self._send_once, phone, message)
         except (CircuitOpenError, httpx.HTTPError, _TransientTexinError) as e:
             # _TransientTexinError here means the single bounded retry also
             # met an explicit transient rejection — still a soft False, and
             # only one message was ever (possibly) submitted.
+            self.last_error = _transport_error(e)
             logger.error("[sms:texin] send failed err=%s", type(e).__name__)
             return False
         if not info:
+            # An explicit no from Texin (success false, simulation mode, no
+            # message_id), unless _send_once named a reason of its own.
+            self.last_error = self.last_error or "rejected"
             return False
         # Provider accepted the message — retain the ID for delivery
         # tracking, then record the CONFIRMED charge. Accounting runs on a

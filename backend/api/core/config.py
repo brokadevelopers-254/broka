@@ -841,6 +841,61 @@ class Settings:
         "STORE_ORDER_MAX_OPEN_PER_STORE", "5"
     ))))
 
+    # ── Store communications (api/core/notification_outbox.py) ────────────────
+    # Orders and store conversations reach people who have no app: texts
+    # through the existing SMS provider (api/core/sms.py) and notifications in
+    # the browser (Web Push). NOTIFICATIONS.md, "Store communications without
+    # the app".
+    #
+    # Browser notifications: the VAPID key pair (RFC 8292) that identifies
+    # BROKA to the browsers' push services. Make it once with
+    #   python -m api.core.web_push generate-keys
+    # and keep the private key a backend secret; the public key is handed to
+    # browsers. Either unset: no browser notifications - the storefront does
+    # not offer them and nothing is planned for a browser.
+    web_push_vapid_public_key: str = field(default_factory=lambda: os.getenv(
+        "WEB_PUSH_VAPID_PUBLIC_KEY", "").strip())
+    web_push_vapid_private_key: str = field(repr=False, default_factory=lambda: os.getenv(
+        "WEB_PUSH_VAPID_PRIVATE_KEY", "").strip())
+    # Who a push service should contact about BROKA's pushes (RFC 8292 "sub").
+    web_push_vapid_subject: str = field(default_factory=lambda: (
+        os.getenv("WEB_PUSH_VAPID_SUBJECT", "").strip() or "mailto:support@broka.co.ke"))
+    # The push services the API will post to, by host suffix. The API makes
+    # the request to whatever endpoint a browser registered, so an endpoint
+    # elsewhere - an internal address, anyone's server - is refused when it
+    # is registered: a subscription is not a way to make BROKA call a URL.
+    web_push_allowed_hosts: tuple = field(default_factory=lambda: tuple(
+        h.strip().lower().lstrip(".") for h in os.getenv(
+            "WEB_PUSH_ALLOWED_HOSTS",
+            "fcm.googleapis.com,push.services.mozilla.com,notify.windows.com,push.apple.com",
+        ).split(",") if h.strip()))
+    # Texts about store orders: a store's new order still unanswered after
+    # ORDER_SELLER_SMS_DELAY_SECONDS, and the buyer's actionable updates
+    # (accepted, changed, declined, cancelled, ready, on its way, reported
+    # delivered) after ORDER_BUYER_SMS_DELAY_SECONDS - long enough that a
+    # buyer with the order open (the page and the app mark its update read)
+    # is not texted what they just saw. Off: no order texts at all.
+    order_sms_enabled: bool = field(default_factory=lambda: os.getenv(
+        "ORDER_SMS_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on"))
+    order_seller_sms_delay_seconds: int = field(default_factory=lambda: max(0, int(os.getenv(
+        "ORDER_SELLER_SMS_DELAY_SECONDS", "300") or 300)))
+    order_buyer_sms_delay_seconds: int = field(default_factory=lambda: max(0, int(os.getenv(
+        "ORDER_BUYER_SMS_DELAY_SECONDS", "60") or 60)))
+    # One text when a store conversation has gone unanswered this long - in
+    # either direction - per unanswered cycle. Unset: follows
+    # STORE_ORDERS_ENABLED (on in development and test, off in production
+    # until switched on there), since the texts point at the store's web pages.
+    message_reminder_sms_enabled: bool = field(default_factory=lambda: (
+        os.getenv("MESSAGE_REMINDER_SMS_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
+        if os.getenv("MESSAGE_REMINDER_SMS_ENABLED", "").strip()
+        else _on_unless_production("STORE_ORDERS_ENABLED")))
+    message_reminder_delay_seconds: int = field(default_factory=lambda: max(60, int(os.getenv(
+        "MESSAGE_REMINDER_DELAY_SECONDS", "300") or 300)))
+    # A cycle nobody answers ends after this many hours, so a conversation
+    # picked up again next week can be reminded about again - once.
+    message_reminder_cycle_hours: int = field(default_factory=lambda: max(1, int(os.getenv(
+        "MESSAGE_REMINDER_CYCLE_HOURS", "12") or 12)))
+
     # ── Founder intelligence and reports (api/core/intelligence.py,
     # api/core/admin_reports.py) ─────────────────────────────────────────────
     # The 5-minute sweep writes the daily, weekly and monthly briefs once each
@@ -975,6 +1030,12 @@ class Settings:
     @property
     def cloudflare_turn_configured(self) -> bool:
         return bool(self.cloudflare_turn_key_id and self.cloudflare_turn_api_token)
+
+    @property
+    def web_push_enabled(self) -> bool:
+        """Both VAPID keys set. Whether the private key is usable is checked
+        at startup (validate_startup) and again by api/core/web_push.py."""
+        return bool(self.web_push_vapid_public_key and self.web_push_vapid_private_key)
 
 
 @lru_cache(maxsize=1)
@@ -1266,6 +1327,23 @@ def validate_startup() -> None:
             "shared between all web visitors. Set the same value here and in "
             "the web project."
         )
+    # Browser notifications: both VAPID keys or neither, and a private key
+    # that is one. A bad key would make every push fail with a 403 from the
+    # push service, which reads as "the browser stopped working".
+    if bool(s.web_push_vapid_public_key) != bool(s.web_push_vapid_private_key):
+        logger.warning(
+            "[startup] ⚠  Only one of WEB_PUSH_VAPID_PUBLIC_KEY / "
+            "WEB_PUSH_VAPID_PRIVATE_KEY is set — browser notifications are off "
+            "until both are (python -m api.core.web_push generate-keys)."
+        )
+    elif s.web_push_enabled:
+        from api.core import web_push
+        problem = web_push.key_problem()
+        if problem:
+            logger.error("[startup] ✗ Browser notifications are off: %s", problem)
+        else:
+            logger.info("[startup] ✓ Browser notifications configured (VAPID)")
+
     if s.is_production and not s.client_ip_header and not s.trusted_proxy_hops:
         logger.warning(
             "[startup] ⚠  Neither CLIENT_IP_HEADER nor TRUSTED_PROXY_HOPS is "

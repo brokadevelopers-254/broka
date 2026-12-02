@@ -82,6 +82,7 @@ from api.domains.stores.web    import router as stores_web_router
 from api.domains.store_orders.router import (
     orders_router as store_orders_router, stores_router as store_orders_owner_router,
 )
+from api.domains.notifications.router import router as notifications_router
 from api.domains.showcase.router   import router as showcase_router, preview_router as showcase_preview_router
 from api.domains.categories.router import router as categories_router
 from api.domains.trending.router   import router as trending_router
@@ -134,6 +135,7 @@ import api.core.deal_hub_subscribers  # noqa: F401  registers deal WS broadcasts
 import api.core.auction_hub_subscribers  # noqa: F401  registers auction WS broadcasts
 import api.core.push_subscribers      # noqa: F401  registers FCM push notifications
 import api.core.message_push         # noqa: F401  pushes every chat message to its recipient
+import api.core.conversation_reminders  # noqa: F401  store conversations: reply timers, browser notifications
 import api.core.zeno_subscribers                    # noqa: F401  Zeno reacts to platform events
 import api.core.trader_specialization_subscribers   # noqa: F401  derives seller specializations from listings
 import api.core.buy_agent_subscribers               # noqa: F401  matches new listings against standing buy requests
@@ -305,6 +307,9 @@ app.include_router(stores_web_router, prefix="/store",      tags=["Store Public 
 # owner's order list, stock switches and web enquiries under /stores/{id}/.
 app.include_router(store_orders_router, prefix="/orders", tags=["Store orders"])
 app.include_router(store_orders_owner_router, prefix="/stores", tags=["Store orders"])
+# Preferences, browser notifications and the links texts carry
+# (api/domains/notifications/, api/core/notification_outbox.py).
+app.include_router(notifications_router, prefix="/notifications", tags=["Notifications"])
 app.include_router(showcase_router,   prefix="/listings",   tags=["AI Showcase"])
 app.include_router(showcase_preview_router, prefix="/showcase", tags=["AI Showcase"])
 app.include_router(categories_router, prefix="/categories", tags=["Categories"])

@@ -8,6 +8,7 @@ Two routers, mounted in main.py:
     GET    /orders/notifications            the caller's order updates (buyer and seller)
     GET    /orders/notifications/unread-count
     POST   /orders/notifications/read
+    GET    /orders/lookup?reference=        a text's link: the order's id and the caller's side
     GET    /orders/{id}                     one order, as the caller's role sees it
     POST   /orders/{id}/accept | propose | decline                    the store
     POST   /orders/{id}/confirm | reject-proposal                     the buyer
@@ -20,6 +21,7 @@ Two routers, mounted in main.py:
   /stores  (stores_router) - the store owner's views, and a buyer's questions
     GET    /stores/{id}/orders                     the store's orders (owner)
     GET    /stores/{id}/orders/summary             counts for badges (owner)
+    GET    /stores/{id}/conversations              the store's buyer conversations, waiting ones first (owner)
     PATCH  /stores/{id}/manage/listings/{lid}/stock  stock tracking and pause (owner)
     POST   /stores/{id}/enquiries                  a buyer's question to the store or about one product
 
@@ -249,6 +251,22 @@ async def mark_order_updates_read(
     return {"marked": marked, "unread": await notify.unread_count(db, current_user["id"])}
 
 
+@orders_router.get("/lookup")
+async def lookup_order(
+    reference: str = Query(..., min_length=3, max_length=16),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The order a text's link names (/store/order/<reference>): its id and
+    the caller's side of it, so the website opens the buyer's or the
+    store's page. 404 for anyone who is neither."""
+    from api.core.rate_limit import notification_link_limiter
+
+    await notification_link_limiter.check_and_record(f"user:{current_user['id']}")
+    order, role = await service.by_reference(db, reference, current_user["id"])
+    return {"id": order.id, "reference": order.reference, "role": role}
+
+
 @orders_router.get("/{order_id}")
 async def get_order(
     order_id: str,
@@ -433,6 +451,28 @@ async def store_orders_summary(
         "pipeline": await analytics.pipeline(db, store.id),
         "unread": await notify.unread_count(db, current_user["id"]),
         "accepting_orders": bool(getattr(store, "accepting_orders", True)),
+    }
+
+
+@stores_router.get("/{store_id}/conversations")
+async def store_conversations(
+    store_id: str,
+    limit: int = Query(100, ge=1, le=200),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The store's conversations with buyers, for its owner: the website's
+    seller workspace. Customers waiting for a reply first, each with its
+    unread count and the newest direct message - the conversation's own
+    words, never Zeno's notes or a media address."""
+    from api.core import conversation_reminders
+
+    store = await _owned_store(db, store_id, current_user["id"])
+    threads = await conversation_reminders.store_threads(db, store, limit=limit)
+    return {
+        "items": threads,
+        "awaiting_reply": sum(1 for t in threads if t["awaiting_reply"]),
+        "unread": sum(1 for t in threads if t["unread"]),
     }
 
 

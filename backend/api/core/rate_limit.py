@@ -358,6 +358,23 @@ store_enquiry_limiter = _make_limiter(
 store_enquiry_ip_limiter = _make_limiter(
     "store_enquiry_ip", limit=1000 if _settings.is_test else 60, window_seconds=600)
 
+# Store communications (api/domains/notifications/router.py). Turning a
+# browser's notifications on or off, keyed by the signed-in user: a browser
+# re-subscribes now and then, a person changes their mind - thirty an hour is
+# far past both, and each registration is a row the push sweep will post to.
+web_push_subscribe_limiter = _make_limiter(
+    "web_push_subscribe", limit=1000 if _settings.is_test else 30, window_seconds=3600)
+# A service worker's receipts carry no session (they are posted with the
+# site closed), so they are keyed by address; each needs a token only the
+# notification held, and a busy phone shows a few a minute.
+web_push_receipt_limiter = _make_limiter(
+    "web_push_receipt", limit=1000 if _settings.is_test else 240, window_seconds=60)
+notification_settings_limiter = _make_limiter(
+    "notification_settings", limit=1000 if _settings.is_test else 60, window_seconds=600)
+# Opening a text's or notification's link: a lookup for the signed-in user.
+notification_link_limiter = _make_limiter(
+    "notification_link", limit=1000 if _settings.is_test else 60, window_seconds=60)
+
 # Individual emails from the admin dashboard (POST /admin/email/send), keyed
 # by the signed-in administrator. They leave under BROKA's own domain and
 # cannot be recalled, and they share the Resend account - and its daily

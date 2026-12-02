@@ -129,6 +129,16 @@ _message_delivery_running = False
 _activity_task: asyncio.Task | None = None
 _activity_running = False
 _ops_sample_task: asyncio.Task | None = None
+_notification_outbox_task: asyncio.Task | None = None
+_notification_outbox_running = False
+
+# Store communications (api/core/notification_outbox.py): the unanswered-
+# message timers and every text and browser notification still due. 30s,
+# like the message push retries: a five-minute escalation checked every
+# minute would go out anywhere up to six minutes late.
+NOTIFICATION_OUTBOX_SWEEP_SECONDS = 30
+# Browsers whose session ended without saying so, and old rows.
+NOTIFICATION_OUTBOX_CLEANUP_SECONDS = 900
 
 # Chat message pushes that failed (FCM unavailable, a phone offline) or never
 # went (a restart during the debounce) are retried from the delivery rows
@@ -400,6 +410,69 @@ async def _message_delivery_loop(interval_seconds: int = MESSAGE_DELIVERY_SWEEP_
                         logger.error("[delivery] summary failed type=%s", type(exc).__name__)
                         ops_metrics.task_failed("message_delivery", "summary", exc)
                 ops_metrics.pass_finished("message_delivery", pass_started)
+        await asyncio.sleep(interval_seconds)
+
+
+async def notification_outbox_pass(*, cleanup: bool = False) -> dict:
+    """One pass of the store-communications sweep. Each step on its own: one
+    failing is logged and the next still runs. Safe on every replica at
+    once - every timer and every delivery is claimed before it is acted on;
+    the lease only spares the second replica the work."""
+    from api.core import conversation_reminders, notification_outbox
+
+    report: dict = {}
+    try:
+        report["reminders"] = await conversation_reminders.process_due()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.error("[notify] reminder sweep failed type=%s", type(exc).__name__)
+        ops_metrics.task_failed("notification_outbox", "reminder_sweep", exc)
+    try:
+        report["deliveries"] = await notification_outbox.process_due()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.error("[notify] delivery sweep failed type=%s", type(exc).__name__)
+        ops_metrics.task_failed("notification_outbox", "delivery_sweep", exc)
+    if cleanup:
+        try:
+            report["subscriptions"] = await notification_outbox.cleanup_subscriptions()
+            report["pruned"] = await notification_outbox.prune()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[notify] cleanup failed type=%s", type(exc).__name__)
+            ops_metrics.task_failed("notification_outbox", "cleanup", exc)
+    return report
+
+
+async def _notification_outbox_loop(interval_seconds: int = NOTIFICATION_OUTBOX_SWEEP_SECONDS) -> None:
+    import time
+
+    global _notification_outbox_running
+    _notification_outbox_running = True
+    logger.info("[notify] store communications sweep started (every %ds)", interval_seconds)
+    last_cleanup = None
+    while _notification_outbox_running:
+        ops_metrics.loop_alive("notification_outbox")
+        try:
+            async with scheduler_lease("broka:scheduler:notification_outbox") as acquired:
+                if acquired:
+                    pass_started = ops_metrics.pass_started("notification_outbox")
+                    cleanup = (last_cleanup is None
+                               or time.monotonic() - last_cleanup >= NOTIFICATION_OUTBOX_CLEANUP_SECONDS)
+                    if cleanup:
+                        last_cleanup = time.monotonic()
+                    await notification_outbox_pass(cleanup=cleanup)
+                    ops_metrics.pass_finished("notification_outbox", pass_started)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # A pass that could not take its lease is skipped, never the end
+            # of the loop (see _periodic_sweep_loop).
+            logger.error("[notify] pass skipped - %s", type(exc).__name__)
+            ops_metrics.task_failed("notification_outbox", "pass", exc)
         await asyncio.sleep(interval_seconds)
 
 
@@ -738,8 +811,10 @@ async def _activity_loop(interval_seconds: int = 60) -> None:
 
 async def start_periodic_sweep(interval_seconds: int = 300) -> None:
     global _sweep_task, _nudge_task, _service_communications_task, _message_delivery_task
-    global _activity_task, _ops_sample_task
+    global _activity_task, _ops_sample_task, _notification_outbox_task
     _sweep_task = asyncio.create_task(_periodic_sweep_loop(interval_seconds))
+    # Store order and conversation texts and browser notifications.
+    _notification_outbox_task = asyncio.create_task(_notification_outbox_loop())
     # Separate task, not another entry in the 300s loop - see NUDGE_SWEEP_SECONDS.
     _nudge_task = asyncio.create_task(_nudge_loop())
     # Service communications have their own short loop. Scheduled publication
@@ -765,15 +840,17 @@ async def stop_periodic_sweep() -> None:
     global _service_communications_running, _service_communications_task
     global _message_delivery_running, _message_delivery_task
     global _activity_running, _activity_task, _ops_sample_task
+    global _notification_outbox_running, _notification_outbox_task
     _sweep_running = False
     _nudge_running = False
     _service_communications_running = False
     _message_delivery_running = False
     _activity_running = False
+    _notification_outbox_running = False
     from api.core import ops_sampler
     ops_sampler.stop()
     for task in (_sweep_task, _nudge_task, _service_communications_task, _message_delivery_task,
-                 _activity_task, _ops_sample_task):
+                 _activity_task, _ops_sample_task, _notification_outbox_task):
         if task:
             task.cancel()
             try:
@@ -1800,6 +1877,14 @@ async def _prepare_availability_nudge(session, interest) -> Optional[_PendingNud
     # due: the answer is a standing one, and a retry every sweep would just
     # re-read it.
     if getattr(listing, "sms_alerts", True) is False:
+        interest.nudge_cancelled_at = datetime.utcnow()
+        return None
+    # The same answer for every listing at once: the account's "texts about
+    # unanswered messages" switch (api/core/notification_preferences.py).
+    # This is that text, so turning it off there stops this one too.
+    from api.core import notification_preferences
+    if not await notification_preferences.effective(
+            session, seller.id, notification_preferences.MESSAGE_REMINDER_SMS):
         interest.nudge_cancelled_at = datetime.utcnow()
         return None
 

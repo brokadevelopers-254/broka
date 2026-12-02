@@ -42,12 +42,22 @@ _PAGE_MAX = 100
 
 
 async def deliver(notification_ids: Iterable[str]) -> None:
-    """Push each of these notifications that is still due. Never raises."""
-    for nid in list(dict.fromkeys(notification_ids)):
+    """Push each of these notifications that is still due - to the app by
+    FCM, and to every browser the recipient turned notifications on in
+    (api/core/notification_outbox.py; each channel keeps its own state, so
+    a phone with no app is no reason the browser is not told). Texts wait
+    for their own time and go from the outbox's sweep. Never raises."""
+    ids = list(dict.fromkeys(notification_ids))
+    for nid in ids:
         try:
             await _deliver_one(nid)
         except Exception as exc:  # noqa: BLE001 - one bad row must not stop the rest
             logger.warning("[store_orders] push for %s failed: %s", nid, type(exc).__name__)
+    try:
+        from api.core import notification_outbox as outbox
+        await outbox.dispatch_sources(outbox.SOURCE_ORDER, ids)
+    except Exception as exc:  # noqa: BLE001 - the outbox sweep sends them instead
+        logger.warning("[store_orders] browser notifications not sent now: %s", type(exc).__name__)
 
 
 async def _deliver_one(nid: str) -> None:

@@ -95,6 +95,24 @@ async def end_session(
         .values(ended_at=func.coalesce(UserSession.ended_at, now), end_reason=reason)
         .execution_options(synchronize_session=False)
     )
+    await _stop_browser_notifications(db, reason, now, session_id=session_id)
+
+
+async def _stop_browser_notifications(db: AsyncSession, reason: str, now: datetime, *,
+                                      session_id: Optional[str] = None,
+                                      user_id: Optional[str] = None) -> None:
+    """A browser that turned notifications on is bound to its session
+    (api/models/notification.py): once that session is signed out, revoked
+    or suspended, the browser is no longer this account's to notify - the
+    next person to use it must not see this one's orders and messages. A
+    session closed only for going quiet keeps them: that is someone who
+    closed the tab, the person a notification is for. Same transaction."""
+    if reason == "inactive":
+        return
+    from api.core.notification_outbox import revoke_subscriptions
+
+    await revoke_subscriptions(db, "signed_out" if reason == "logout" else reason, now=now,
+                               session_id=session_id, user_id=user_id)
 
 
 async def end_user_sessions(
@@ -113,6 +131,7 @@ async def end_user_sessions(
         .values(ended_at=func.coalesce(UserSession.ended_at, now), end_reason=reason)
         .execution_options(synchronize_session=False)
     )
+    await _stop_browser_notifications(db, reason, now, user_id=user_id)
     return int(result.rowcount or 0)
 
 
