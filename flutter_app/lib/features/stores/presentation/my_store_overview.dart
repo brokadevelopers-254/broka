@@ -418,7 +418,6 @@ class _StoreHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final glow = CategoryVisuals.gradientFor(store.category);
     // With billing on, an unpaid plan hides the store from buyers however
     // the open/paused switch stands: the plan says so, and the status line
     // must not claim buyers can browse it (stores/billing.py).
@@ -427,182 +426,281 @@ class _StoreHero extends StatelessWidget {
     final open = store.liveOpenStatus;
     final stats = this.stats;
     final live = liveVisitors ?? 0;
+    final (String status, CcTone statusTone) = !store.isActive
+        ? ('Paused', CcTone.warning)
+        : (buyersCanSee ? ('Open', CcTone.success) : ('Hidden', CcTone.warning));
+    // Lit in BROKA's violet, as the Seller Dashboard's store card is. It was
+    // lit in the store's category colour, which for Electronics is cyan, and
+    // the whole dashboard read as teal beside the rest of the app.
     return CcPanel(
       key: const Key('store-hero'),
-      accent: glow.first,
-      toneStrength: 0.9,
       glow: true,
+      clip: true,
       radius: CcRadius.xl,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      padding: EdgeInsets.zero,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [BoxShadow(color: glow.first.withOpacity(0.45), blurRadius: 22)],
-            ),
-            child: StoreLogo(store: store, size: 62),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(store.name,
-                  key: const Key('my-store-name'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: CcText.headline),
-              const SizedBox(height: 7),
-              Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                CcBadge(
-                  label: !store.isActive ? 'Paused' : (buyersCanSee ? 'Open' : 'Hidden'),
-                  tone: !store.isActive || !buyersCanSee ? CcTone.warning : CcTone.success,
-                  dot: true,
+        _HeroBanner(
+          store: store,
+          status: status,
+          statusTone: statusTone,
+          onCopyLink: () => _copyLink(context),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (!store.isVirtual && open.isKnown) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: CcBadge(
+                  label: open.label,
+                  icon: Icons.schedule_rounded,
+                  tone: open.isOpen ? CcTone.success : CcTone.neutral,
                 ),
-                CcBadge(
-                  label: store.isVirtual ? 'Online store' : 'Physical store',
-                  icon: store.isVirtual ? Icons.language_rounded : Icons.storefront_rounded,
+              ),
+              const SizedBox(height: 10),
+            ],
+            // Open or paused: the one switch buyers feel at once. A paused
+            // store's tile is amber; an open one needs no colour of its own -
+            // the switch is green.
+            CcTile(
+              padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+              tone: store.isActive ? null : CcTone.warning,
+              selected: !store.isActive,
+              child: Row(children: [
+                Icon(store.isActive ? Icons.storefront_rounded : Icons.pause_circle_outline_rounded,
+                    color: store.isActive ? CcColors.successInk : CcColors.warningInk),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(store.isActive ? 'Your store is open' : 'Your store is paused',
+                      style: CcText.titleSmall),
+                  const SizedBox(height: 1),
+                  Text(store.isActive
+                      ? (buyersCanSee
+                          ? 'Buyers can browse it from your link'
+                          : 'Hidden from buyers until your plan is paid')
+                      : 'Buyers see it, but no products',
+                      style: CcText.caption.copyWith(color: CcColors.inkSoft)),
+                ])),
+                AnimatedSwitcher(
+                  duration: BrokaMotion.of(context, BrokaMotion.quick),
+                  child: toggling
+                      ? const Padding(
+                          key: ValueKey('toggling'),
+                          padding: EdgeInsets.all(14),
+                          child: SizedBox(width: 20, height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: CcColors.violet)))
+                      : Switch(
+                          key: const Key('store-open-switch'),
+                          value: store.isActive,
+                          activeColor: CcColors.success,
+                          onChanged: onToggle,
+                        ),
                 ),
-                if (!store.isVirtual && open.isKnown)
-                  CcBadge(
-                    label: open.label,
-                    icon: Icons.schedule_rounded,
-                    tone: open.isOpen ? CcTone.success : CcTone.neutral,
-                  ),
               ]),
+            ),
+            if (billing != null) ...[
               const SizedBox(height: 8),
+              _StorePlanCard(store: store, onChanged: onPlanChanged),
+            ],
+            const SizedBox(height: 16),
+            Row(children: [
+              const Expanded(child: Text('THIS WEEK', style: CcText.eyebrow)),
+              if (live > 0)
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  const CcLiveDot(),
+                  Text('$live browsing now', style: CcText.micro.copyWith(color: CcColors.successInk)),
+                ]),
+            ]),
+            const SizedBox(height: 8),
+            // A dash, never a zero, for a number that hasn't loaded: a zero
+            // says nobody came.
+            Row(children: [
+              Expanded(child: CcStatTile(
+                key: const Key('visits-total'),
+                icon: CcIcons.visitors,
+                label: stats?.visits == 1 ? 'Visitor' : 'Visitors',
+                value: stats?.visits,
+                tone: CcTone.info,
+                dense: true,
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: CcStatTile(
+                icon: CcIcons.shares,
+                label: stats?.shares == 1 ? 'Share' : 'Shares',
+                value: stats?.shares,
+                tone: CcTone.brand,
+                dense: true,
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: CcStatTile(
+                key: const Key('glance-live'),
+                icon: CcIcons.live,
+                label: 'Live',
+                value: counts?.live ?? store.listingCount,
+                tone: CcTone.success,
+                dense: true,
+                onTap: onShowLive,
+              )),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: CcButton(
+                  key: const Key('view-as-buyer'),
+                  label: 'Buyer view',
+                  icon: Icons.visibility_outlined,
+                  kind: CcButtonKind.secondary,
+                  compact: true,
+                  expand: true,
+                  onPressed: () => visitStoreWebsite(context, store),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: CcButton(
+                  key: const Key('hero-share'),
+                  label: 'Share store',
+                  icon: Icons.ios_share_rounded,
+                  compact: true,
+                  expand: true,
+                  onPressed: () => (share ?? StoreShare()).share(store, ShareDestination.more),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The store's sign across the top of the hero, as the Seller Dashboard's
+/// store card draws it without a picture: the store page's aurora, the name
+/// large in BROKA's light, the link, what kind of store it is, and whether
+/// buyers can see it. Never the cover photo: behind the name it fought with
+/// the text and pushed the rest below the fold (STORES_PLAN.md, "Store
+/// pages reorganised"); the photos are in Settings.
+class _HeroBanner extends StatelessWidget {
+  const _HeroBanner({
+    required this.store,
+    required this.status,
+    required this.statusTone,
+    required this.onCopyLink,
+  });
+
+  final Store store;
+  final String status;
+  final CcTone statusTone;
+  final VoidCallback onCopyLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final categories = store.categories.isNotEmpty
+        ? store.categories
+        : [if (store.category != null) store.category!];
+    final kind = [store.isVirtual ? 'Online store' : 'Physical store', ...categories.take(1)].join(' · ');
+    // Clipped: the aurora's lights reach past the banner's foot, and they
+    // washed the switch and the figures under it in blue.
+    return ClipRect(
+      child: SizedBox(
+        height: 124,
+        child: Stack(fit: StackFit.expand, children: [
+          // BROKA's own violet and blue, not the category's colours: for
+          // Electronics those are cyan, and the hero read as teal.
+          CustomPaint(painter: StoreAuroraPainter(const [CcColors.violet, CcColors.blue])),
+          // Dark at the foot, where the name sits.
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x66000000), Color(0x11000000), Color(0xE60B0820)],
+                stops: [0, 0.38, 1],
+              ),
+            ),
+          ),
+          Positioned(
+            top: 12,
+            left: 12,
+            right: 12,
+            child: Row(children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: CcGlass(
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(store.isVirtual ? Icons.language_rounded : Icons.storefront_rounded,
+                          size: 13, color: Colors.white),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(kind,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              CcGlass(
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: statusTone.color,
+                      boxShadow: [BoxShadow(color: statusTone.color.withOpacity(0.8), blurRadius: 6)],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(status,
+                      style: TextStyle(color: statusTone.ink, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ]),
+              ),
+            ]),
+          ),
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: 12,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              CcGradientText(
+                store.name,
+                textKey: const Key('my-store-name'),
+                glow: CcColors.violet,
+                style: const TextStyle(fontSize: 26, height: 1.12, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 7),
               Semantics(
                 button: true,
                 label: 'Copy your store link, ${store.displayUrl}',
                 excludeSemantics: true,
                 child: GestureDetector(
-                  onTap: () => _copyLink(context),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.link_rounded, size: 15, color: CcColors.violetInk),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(store.displayUrl,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: CcColors.violetInk, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(Icons.copy_rounded, size: 13, color: CcColors.inkMuted),
-                  ]),
+                  onTap: onCopyLink,
+                  child: CcGlass(
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.link_rounded, size: 14, color: Color(0xFF9ED8FF)),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(store.displayUrl,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.copy_rounded, size: 13, color: Colors.white70),
+                    ]),
+                  ),
                 ),
               ),
             ]),
           ),
         ]),
-        const SizedBox(height: 14),
-        // Open or paused: the one switch buyers feel at once.
-        CcTile(
-          padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-          tone: store.isActive ? CcTone.success : CcTone.warning,
-          selected: true,
-          child: Row(children: [
-            Icon(store.isActive ? Icons.storefront_rounded : Icons.pause_circle_outline_rounded,
-                color: store.isActive ? CcColors.successInk : CcColors.warningInk),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(store.isActive ? 'Your store is open' : 'Your store is paused',
-                  style: CcText.titleSmall),
-              const SizedBox(height: 1),
-              Text(store.isActive
-                  ? (buyersCanSee
-                      ? 'Buyers can browse it from your link'
-                      : 'Hidden from buyers until your plan is paid')
-                  : 'Buyers see it, but no products',
-                  style: CcText.caption.copyWith(color: CcColors.inkSoft)),
-            ])),
-            AnimatedSwitcher(
-              duration: BrokaMotion.of(context, BrokaMotion.quick),
-              child: toggling
-                  ? const Padding(
-                      key: ValueKey('toggling'),
-                      padding: EdgeInsets.all(14),
-                      child: SizedBox(width: 20, height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: CcColors.cyan)))
-                  : Switch(
-                      key: const Key('store-open-switch'),
-                      value: store.isActive,
-                      activeColor: CcColors.success,
-                      onChanged: onToggle,
-                    ),
-            ),
-          ]),
-        ),
-        if (billing != null) ...[
-          const SizedBox(height: 8),
-          _StorePlanCard(store: store, onChanged: onPlanChanged),
-        ],
-        const SizedBox(height: 16),
-        Row(children: [
-          const Expanded(child: Text('THIS WEEK', style: CcText.eyebrow)),
-          if (live > 0)
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              const CcLiveDot(),
-              Text('$live browsing now', style: CcText.micro.copyWith(color: CcColors.successInk)),
-            ]),
-        ]),
-        const SizedBox(height: 8),
-        // A dash, never a zero, for a number that hasn't loaded: a zero
-        // says nobody came.
-        Row(children: [
-          Expanded(child: CcStatTile(
-            key: const Key('visits-total'),
-            icon: CcIcons.visitors,
-            label: stats?.visits == 1 ? 'Visitor' : 'Visitors',
-            value: stats?.visits,
-            tone: CcTone.info,
-            dense: true,
-          )),
-          const SizedBox(width: 8),
-          Expanded(child: CcStatTile(
-            icon: CcIcons.shares,
-            label: stats?.shares == 1 ? 'Share' : 'Shares',
-            value: stats?.shares,
-            tone: CcTone.brand,
-            dense: true,
-          )),
-          const SizedBox(width: 8),
-          Expanded(child: CcStatTile(
-            key: const Key('glance-live'),
-            icon: CcIcons.live,
-            label: 'Live',
-            value: counts?.live ?? store.listingCount,
-            tone: CcTone.success,
-            dense: true,
-            onTap: onShowLive,
-          )),
-        ]),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(
-            child: CcButton(
-              key: const Key('view-as-buyer'),
-              label: 'Buyer view',
-              icon: Icons.visibility_outlined,
-              kind: CcButtonKind.secondary,
-              compact: true,
-              expand: true,
-              onPressed: () => visitStoreWebsite(context, store),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: CcButton(
-              key: const Key('hero-share'),
-              label: 'Share store',
-              icon: Icons.ios_share_rounded,
-              kind: CcButtonKind.tonal,
-              compact: true,
-              expand: true,
-              onPressed: () => (share ?? StoreShare()).share(store, ShareDestination.more),
-            ),
-          ),
-        ]),
-      ]),
+      ),
     );
   }
 }

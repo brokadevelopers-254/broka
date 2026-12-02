@@ -463,6 +463,7 @@ class _Choice extends StatelessWidget {
           tone: CcTone.brand,
           selected: selected,
           onTap: onTap,
+          onCanvas: true,
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(icon, size: 18, color: selected ? CcColors.violetInk : CcColors.inkMuted),

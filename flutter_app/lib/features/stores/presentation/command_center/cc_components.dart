@@ -104,6 +104,7 @@ class CcPanel extends StatelessWidget {
     this.radius = CcRadius.lg,
     this.glow = false,
     this.borderColor,
+    this.clip = false,
   });
 
   final Widget child;
@@ -111,34 +112,82 @@ class CcPanel extends StatelessWidget {
   final CcTone? tone;
   final double toneStrength;
 
-  /// A colour of its own instead of a tone's (a category's glow).
+  /// A colour of its own instead of a tone's.
   final Color? accent;
   final VoidCallback? onTap;
   final double radius;
 
-  /// A coloured light under it, for the one panel per screen that leads.
+  /// The one panel per screen that leads: a full edge in its light and the
+  /// store card's glow around it (violet unless [accent] or [tone] says
+  /// otherwise).
   final bool glow;
   final Color? borderColor;
+
+  /// Cut the content to the panel's corners (a banner picture at the top).
+  final bool clip;
 
   @override
   Widget build(BuildContext context) {
     final light = accent ?? tone?.color;
+    final lead = light ?? CcColors.violet;
     final shape = BorderRadius.circular(radius);
-    final content = Padding(padding: padding, child: child);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: light == null ? CcGradients.panel : CcGradients.tinted(light, strength: toneStrength),
-        borderRadius: shape,
-        border: Border.all(
-            color: borderColor ??
-                (light == null ? CcColors.hairline : light.withOpacity(0.30 * toneStrength))),
-        boxShadow: glow && light != null ? CcShadows.glow(light, strength: 0.8) : null,
+    Widget content = Padding(padding: padding, child: child);
+    if (onTap != null) content = CcPressable(onTap: onTap, radius: radius, child: content);
+    if (clip) content = ClipRRect(borderRadius: shape, child: content);
+    return CustomPaint(
+      // The edge is painted over the content, so a banner's picture runs
+      // under it rather than past it.
+      foregroundPainter: _EdgePainter(
+        radius: radius,
+        width: glow ? 1.3 : 1,
+        color: borderColor ?? (glow ? lead.withOpacity(0.45) : null),
+        gradient: borderColor != null || glow
+            ? null
+            : CcGradients.edge(lead, strength: light == null ? 0.75 : toneStrength),
       ),
-      child: onTap == null
-          ? content
-          : CcPressable(onTap: onTap, radius: radius, child: content),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: light == null
+              ? CcGradients.panel
+              : CcGradients.tinted(light, strength: toneStrength * (glow ? 0.7 : 1)),
+          borderRadius: shape,
+          boxShadow: glow ? CcShadows.glow(lead, below: CcColors.blue) : null,
+        ),
+        child: content,
+      ),
     );
   }
+}
+
+/// A rounded edge in one colour or a gradient, drawn inside the bounds.
+class _EdgePainter extends CustomPainter {
+  _EdgePainter({required this.radius, required this.width, this.color, this.gradient});
+
+  final double radius;
+  final double width;
+  final Color? color;
+  final Gradient? gradient;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width;
+    final g = gradient;
+    if (g != null) {
+      paint.shader = g.createShader(rect);
+    } else {
+      paint.color = color ?? CcColors.hairline;
+    }
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(rect.deflate(width / 2), Radius.circular(math.max(0, radius - width / 2))),
+        paint);
+  }
+
+  @override
+  bool shouldRepaint(_EdgePainter old) =>
+      old.radius != radius || old.width != width || old.color != color || old.gradient != gradient;
 }
 
 /// A tile inside a panel: a KPI, a quick action.
@@ -150,6 +199,8 @@ class CcTile extends StatelessWidget {
     this.onTap,
     this.tone,
     this.selected = false,
+    this.onCanvas = false,
+    this.borderColor,
   });
 
   final Widget child;
@@ -157,6 +208,13 @@ class CcTile extends StatelessWidget {
   final VoidCallback? onTap;
   final CcTone? tone;
   final bool selected;
+
+  /// Straight on the page, not inside a panel: the card's surface. A well
+  /// there would read as a hole in the page.
+  final bool onCanvas;
+
+  /// An edge of its own: a KPI's colour.
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -166,10 +224,10 @@ class CcTile extends StatelessWidget {
       duration: BrokaMotion.of(context, BrokaMotion.quick),
       curve: BrokaMotion.enter,
       decoration: BoxDecoration(
-        color: selected && t != null ? t.fill(1.2) : CcColors.raised,
+        color: selected && t != null ? t.fill(1.2) : (onCanvas ? CcColors.raised : CcColors.well),
         borderRadius: BorderRadius.circular(CcRadius.md),
         border: Border.all(
-            color: selected && t != null ? t.border() : CcColors.hairline),
+            color: selected && t != null ? t.border() : (borderColor ?? CcColors.hairline)),
       ),
       child: onTap == null ? content : CcPressable(onTap: onTap, radius: CcRadius.md, child: content),
     );
@@ -233,6 +291,71 @@ class CcEyebrow extends StatelessWidget {
           Expanded(child: Text(text.toUpperCase(), style: CcText.eyebrow)),
           if (trailing != null) trailing!,
         ]),
+      );
+}
+
+/// Words in a gradient with their own soft light: the app's signature for
+/// a title or a name (ZoneGlowText, the store card's name), without
+/// ZoneGlowText's capitals - the words stay as written.
+class CcGradientText extends StatelessWidget {
+  const CcGradientText(
+    this.text, {
+    super.key,
+    required this.style,
+    this.colors = CcGradients.titleInk,
+    this.glow,
+    this.maxLines = 1,
+    this.textKey,
+  });
+
+  final String text;
+  final TextStyle style;
+  final List<Color> colors;
+
+  /// The light around the letters; none when null.
+  final Color? glow;
+  final int maxLines;
+
+  /// The inner Text's key, for finding the words themselves.
+  final Key? textKey;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (bounds) => LinearGradient(colors: colors).createShader(bounds),
+        child: Text(
+          text,
+          key: textKey,
+          maxLines: maxLines,
+          overflow: TextOverflow.ellipsis,
+          style: style.copyWith(
+            color: Colors.white,
+            // srcIn keeps any pixel with alpha, so the shadows come out as a
+            // glow in the gradient's own colours, not a dark drop shadow.
+            // Soft and close: stronger, the light of a long name merged into
+            // a pale box behind it.
+            shadows: glow == null ? null : [Shadow(color: glow!.withOpacity(0.5), blurRadius: 12)],
+          ),
+        ),
+      );
+}
+
+/// A smoked-glass pill over a picture: a store's category, its status, its
+/// link on a banner (the store card's).
+class CcGlass extends StatelessWidget {
+  const CcGlass({super.key, required this.child, this.padding = const EdgeInsets.symmetric(horizontal: 9, vertical: 4)});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: Colors.black.withOpacity(0.45),
+          borderRadius: BorderRadius.circular(CcRadius.pill),
+          border: Border.all(color: Colors.white.withOpacity(0.18)),
+        ),
+        child: child,
       );
 }
 
@@ -561,8 +684,11 @@ class CcStatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final values = spark;
+    // A well edged in the metric's colour: the Seller Dashboard store
+    // card's figures, and its Live Metrics cards.
     return CcTile(
       onTap: onTap,
+      borderColor: tone.color.withOpacity(0.35),
       padding: EdgeInsets.fromLTRB(12, dense ? 10 : 12, 10, dense ? 10 : 12),
       child: Stack(children: [
         // The metric's own days, small in the corner: the shape of the
@@ -794,7 +920,8 @@ class CcButton extends StatelessWidget {
     final enabled = onPressed != null && !busy;
     final (Gradient? gradient, Color? fill, Color fg, Color border) = switch (kind) {
       CcButtonKind.primary => (CcGradients.brand, null, Colors.white, Colors.transparent),
-      CcButtonKind.secondary => (null, CcColors.raised, CcColors.ink, CcColors.hairlineStrong),
+      // The store card's square actions: the card's surface, a violet edge.
+      CcButtonKind.secondary => (null, CcColors.raised, CcColors.ink, CcColors.violet.withOpacity(0.32)),
       CcButtonKind.tonal => (null, tone.fill(1.1), tone.ink, tone.border(0.8)),
       CcButtonKind.ghost => (null, Colors.transparent, CcColors.violetInk, Colors.transparent),
       CcButtonKind.danger => (null, CcTone.danger.fill(), CcColors.dangerInk, CcTone.danger.border()),
@@ -835,9 +962,7 @@ class CcButton extends StatelessWidget {
             color: fill,
             borderRadius: radius,
             border: Border.all(color: border),
-            boxShadow: kind == CcButtonKind.primary && enabled
-                ? CcShadows.glow(CcColors.violet, strength: 0.7)
-                : null,
+            boxShadow: kind == CcButtonKind.primary && enabled ? CcShadows.button(CcColors.violet) : null,
           ),
           child: CcPressable(
             onTap: enabled ? onPressed : null,
@@ -885,11 +1010,14 @@ class CcChip extends StatelessWidget {
         duration: BrokaMotion.of(context, BrokaMotion.quick),
         curve: BrokaMotion.enter,
         constraints: const BoxConstraints(minHeight: 38),
+        // Home's chip language: the card's surface, and the chosen one in
+        // the brand gradient. A state's own colour stays on its dot.
         decoration: BoxDecoration(
-          color: selected ? tone.fill(1.3) : CcColors.raised,
+          color: selected ? null : CcColors.raised,
+          gradient: selected ? CcGradients.brand : null,
           borderRadius: BorderRadius.circular(CcRadius.pill),
-          border: Border.all(color: selected ? tone.color.withOpacity(0.75) : CcColors.hairline),
-          boxShadow: selected ? [BoxShadow(color: tone.color.withOpacity(0.18), blurRadius: 12)] : null,
+          border: Border.all(color: selected ? Colors.white.withOpacity(0.16) : CcColors.hairline),
+          boxShadow: selected ? CcShadows.selected : null,
         ),
         child: CcPressable(
           onTap: onTap,
@@ -901,23 +1029,28 @@ class CcChip extends StatelessWidget {
                 Container(
                   width: 7,
                   height: 7,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: tone.color),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: tone.color,
+                    // On the gradient a dot needs a rim to stay its colour.
+                    border: selected ? Border.all(color: Colors.white.withOpacity(0.85), width: 1) : null,
+                  ),
                 ),
                 const SizedBox(width: 7),
               ] else if (icon != null) ...[
-                Icon(icon, size: 15, color: selected ? tone.ink : CcColors.inkMuted),
+                Icon(icon, size: 15, color: selected ? Colors.white : CcColors.inkMuted),
                 const SizedBox(width: 6),
               ],
               Text(label,
                   style: TextStyle(
-                      color: selected ? CcColors.ink : CcColors.inkSoft,
+                      color: selected ? Colors.white : CcColors.inkSoft,
                       fontSize: 12.5,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600)),
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600)),
               if (count != null) ...[
                 const SizedBox(width: 7),
                 Text('$count',
                     style: CcText.figures(TextStyle(
-                        color: selected ? tone.ink : CcColors.inkMuted,
+                        color: selected ? Colors.white.withOpacity(0.85) : CcColors.inkMuted,
                         fontSize: 12,
                         fontWeight: FontWeight.w800))),
               ],
@@ -949,8 +1082,10 @@ class CcSegmented<T> extends StatelessWidget {
     return Container(
       height: 38,
       padding: const EdgeInsets.all(3),
+      // The Seller Dashboard's tab switcher: the card's surface, and the
+      // selected segment in the brand gradient with its blue light.
       decoration: BoxDecoration(
-        color: CcColors.sunken,
+        color: CcColors.raised,
         borderRadius: BorderRadius.circular(CcRadius.pill),
         border: Border.all(color: CcColors.hairline),
       ),
@@ -968,7 +1103,7 @@ class CcSegmented<T> extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: CcGradients.brand,
                 borderRadius: BorderRadius.circular(CcRadius.pill),
-                boxShadow: CcShadows.glow(CcColors.blue, strength: 0.6),
+                boxShadow: CcShadows.selected,
               ),
             ),
           ),
@@ -1318,12 +1453,14 @@ class CcSheetSurface extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFF131E3B), Color(0xFF0A1124)],
+            colors: [Color(0xFF111D35), Color(0xFF0A1220)],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
           borderRadius: BorderRadius.vertical(top: Radius.circular(CcRadius.xl)),
-          border: Border(top: BorderSide(color: CcColors.hairlineStrong)),
+          // The store card's violet edge along the top, and its light.
+          border: Border(top: BorderSide(color: Color(0x738B5CF6), width: 1.2)),
+          boxShadow: [BoxShadow(color: Color(0x298B5CF6), blurRadius: 28)],
         ),
         child: Material(
           type: MaterialType.transparency,

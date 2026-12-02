@@ -40,6 +40,7 @@ import '../../domain/models/store.dart';
 import '../storefront_launcher.dart';
 import '../setup/store_setup_controller.dart';
 import '../store_entry.dart';
+import 'store_aurora_art.dart';
 
 class MenuStoreSection extends StatefulWidget {
   const MenuStoreSection({
@@ -347,7 +348,7 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final picture = store.coverSource;
-    final art = CustomPaint(painter: _BannerArt(colors));
+    final art = CustomPaint(painter: StoreAuroraPainter(colors));
     return SizedBox(
       height: 150,
       child: Stack(fit: StackFit.expand, children: [
@@ -433,49 +434,6 @@ class _Banner extends StatelessWidget {
       ]),
     );
   }
-}
-
-/// The banner without a picture: the store page's aurora, still - glowing
-/// orbs of the store's category colours and BROKA's violet and blue, with
-/// a scatter of stars.
-class _BannerArt extends CustomPainter {
-  _BannerArt(this.colors);
-  final List<Color> colors;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF0B0820));
-    for (final (color, x, y, r) in [
-      (colors.first, 0.12, 0.2, 0.55),
-      (BrokaColors.neonPurple, 0.8, 0.1, 0.6),
-      (BrokaColors.neonBlue, 0.65, 1.0, 0.5),
-      (colors.last, 0.3, 1.0, 0.35),
-    ]) {
-      final center = Offset(x * w, y * h);
-      final radius = r * w;
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..shader = RadialGradient(colors: [color.withOpacity(0.78), color.withOpacity(0)])
-              .createShader(Rect.fromCircle(center: center, radius: radius)),
-      );
-    }
-    final star = Paint()..color = Colors.white.withOpacity(0.55);
-    var seed = 7;
-    for (var i = 0; i < 26; i++) {
-      // A fixed scatter (a tiny LCG), the same on every paint.
-      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-      final x = (seed % 1000) / 1000 * w;
-      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-      final y = (seed % 1000) / 1000 * h;
-      canvas.drawCircle(Offset(x, y), i.isEven ? 0.9 : 1.4, star);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BannerArt old) => old.colors != colors;
 }
 
 class _Glass extends StatelessWidget {

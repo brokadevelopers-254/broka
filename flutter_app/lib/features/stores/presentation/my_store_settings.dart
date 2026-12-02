@@ -328,7 +328,8 @@ class _StoreProfileCard extends StatelessWidget {
     final done = (total - missing).clamp(0, total);
     return CcPanel(
       key: const Key('settings-profile'),
-      accent: CategoryVisuals.gradientFor(store.category).first,
+      // The panel that leads Settings, lit violet like the Overview's hero
+      // (it was the category's colour: cyan for Electronics).
       glow: true,
       radius: CcRadius.xl,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

@@ -741,7 +741,7 @@ class _ProductsTabState extends State<_ProductsTab> {
         textInputAction: TextInputAction.search,
         onSubmitted: _setSearch,
         style: const TextStyle(color: CcColors.ink, fontSize: 14),
-        cursorColor: CcColors.cyan,
+        cursorColor: CcColors.violet,
         decoration: InputDecoration(
           hintText: 'Search your products',
           hintStyle: const TextStyle(color: CcColors.inkMuted),
@@ -766,7 +766,7 @@ class _ProductsTabState extends State<_ProductsTab> {
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(CcRadius.md),
               borderSide: const BorderSide(color: CcColors.hairline)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(CcRadius.md),
-              borderSide: const BorderSide(color: CcColors.cyan, width: 1.4)),
+              borderSide: const BorderSide(color: CcColors.violet, width: 1.5)),
         ),
       );
 

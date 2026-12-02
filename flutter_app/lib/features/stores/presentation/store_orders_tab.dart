@@ -360,7 +360,7 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
             },
             textInputAction: TextInputAction.search,
             style: const TextStyle(color: CcColors.ink, fontSize: 14),
-            cursorColor: CcColors.cyan,
+            cursorColor: CcColors.violet,
             decoration: InputDecoration(
               hintText: 'Reference, buyer or product',
               hintStyle: const TextStyle(color: CcColors.inkMuted),
@@ -385,7 +385,7 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(CcRadius.md),
                   borderSide: const BorderSide(color: CcColors.hairline)),
               focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(CcRadius.md),
-                  borderSide: const BorderSide(color: CcColors.cyan, width: 1.4)),
+                  borderSide: const BorderSide(color: CcColors.violet, width: 1.5)),
             ),
           ),
         ),

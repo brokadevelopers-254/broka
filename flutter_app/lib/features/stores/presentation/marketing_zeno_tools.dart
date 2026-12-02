@@ -78,6 +78,7 @@ class _StudioToolChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CcTile(
         onTap: onTap,
+        onCanvas: true,
         padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
