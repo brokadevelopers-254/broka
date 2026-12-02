@@ -1568,6 +1568,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `presentation/widgets/broka_default_logo.dart` — BROKA's own logo, standing in wherever a store has not uploaded one My Store's header and the directory card.
 - `presentation/widgets/distance_filter.dart` — How far still counts as "near you", shared by every store list.
 - `presentation/widgets/menu_store_section.dart` — The Menu's "Online store" section.
+- `presentation/widgets/store_aurora_art.dart` — BROKA — the store page's aurora, still.
 - `presentation/widgets/store_card.dart` — A store in the directory, as a shop window: the picture its owner chose to show (the cover, else a shop photo, else the logo), whether the…
 - `presentation/widgets/store_details_view.dart` — "Store details" - its own screen, opened from "More details" under the store's name or the info button in its bar.
 - `presentation/widgets/store_insights_controller.dart` — BROKA — the store dashboard's numbers, loaded once for every part of My Store that shows them.
@@ -2039,7 +2040,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — My Store as a command centre: one design system, the five destinations redesigned, Zeno inside the dashboard (2026-12-01)
+- `CHANGES.md` — My Store in BROKA's colours: the Seller Dashboard's surfaces and light, violet first, and labels that show whole (2026-12-01)
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
