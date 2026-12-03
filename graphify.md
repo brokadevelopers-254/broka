@@ -53,14 +53,14 @@ Where things usually are:
 
 ## Backend endpoints
 
-455 endpoints served by `backend/main.py`. **Auth** is read from each
+456 endpoints served by `backend/main.py`. **Auth** is read from each
 handler's dependencies: `public` (none), `optional` (a token is used if sent),
 `user` (sign-in required), `admin`, `token` (WebSocket, checks its own token).
-Counts: admin 132, optional 7, public 74, token 6, user 236.
+Counts: admin 132, optional 7, public 74, token 6, user 237.
 
 | Method | Path | Auth | Handler |
 |---|---|---|---|
-| GET | `/` | public | `root` (backend/main.py:613) |
+| GET | `/` | public | `root` (backend/main.py:621) |
 | GET | `/admin/activity/engagement` | admin | `activity_engagement` (backend/api/domains/admin/activity.py:41) |
 | GET | `/admin/activity/live` | admin | `activity_live` (backend/api/domains/admin/activity.py:32) |
 | GET | `/admin/activity/retention` | admin | `activity_retention` (backend/api/domains/admin/activity.py:53) |
@@ -220,9 +220,9 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | PATCH | `/auth/profile` | user | `update_profile` (backend/api/domains/auth/router.py:440) |
 | POST | `/auth/register` | public | `register` (backend/api/domains/auth/router.py:310) |
 | GET | `/auth/search` | user | `search_users` (backend/api/domains/auth/router.py:564) |
-| POST | `/auth/token/refresh` | public | `refresh_access_token` (backend/api/domains/auth/refresh_router.py:99) |
-| POST | `/auth/token/revoke` | public | `revoke_token` (backend/api/domains/auth/refresh_router.py:178) |
-| POST | `/auth/token/revoke-all` | user | `revoke_all_tokens` (backend/api/domains/auth/refresh_router.py:201) |
+| POST | `/auth/token/refresh` | public | `refresh_access_token` (backend/api/domains/auth/refresh_router.py:100) |
+| POST | `/auth/token/revoke` | public | `revoke_token` (backend/api/domains/auth/refresh_router.py:183) |
+| POST | `/auth/token/revoke-all` | user | `revoke_all_tokens` (backend/api/domains/auth/refresh_router.py:206) |
 | POST | `/auth/upgrade-to-seller` | user | `upgrade_to_seller` (backend/api/domains/auth/router.py:414) |
 | GET | `/auth/user/{user_id}` | user | `get_user_profile` (backend/api/domains/auth/router.py:578) |
 | GET | `/auth/user/{user_id}/presence` | user | `get_user_presence` (backend/api/domains/auth/router.py:591) |
@@ -298,7 +298,7 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | GET | `/feedback` | user | `list_my_feedback` (backend/api/domains/feedback/router.py:405) |
 | POST | `/feedback` | user | `submit_feedback` (backend/api/domains/feedback/router.py:374) |
 | GET | `/feedback/{feedback_id}` | user | `get_my_feedback` (backend/api/domains/feedback/router.py:433) |
-| GET | `/health` | public | `health` (backend/main.py:641) |
+| GET | `/health` | public | `health` (backend/main.py:649) |
 | GET | `/listings/` | public | `list_listings` (backend/api/domains/listings/router.py:226) |
 | POST | `/listings/` | user | `create_listing` (backend/api/domains/listings/router.py:295) |
 | GET | `/listings/reported-unavailable` | user | `reported_unavailable` (backend/api/domains/listings/router.py:210) |
@@ -328,7 +328,7 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | DELETE | `/listings/{listing_id}/sold-out` | user | `revoke_sold_out` (backend/api/domains/listings/router.py:1239) |
 | POST | `/listings/{listing_id}/store` | user | `set_listing_store` (backend/api/domains/listings/router.py:1191) |
 | DELETE | `/listings/{listing_id}/store` | user | `remove_listing_store` (backend/api/domains/listings/router.py:1203) |
-| GET | `/live` | public | `live` (backend/main.py:735) |
+| GET | `/live` | public | `live` (backend/main.py:743) |
 | GET | `/media/chat-files/{file_id}` | user | `download_chat_file` (backend/api/routers/media.py:771) |
 | GET | `/media/i/{key:path}` | public | `serve_image` (backend/api/domains/media/router.py:85) |
 | POST | `/media/images` | user | `upload_image` (backend/api/domains/media/router.py:52) |
@@ -341,34 +341,34 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | POST | `/mpesa/query` | user | `query_payment_status` (backend/api/routers/mpesa.py:348) |
 | GET | `/mpesa/status/{deal_id}` | user | `get_deal_payment_status` (backend/api/routers/mpesa.py:792) |
 | POST | `/mpesa/stk-push` | user | `initiate_stk_push` (backend/api/routers/mpesa.py:154) |
-| POST | `/negotiate/cancel-timer/{deal_id}` | user | `cancel_deal_timer` (backend/api/routers/negotiate.py:6476) |
+| POST | `/negotiate/cancel-timer/{deal_id}` | user | `cancel_deal_timer` (backend/api/routers/negotiate.py:6487) |
 | POST | `/negotiate/chat` | user | `free_chat` (backend/api/routers/negotiate.py:1887) |
 | POST | `/negotiate/chat` | user | `broker_chat` (backend/api/domains/ai_broker/router.py:44) **shadowed: never reached** |
-| GET | `/negotiate/deal-status/{listing_id}` | user | `get_deal_status` (backend/api/routers/negotiate.py:6373) |
+| GET | `/negotiate/deal-status/{listing_id}` | user | `get_deal_status` (backend/api/routers/negotiate.py:6384) |
 | POST | `/negotiate/direct-message` | user | `direct_message` (backend/api/routers/negotiate.py:3835) |
 | POST | `/negotiate/dispute-analysis` | user | `dispute_analysis` (backend/api/domains/ai_broker/router.py:85) |
-| GET | `/negotiate/inbox/{user_id}` | user | `get_inbox` (backend/api/routers/negotiate.py:5846) |
+| GET | `/negotiate/inbox/{user_id}` | user | `get_inbox` (backend/api/routers/negotiate.py:5857) |
 | POST | `/negotiate/message` | user | `send_message` (backend/api/routers/negotiate.py:1963) |
 | PATCH | `/negotiate/message/{message_id}` | user | `edit_message` (backend/api/routers/negotiate.py:4062) |
 | DELETE | `/negotiate/message/{message_id}` | user | `unsend_message` (backend/api/routers/negotiate.py:4121) |
-| POST | `/negotiate/notification/delivered` | public | `notification_delivered` (backend/api/routers/negotiate.py:5441) |
-| POST | `/negotiate/notification/read` | public | `notification_read` (backend/api/routers/negotiate.py:5489) |
-| POST | `/negotiate/notification/reply` | public | `notification_reply` (backend/api/routers/negotiate.py:5507) |
+| POST | `/negotiate/notification/delivered` | public | `notification_delivered` (backend/api/routers/negotiate.py:5452) |
+| POST | `/negotiate/notification/read` | public | `notification_read` (backend/api/routers/negotiate.py:5500) |
+| POST | `/negotiate/notification/reply` | public | `notification_reply` (backend/api/routers/negotiate.py:5518) |
 | POST | `/negotiate/price-recommend` | user | `price_recommend` (backend/api/domains/ai_broker/router.py:69) |
 | POST | `/negotiate/scam-check` | user | `scam_check` (backend/api/domains/ai_broker/router.py:60) |
 | POST | `/negotiate/shopping-advisor` | user | `shopping_advisor` (backend/api/domains/ai_broker/router.py:104) |
-| POST | `/negotiate/start-timer` | user | `start_deal_timer` (backend/api/routers/negotiate.py:6440) |
-| POST | `/negotiate/store/{store_id}/clear` | user | `clear_store_conversation` (backend/api/routers/negotiate.py:5298) |
-| POST | `/negotiate/store/{store_id}/direct-message` | user | `store_direct_message` (backend/api/routers/negotiate.py:4988) |
-| GET | `/negotiate/store/{store_id}/history` | user | `get_store_history` (backend/api/routers/negotiate.py:5012) |
-| POST | `/negotiate/store/{store_id}/mark-delivered` | user | `mark_store_delivered` (backend/api/routers/negotiate.py:5124) |
-| POST | `/negotiate/store/{store_id}/mark-read` | user | `mark_store_read` (backend/api/routers/negotiate.py:5141) |
-| GET | `/negotiate/store/{store_id}/read-status` | user | `get_store_read_status` (backend/api/routers/negotiate.py:5166) |
-| GET | `/negotiate/store/{store_id}/thread-info` | user | `get_store_thread_info` (backend/api/routers/negotiate.py:5095) |
-| GET | `/negotiate/sync` | user | `sync_messages` (backend/api/routers/negotiate.py:5634) |
-| POST | `/negotiate/sync/ack` | user | `sync_ack` (backend/api/routers/negotiate.py:5771) |
+| POST | `/negotiate/start-timer` | user | `start_deal_timer` (backend/api/routers/negotiate.py:6451) |
+| POST | `/negotiate/store/{store_id}/clear` | user | `clear_store_conversation` (backend/api/routers/negotiate.py:5309) |
+| POST | `/negotiate/store/{store_id}/direct-message` | user | `store_direct_message` (backend/api/routers/negotiate.py:4999) |
+| GET | `/negotiate/store/{store_id}/history` | user | `get_store_history` (backend/api/routers/negotiate.py:5023) |
+| POST | `/negotiate/store/{store_id}/mark-delivered` | user | `mark_store_delivered` (backend/api/routers/negotiate.py:5135) |
+| POST | `/negotiate/store/{store_id}/mark-read` | user | `mark_store_read` (backend/api/routers/negotiate.py:5152) |
+| GET | `/negotiate/store/{store_id}/read-status` | user | `get_store_read_status` (backend/api/routers/negotiate.py:5177) |
+| GET | `/negotiate/store/{store_id}/thread-info` | user | `get_store_thread_info` (backend/api/routers/negotiate.py:5106) |
+| GET | `/negotiate/sync` | user | `sync_messages` (backend/api/routers/negotiate.py:5645) |
+| POST | `/negotiate/sync/ack` | user | `sync_ack` (backend/api/routers/negotiate.py:5782) |
 | POST | `/negotiate/zeno-action/draft-sms` | user | `zeno_draft_sms` (backend/api/routers/negotiate.py:3543) |
-| POST | `/negotiate/{listing_id}/clear` | user | `clear_conversation` (backend/api/routers/negotiate.py:5279) |
+| POST | `/negotiate/{listing_id}/clear` | user | `clear_conversation` (backend/api/routers/negotiate.py:5290) |
 | GET | `/negotiate/{listing_id}/history` | user | `get_history` (backend/api/routers/negotiate.py:4179) |
 | POST | `/negotiate/{listing_id}/mark-delivered` | user | `mark_thread_delivered` (backend/api/routers/negotiate.py:4697) |
 | POST | `/negotiate/{listing_id}/mark-read` | user | `mark_thread_read` (backend/api/routers/negotiate.py:4780) |
@@ -385,27 +385,28 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | POST | `/notifications/web-push/sync` | user | `sync` (backend/api/domains/notifications/router.py:351) |
 | POST | `/notifications/web-push/turn-off` | user | `turn_off_everywhere` (backend/api/domains/notifications/router.py:381) |
 | POST | `/notifications/web-push/unsubscribe` | user | `unsubscribe` (backend/api/domains/notifications/router.py:336) |
-| GET | `/orders` | user | `my_orders` (backend/api/domains/store_orders/router.py:210) |
-| POST | `/orders` | user | `submit_order` (backend/api/domains/store_orders/router.py:170) |
-| GET | `/orders/lookup` | user | `lookup_order` (backend/api/domains/store_orders/router.py:255) |
-| GET | `/orders/notifications` | user | `my_order_updates` (backend/api/domains/store_orders/router.py:222) |
-| POST | `/orders/notifications/read` | user | `mark_order_updates_read` (backend/api/domains/store_orders/router.py:244) |
-| GET | `/orders/notifications/unread-count` | user | `my_unread_order_updates` (backend/api/domains/store_orders/router.py:236) |
-| GET | `/orders/{order_id}` | user | `get_order` (backend/api/domains/store_orders/router.py:271) |
-| POST | `/orders/{order_id}/accept` | user | `accept_order` (backend/api/domains/store_orders/router.py:295) |
-| POST | `/orders/{order_id}/cancel` | user | `cancel_order` (backend/api/domains/store_orders/router.py:336) |
-| POST | `/orders/{order_id}/confirm` | user | `confirm_order` (backend/api/domains/store_orders/router.py:321) |
-| POST | `/orders/{order_id}/decline` | user | `decline_order` (backend/api/domains/store_orders/router.py:315) |
-| POST | `/orders/{order_id}/delivered` | user | `mark_delivered` (backend/api/domains/store_orders/router.py:364) |
-| POST | `/orders/{order_id}/dispatch` | user | `dispatch_order` (backend/api/domains/store_orders/router.py:357) |
-| POST | `/orders/{order_id}/payment-arrangement` | user | `choose_payment_arrangement` (backend/api/domains/store_orders/router.py:384) |
-| POST | `/orders/{order_id}/payment-reports` | user | `report_payment` (backend/api/domains/store_orders/router.py:399) |
-| POST | `/orders/{order_id}/preparing` | user | `start_preparing` (backend/api/domains/store_orders/router.py:344) |
-| POST | `/orders/{order_id}/problem` | user | `report_problem` (backend/api/domains/store_orders/router.py:378) |
-| POST | `/orders/{order_id}/propose` | user | `propose_changes` (backend/api/domains/store_orders/router.py:305) |
-| POST | `/orders/{order_id}/ready` | user | `mark_ready` (backend/api/domains/store_orders/router.py:350) |
-| POST | `/orders/{order_id}/received` | user | `confirm_received` (backend/api/domains/store_orders/router.py:371) |
-| POST | `/orders/{order_id}/reject-proposal` | user | `reject_proposal` (backend/api/domains/store_orders/router.py:328) |
+| GET | `/orders` | user | `my_orders` (backend/api/domains/store_orders/router.py:211) |
+| POST | `/orders` | user | `submit_order` (backend/api/domains/store_orders/router.py:171) |
+| GET | `/orders/lookup` | user | `lookup_order` (backend/api/domains/store_orders/router.py:256) |
+| GET | `/orders/notifications` | user | `my_order_updates` (backend/api/domains/store_orders/router.py:223) |
+| POST | `/orders/notifications/read` | user | `mark_order_updates_read` (backend/api/domains/store_orders/router.py:245) |
+| GET | `/orders/notifications/unread-count` | user | `my_unread_order_updates` (backend/api/domains/store_orders/router.py:237) |
+| GET | `/orders/timeline` | user | `order_timeline` (backend/api/domains/store_orders/router.py:272) |
+| GET | `/orders/{order_id}` | user | `get_order` (backend/api/domains/store_orders/router.py:286) |
+| POST | `/orders/{order_id}/accept` | user | `accept_order` (backend/api/domains/store_orders/router.py:310) |
+| POST | `/orders/{order_id}/cancel` | user | `cancel_order` (backend/api/domains/store_orders/router.py:351) |
+| POST | `/orders/{order_id}/confirm` | user | `confirm_order` (backend/api/domains/store_orders/router.py:336) |
+| POST | `/orders/{order_id}/decline` | user | `decline_order` (backend/api/domains/store_orders/router.py:330) |
+| POST | `/orders/{order_id}/delivered` | user | `mark_delivered` (backend/api/domains/store_orders/router.py:379) |
+| POST | `/orders/{order_id}/dispatch` | user | `dispatch_order` (backend/api/domains/store_orders/router.py:372) |
+| POST | `/orders/{order_id}/payment-arrangement` | user | `choose_payment_arrangement` (backend/api/domains/store_orders/router.py:399) |
+| POST | `/orders/{order_id}/payment-reports` | user | `report_payment` (backend/api/domains/store_orders/router.py:414) |
+| POST | `/orders/{order_id}/preparing` | user | `start_preparing` (backend/api/domains/store_orders/router.py:359) |
+| POST | `/orders/{order_id}/problem` | user | `report_problem` (backend/api/domains/store_orders/router.py:393) |
+| POST | `/orders/{order_id}/propose` | user | `propose_changes` (backend/api/domains/store_orders/router.py:320) |
+| POST | `/orders/{order_id}/ready` | user | `mark_ready` (backend/api/domains/store_orders/router.py:365) |
+| POST | `/orders/{order_id}/received` | user | `confirm_received` (backend/api/domains/store_orders/router.py:386) |
+| POST | `/orders/{order_id}/reject-proposal` | user | `reject_proposal` (backend/api/domains/store_orders/router.py:343) |
 | GET | `/payments/zetupay/payments/{reference}` | admin | `zetupay_payment_status` (backend/api/domains/payments/router.py:108) |
 | POST | `/payments/zetupay/test-charge` | admin | `zetupay_test_charge` (backend/api/domains/payments/router.py:77) |
 | POST | `/payments/zetupay/webhook` | public | `zetupay_webhook` (backend/api/domains/payments/router.py:35) |
@@ -428,7 +429,7 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | GET | `/pricing/plans` | public | `pricing_plans` (backend/api/domains/pricing/router.py:197) |
 | GET | `/pricing/safe-payment` | public | `safe_payment_info` (backend/api/domains/pricing/router.py:229) |
 | GET | `/pricing/store-plan` | public | `store_plan` (backend/api/domains/pricing/router.py:203) |
-| GET | `/ready` | public | `ready` (backend/main.py:647) |
+| GET | `/ready` | public | `ready` (backend/main.py:655) |
 | POST | `/reviews/` | user | `submit_review` (backend/api/domains/reviews/router.py:48) |
 | GET | `/reviews/my-deals` | user | `my_reviewable_deals` (backend/api/domains/reviews/router.py:82) |
 | GET | `/reviews/seller/{seller_id}` | public | `get_seller_reviews` (backend/api/domains/reviews/router.py:63) |
@@ -461,15 +462,15 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | POST | `/stores/{store_id}/campaign/{token}/event` | public | `attribute_campaign_event` (backend/api/domains/stores/router.py:851) |
 | POST | `/stores/{store_id}/cart-events` | optional | `record_cart_event` (backend/api/domains/stores/router.py:793) |
 | GET | `/stores/{store_id}/categories` | public | `get_store_categories` (backend/api/domains/stores/router.py:694) |
-| GET | `/stores/{store_id}/conversations` | user | `store_conversations` (backend/api/domains/store_orders/router.py:458) |
-| POST | `/stores/{store_id}/enquiries` | user | `send_enquiry` (backend/api/domains/store_orders/router.py:498) |
+| GET | `/stores/{store_id}/conversations` | user | `store_conversations` (backend/api/domains/store_orders/router.py:482) |
+| POST | `/stores/{store_id}/enquiries` | user | `send_enquiry` (backend/api/domains/store_orders/router.py:522) |
 | POST | `/stores/{store_id}/follow` | user | `follow_store` (backend/api/domains/stores/router.py:826) |
 | DELETE | `/stores/{store_id}/follow` | user | `unfollow_store` (backend/api/domains/stores/router.py:839) |
 | GET | `/stores/{store_id}/insights` | user | `get_store_insights` (backend/api/domains/stores/router.py:1103) |
 | GET | `/stores/{store_id}/listings` | public | `get_store_listings` (backend/api/domains/stores/router.py:630) |
 | GET | `/stores/{store_id}/manage/listings` | user | `get_owner_listings` (backend/api/domains/stores/router.py:658) |
 | POST | `/stores/{store_id}/manage/listings/bulk` | user | `bulk_listing_action` (backend/api/domains/stores/router.py:680) |
-| PATCH | `/stores/{store_id}/manage/listings/{listing_id}/stock` | user | `set_listing_stock` (backend/api/domains/store_orders/router.py:480) |
+| PATCH | `/stores/{store_id}/manage/listings/{listing_id}/stock` | user | `set_listing_stock` (backend/api/domains/store_orders/router.py:504) |
 | POST | `/stores/{store_id}/marketing/ads-plan` | user | `meta_ads_plan` (backend/api/domains/stores/router.py:1076) |
 | GET | `/stores/{store_id}/marketing/campaigns` | user | `list_campaigns` (backend/api/domains/stores/router.py:874) |
 | POST | `/stores/{store_id}/marketing/campaigns` | user | `create_campaign` (backend/api/domains/stores/router.py:889) |
@@ -484,8 +485,8 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | POST | `/stores/{store_id}/marketing/sidekick` | user | `sidekick_chat` (backend/api/domains/stores/router.py:1005) |
 | POST | `/stores/{store_id}/marketing/video-script` | user | `video_script` (backend/api/domains/stores/router.py:1061) |
 | POST | `/stores/{store_id}/marketing/zeno/turn` | user | `zeno_marketing_turn` (backend/api/domains/stores/router.py:1025) |
-| GET | `/stores/{store_id}/orders` | user | `store_orders` (backend/api/domains/store_orders/router.py:420) |
-| GET | `/stores/{store_id}/orders/summary` | user | `store_orders_summary` (backend/api/domains/store_orders/router.py:441) |
+| GET | `/stores/{store_id}/orders` | user | `store_orders` (backend/api/domains/store_orders/router.py:435) |
+| GET | `/stores/{store_id}/orders/summary` | user | `store_orders_summary` (backend/api/domains/store_orders/router.py:461) |
 | GET | `/stores/{store_id}/reviews` | optional | `get_store_reviews` (backend/api/domains/stores/router.py:700) |
 | POST | `/stores/{store_id}/share` | optional | `record_share` (backend/api/domains/stores/router.py:774) |
 | GET | `/stores/{store_id}/stats` | user | `get_store_stats` (backend/api/domains/stores/router.py:1091) |
@@ -827,6 +828,7 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 - `fraud.py` — BROKA - Fraud Engine & Trust Score System Computes a Trust Score (0-100) for every user based on behavioural signals.
 - `gemini.py` — The few things every Gemini caller in BROKA has to agree on.
 - `geo.py` — Great-circle distance, for "near me" filters and "3.2 km away" labels.
+- `guest_scope.py` — Guest buyers: what a storefront buyer without a BROKA account may reach.
 - `hf_image_client.py` — BROKA - Hugging Face image client (AI Showcase/Cover Image generation)
 - `idempotency.py` — BROKA v4.0 - Idempotency Key Middleware
 - `image_processing.py` — Turn an uploaded image into the WebP sizes BROKA serves.
@@ -955,63 +957,63 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | `activity_samples` | `ActivitySample` | backend/api/models/user_activity.py:64 |
 | `admin_alerts` | `AdminAlert` | backend/api/models/admin_alert.py:32 |
 | `admin_reports` | `AdminReport` | backend/api/models/admin_report.py:26 |
-| `auction_meta` | `AuctionMeta` | backend/api/database.py:1179 |
-| `audit_logs` | `AuditLog` | backend/api/database.py:1823 |
-| `bids` | `Bid` | backend/api/database.py:1168 |
-| `buy_agent_requests` | `BuyAgentRequest` | backend/api/database.py:1326 |
-| `categories` | `Category` | backend/api/database.py:774 |
-| `category_filters` | `CategoryFilter` | backend/api/database.py:782 |
+| `auction_meta` | `AuctionMeta` | backend/api/database.py:1186 |
+| `audit_logs` | `AuditLog` | backend/api/database.py:1830 |
+| `bids` | `Bid` | backend/api/database.py:1175 |
+| `buy_agent_requests` | `BuyAgentRequest` | backend/api/database.py:1333 |
+| `categories` | `Category` | backend/api/database.py:781 |
+| `category_filters` | `CategoryFilter` | backend/api/database.py:789 |
 | `chat_files` | `ChatFile` | backend/api/models/chat_file.py:29 |
 | `conversation_reminders` | `ConversationReminder` | backend/api/models/notification.py:201 |
-| `deals` | `Deal` | backend/api/database.py:1378 |
+| `deals` | `Deal` | backend/api/database.py:1385 |
 | `dispute_cases` | `DisputeCase` | backend/api/models/dispute.py:282 |
 | `dispute_events` | `DisputeEvent` | backend/api/models/dispute.py:358 |
 | `dispute_evidence` | `DisputeEvidence` | backend/api/models/dispute.py:389 |
 | `dispute_timers` | `DisputeTimer` | backend/api/models/dispute.py:417 |
-| `disputes` | `Dispute` | backend/api/database.py:1722 |
-| `email_otps` | `EmailOtp` | backend/api/database.py:751 |
+| `disputes` | `Dispute` | backend/api/database.py:1729 |
+| `email_otps` | `EmailOtp` | backend/api/database.py:758 |
 | `escrow_provider_revisions` | `EscrowProviderRevision` | backend/api/models/escrow_provider.py:61 |
 | `escrow_providers` | `EscrowProviderRow` | backend/api/models/escrow_provider.py:40 |
 | `expiry_notifications` | `ExpiryNotification` | backend/api/models/expiry_notification.py:34 |
 | `external_escrows` | `ExternalEscrow` | backend/api/models/external_escrow.py:75 |
 | `feature_usage` | `FeatureUsage` | backend/api/models/subscription.py:86 |
-| `featured_payments` | `FeaturedPayment` | backend/api/database.py:1771 |
-| `fraud_events` | `FraudEvent` | backend/api/database.py:1842 |
-| `interests` | `Interest` | backend/api/database.py:951 |
+| `featured_payments` | `FeaturedPayment` | backend/api/database.py:1778 |
+| `fraud_events` | `FraudEvent` | backend/api/database.py:1849 |
+| `interests` | `Interest` | backend/api/database.py:958 |
 | `launch_offer_claims` | `LaunchOfferClaim` | backend/api/models/launch_offer.py:38 |
 | `ledger_entries` | `LedgerEntry` | backend/api/models/escrow_ledger.py:20 |
 | `legal_acceptances` | `LegalAcceptance` | backend/api/models/legal.py:24 |
-| `listing_likes` | `ListingLike` | backend/api/database.py:1296 |
-| `listing_metric_snapshots` | `ListingMetricSnapshot` | backend/api/database.py:1612 |
+| `listing_likes` | `ListingLike` | backend/api/database.py:1303 |
+| `listing_metric_snapshots` | `ListingMetricSnapshot` | backend/api/database.py:1619 |
 | `listing_payments` | `ListingPayment` | backend/api/models/listing_payment.py:33 |
-| `listing_price_changes` | `ListingPriceChange` | backend/api/database.py:1588 |
-| `listing_views` | `ListingView` | backend/api/database.py:1266 |
-| `listings` | `Listing` | backend/api/database.py:791 |
+| `listing_price_changes` | `ListingPriceChange` | backend/api/database.py:1595 |
+| `listing_views` | `ListingView` | backend/api/database.py:1273 |
+| `listings` | `Listing` | backend/api/database.py:798 |
 | `marketing_campaign_events` | `MarketingCampaignEvent` | backend/api/models/marketing.py:138 |
 | `marketing_campaigns` | `MarketingCampaign` | backend/api/models/marketing.py:51 |
 | `marketing_creatives` | `MarketingCreative` | backend/api/models/marketing.py:100 |
 | `media_assets` | `MediaAsset` | backend/api/models/media.py:74 |
 | `media_blobs` | `MediaBlob` | backend/api/models/media.py:108 |
 | `message_deliveries` | `MessageDelivery` | backend/api/models/message_delivery.py:59 |
-| `mpesa_transactions` | `MpesaTransaction` | backend/api/database.py:1647 |
-| `negotiation_messages` | `NegotiationMessage` | backend/api/database.py:979 |
+| `mpesa_transactions` | `MpesaTransaction` | backend/api/database.py:1654 |
+| `negotiation_messages` | `NegotiationMessage` | backend/api/database.py:986 |
 | `notification_consent_events` | `NotificationConsentEvent` | backend/api/models/notification.py:70 |
 | `notification_deliveries` | `NotificationDelivery` | backend/api/models/notification.py:131 |
 | `notification_preferences` | `NotificationPreference` | backend/api/models/notification.py:51 |
 | `ops_samples` | `OpsSample` | backend/api/models/ops_sample.py:23 |
 | `payment_callbacks` | `PaymentCallback` | backend/api/models/payment_callback.py:30 |
-| `phone_otps` | `PhoneOtp` | backend/api/database.py:732 |
+| `phone_otps` | `PhoneOtp` | backend/api/database.py:739 |
 | `platform_costs` | `PlatformCost` | backend/api/models/platform_cost.py:28 |
 | `push_devices` | `PushDevice` | backend/api/models/push_device.py:28 |
-| `refresh_tokens` | `RefreshToken` | backend/api/database.py:1687 |
+| `refresh_tokens` | `RefreshToken` | backend/api/database.py:1694 |
 | `report_definitions` | `ReportDefinition` | backend/api/models/report_builder.py:36 |
 | `report_runs` | `ReportRun` | backend/api/models/report_builder.py:77 |
 | `restriction_appeals` | `RestrictionAppeal` | backend/api/models/scam_report.py:100 |
-| `reviews` | `Review` | backend/api/database.py:1737 |
+| `reviews` | `Review` | backend/api/database.py:1744 |
 | `scam_report_details` | `ScamReportDetail` | backend/api/models/scam_report.py:33 |
 | `scam_report_evidence` | `ScamReportEvidence` | backend/api/models/scam_report.py:60 |
-| `seller_metric_snapshots` | `SellerMetricSnapshot` | backend/api/database.py:1538 |
-| `seller_metrics` | `SellerMetrics` | backend/api/database.py:1517 |
+| `seller_metric_snapshots` | `SellerMetricSnapshot` | backend/api/database.py:1545 |
+| `seller_metrics` | `SellerMetrics` | backend/api/database.py:1524 |
 | `service_catalog` | `ServiceCatalog` | backend/api/models/service_cost.py:142 |
 | `service_communication_device_deliveries` | `ServiceCommunicationDeviceDelivery` | backend/api/models/service_communication.py:175 |
 | `service_communication_recipients` | `ServiceCommunicationRecipient` | backend/api/models/service_communication.py:123 |
@@ -1040,18 +1042,18 @@ Counts: admin 132, optional 7, public 74, token 6, user 236.
 | `subscription_payments` | `SubscriptionPayment` | backend/api/models/subscription.py:53 |
 | `subscriptions` | `Subscription` | backend/api/models/subscription.py:35 |
 | `thread_clears` | `ThreadClear` | backend/api/models/thread_clear.py:25 |
-| `thread_read_state` | `ThreadReadState` | backend/api/database.py:1070 |
+| `thread_read_state` | `ThreadReadState` | backend/api/database.py:1077 |
 | `user_activity_days` | `UserActivityDay` | backend/api/models/user_activity.py:50 |
 | `user_feedback` | `UserFeedback` | backend/api/models/feedback.py:35 |
 | `user_sessions` | `UserSession` | backend/api/models/user_activity.py:28 |
-| `user_specializations` | `UserSpecialization` | backend/api/database.py:1311 |
+| `user_specializations` | `UserSpecialization` | backend/api/database.py:1318 |
 | `users` | `User` | backend/api/database.py:622 |
-| `verification_payments` | `VerificationPayment` | backend/api/database.py:1791 |
+| `verification_payments` | `VerificationPayment` | backend/api/database.py:1798 |
 | `web_push_subscriptions` | `WebPushSubscription` | backend/api/models/notification.py:87 |
-| `wishlists` | `Wishlist` | backend/api/database.py:1284 |
-| `zeno_conversations` | `ZenoConversation` | backend/api/database.py:1114 |
+| `wishlists` | `Wishlist` | backend/api/database.py:1291 |
+| `zeno_conversations` | `ZenoConversation` | backend/api/database.py:1121 |
 | `zeno_sessions` | `ZenoSession` | backend/api/models/zeno_session.py:27 |
-| `zeno_turns` | `ZenoTurn` | backend/api/database.py:1141 |
+| `zeno_turns` | `ZenoTurn` | backend/api/database.py:1148 |
 | `zetupay_payments` | `ZetuPayPayment` | backend/api/models/zetupay.py:52 |
 | `zetupay_transactions` | `ZetuPayTransaction` | backend/api/models/zetupay.py:81 |
 
@@ -1067,7 +1069,7 @@ of a change.
 - **ai_broker** — domains: categories, listings, pricing; core: circuit_breaker, config, cost_ledger, gemini, ml, rate_limit; database, security
 - **auction_ws** — core: auction_hub; security
 - **auctions** — domains: escrow; core: audit, config, event_catalog, events, money, reconciliation, timeutil; database, security
-- **auth** — domains: media, reviews, trust; core: account_status, activity, client_ip, config, email, events, fraud, geo, legal_documents, nudge_templates, presence, push_devices, rate_limit, sms, text_search, timeutil; database, security
+- **auth** — domains: media, reviews, trust; core: account_status, activity, client_ip, config, email, events, fraud, geo, guest_scope, legal_documents, nudge_templates, presence, push_devices, rate_limit, sms, text_search, timeutil; database, security
 - **buy_agent** — domains: ai_broker, categories, listings, premium, reviews; core: config, push, rate_limit; database, security
 - **categories** — database
 - **communication** — nothing outside itself
@@ -1088,7 +1090,7 @@ of a change.
 - **service_communications** — core: audit, client_ip, config, idempotency, observability, permissions, push_devices, rate_limit, timeutil, workers; database, security
 - **service_costs** — core: audit, config, cost_ledger, permissions, timeutil; database
 - **showcase** — domains: media, premium; core: config, hf_image_client, image_processing, rate_limit; database, security
-- **store_orders** — domains: escrow_directory, listings, media, stores; core: client_ip, config, conversation_reminders, notification_outbox, push_devices, rate_limit; database, security
+- **store_orders** — domains: escrow_directory, listings, media, stores; core: client_ip, config, conversation_reminders, notification_outbox, push_devices, rate_limit, timeutil; database, security
 - **stores** — domains: auth, categories, listings, media, payments, pricing, reviews, store_orders, trust; core: audit, client_ip, config, cost_ledger, gemini, geo, idempotency, mpesa_stk, presence, rate_limit, reconciliation, text_search, zetupay; database, security
 - **traders** — domains: listings, media, reviews, trust; core: geo, text_search; database, security
 - **trending** — domains: listings; database
@@ -1140,7 +1142,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ## Backend tests
 
-197 files in `backend/tests/`.
+201 files in `backend/tests/`.
 
 - `test_account_moderation.py` — Restriction, suspension and reinstatement, enforced by the backend.
 - `test_admin_additions.py` — Admin additions: SMS cost hook, timeseries, detail reads, users search.
@@ -1225,6 +1227,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_founding_sellers.py` — The founding-seller offer (PRICING.md §2; pricing/service.founding_discount).
 - `test_fraud.py` — BROKA - Fraud Engine Unit Tests (v3.0) Tests trust score computation and trust band classification.
 - `test_free_offers_once.py` — One free listing and one free store per person, however they post.
+- `test_guest_buyers.py` — Guest buyers (api/core/guest_scope.py): a storefront buyer who proves their number with a code and gives a name, and orders and messages st…
 - `test_idempotency.py` — Tests for the idempotency key guard.
 - `test_inbox_batched.py` — The inbox with its figures batched (api/core/inbox_threads.py).
 - `test_inbox_query_budget.py` — The inbox's database work must not grow with the number of conversations.
@@ -1267,6 +1270,8 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_online_stores_update.py` — Online-store update: excluded listing categories, '6 km from you' distances, and KES 40-a-listing-per-two-months pricing.
 - `test_ops_anomalies.py` — Operations anomalies: a flag for a real change, nothing for a normal day, and no verdict where the history or the samples are missing.
 - `test_ops_metrics.py` — Operations counters: what each process counts between samples.
+- `test_order_conversations.py` — An order's conversation is the buyer's store conversation (negotiate's store threads), not a second chat system: "Message the buyer" and "M…
+- `test_otp_codes_stay_private.py` — A one-time code is texted, never handed back (`debug_code`).
 - `test_otp_sms_retriever.py` — Covers the OTP SMS body built for Android's SMS Retriever API.
 - `test_password_hashing.py` — Password hashing: what bcrypt is given, and what it costs the event loop.
 - `test_password_reset.py` — Forgotten and changed passwords.
@@ -1310,6 +1315,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_store_listing_categories.py` — What an online store may hold (stores/categories.may_hold).
 - `test_store_order_rules.py` — The store-order rules on their own: the state machine, the payment-report rules, the money arithmetic and the notification wording.
 - `test_store_orders.py` — Store orders, end to end through the API: a buyer with no app signs in with an SMS code, sends a store an order request, the store confirms…
+- `test_store_orders_dashboard.py` — My Store -> Orders, as the app reads it (GET /stores/{id}/orders and orders/summary): every order under "All" whatever its status, whose mo…
 - `test_store_orders_migration.py` — The store-orders schema change on a database that predates it.
 - `test_store_plan_cover.py` — A store plan's places cover its owner's own listings (stores/plan_cover.py).
 - `test_store_rating.py` — Store rating, directory order, and the store insights endpoint.
@@ -1383,7 +1389,6 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 | `/start-selling` | `StartSellingScreen` |
 | `/store-chat` | `NegotiationScreen` |
 | `/store-explainer` | `StoreExplainerScreen` |
-| `/store-manage` | `MyStoreScreen` |
 | `/store-setup` | `StoreSetupScreen` |
 | `/store-view` | `StoreHomeScreen` |
 | `/terms` | `TermsScreen` |
@@ -1553,6 +1558,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `domain/models/store_order.dart` — Store orders, as the app reads them (backend api/domains/store_orders/): an order request a buyer sent a store, the store's answer, the buy…
 - `domain/models/store_product.dart` — A product in the owner's own store, as My Store manages it (GET /stores/{id}/manage/listings): the listing, whether buyers can see it, and…
 - `domain/models/store_reviews.dart` — A store's buyer reviews, as GET /stores/{id}/reviews returns them (backend/api/domains/stores/service.py: store_reviews).
+- `domain/order_attention.dart` — What waits on a store when its owner opens or resumes BROKA, and what the app has already told them.
 - `domain/store_categories.dart` — A store's category is one of BROKA's top-level categories (the home screen's category rail).
 - `domain/store_locator.dart` — BROKA — a live location fix, as the store screens ask for one.
 - `presentation/command_center/cc_charts.dart` — BROKA — the store command centre's charts.
@@ -1578,6 +1584,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `presentation/my_store_screen.dart` — My Store - the owner's command centre.
 - `presentation/my_store_settings.dart` — Settings
 - `presentation/nearby_stores_screen.dart` — BROKA — Stores near you
+- `presentation/order_attention_dialog.dart` — The popup a store's owner sees when they open or resume BROKA with orders waiting on them: one card for everything - how many orders need t…
 - `presentation/setup/store_setup_controller.dart` — State behind the store setup wizard and the store's settings pages.
 - `presentation/setup/store_setup_screen.dart` — Store setup: one question per screen, on the constellation background, with the draft kept on the phone after every change.
 - `presentation/setup/store_setup_steps.dart` — The pages of the store setup wizard.
@@ -2009,6 +2016,7 @@ Modules:
 - `web/src/lib/links.ts` — URLs the storefront builds: its own pages, links into the app, and link preview images.
 - `web/src/lib/messages.ts` — A conversation with a store as the website draws it: the messages in days, consecutive ones from the same side within a few minutes drawn a…
 - `web/src/lib/notifications.ts` — How the website tells someone about their orders and conversations, as the API describes it (backend api/domains/notifications/router.py):…
+- `web/src/lib/order-reads.ts` — Reading an order again while its page is open - and telling "the person looked" apart from "the page refreshed itself".
 - `web/src/lib/orders.ts` — Store orders as the API returns them (backend api/domains/store_orders/), and the words the storefront puts beside them.
 - `web/src/lib/push-client.ts` — Browser notifications on the storefront (the Push API, through the service worker at /store/sw.js - lib/service-worker.ts).
 - `web/src/lib/ratings.ts` — The storefront's rating scales, in one place.
@@ -2110,7 +2118,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Store orders and conversations reach people without the app: texts from Zeno, browser notifications, a reminder when nobody answers, and th…
+- `CHANGES.md` — Guest buyers, codes that stay private, the buyer's text after an acceptance, order conversations, and an orders dashboard that opens on eve…
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
