@@ -62,8 +62,20 @@ describe('who is signed in', () => {
       [api('/auth/me')]: json({ id: 'u1', name: 'Amina', phone: '+254712345678', email: 'a@b.co', password_hash: 'x' }),
     })
     const res = await readSession(request('/api/stores/session', { cookies: { broka_at: 'tok' } }))
-    expect(await res.json()).toEqual({ signed_in: true, user: { id: 'u1', name: 'Amina', phone: '+254712345678' } })
+    expect(await res.json()).toEqual({
+      signed_in: true,
+      user: { id: 'u1', name: 'Amina', phone: '+254712345678', guest: false },
+    })
     expect(to(api('/auth/me'))[0]!.headers.authorization).toBe('Bearer tok')
+  })
+
+  it('says when the buyer is a guest, so the pages can say how to keep their orders', async () => {
+    stubFetch({ [api('/auth/me')]: json({ id: 'u2', name: 'Achieng', phone: '+254733000111', is_guest: true }) })
+    const res = await readSession(request('/api/stores/session', { cookies: { broka_at: 'tok' } }))
+    expect(await res.json()).toEqual({
+      signed_in: true,
+      user: { id: 'u2', name: 'Achieng', phone: '+254733000111', guest: true },
+    })
   })
 
   it('renews an expired access token once with the refresh cookie, and passes the new cookies on', async () => {
@@ -296,7 +308,10 @@ describe('creating the account for a verified number', () => {
         privacy_version: PRIVACY_VERSION,
       },
     })
-    expect(await res.json()).toEqual({ signed_in: true, user: { id: 'u9', name: 'Amina Wanjiru', phone: '+254722000111' } })
+    expect(await res.json()).toEqual({
+      signed_in: true,
+      user: { id: 'u9', name: 'Amina Wanjiru', phone: '+254722000111', guest: false },
+    })
     expect(cookie(res, 'broka_at')).toContain('broka_at=A')
     // The proof of the phone has done its job.
     expect(cookie(res, 'broka_pv')).toMatch(/Max-Age=0/i)

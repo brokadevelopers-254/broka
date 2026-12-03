@@ -103,6 +103,21 @@ async def _buyer(client, name: str = "Amina Wanjiku") -> tuple[str, str]:
     return reg.json()["user_id"], reg.json()["access_token"]
 
 
+async def _app_buyer(client, name: str = "Chat Buyer") -> tuple[str, str]:
+    """(user_id, token): a buyer who signed up in the app. Chat deals are made
+    in the app, by an account: a web buyer is a guest (api/core/guest_scope.py),
+    whose token reaches only orders and store conversations."""
+    phone = f"0700{next(_phones):06d}"
+    req = await client.post("/auth/otp/request", json={"phone": phone})
+    verify = await client.post("/auth/otp/verify", json={"phone": phone, "code": req.json()["debug_code"]})
+    reg = await client.post("/auth/register", json={
+        "phone_verify_token": verify.json()["phone_verify_token"], "name": name,
+        "password": "BuyerPass123!", "lat": -1.286, "lng": 36.817, "legal_acceptance": legal_payload(),
+    })
+    assert reg.status_code == 201, reg.text
+    return reg.json()["user_id"], reg.json()["access_token"]
+
+
 async def _listing(client, token: str, store_id: str, *, name: str = "Samsung A15 phone",
                    price: float = 12500, quantity=None) -> str:
     body = {
@@ -1346,7 +1361,7 @@ async def _waits_on_a_lock(task: asyncio.Task, timeout: float = 15.0) -> bool:
 async def _paid_chat_deal(client, listing_id: str, quantity: int = 1) -> tuple[str, str]:
     """(deal_id, buyer token): a chat deal for `quantity` units, paid the
     legacy way (no E-Confirm escrow), its buyer about to confirm delivery."""
-    chat_id, chat_token = await _buyer(client, name="Paying Chat Buyer")
+    chat_id, chat_token = await _app_buyer(client, name="Paying Chat Buyer")
     deal = await _finalize(client, chat_token, chat_id, listing_id, quantity=quantity)
     assert deal.status_code == 201, deal.text
     await _set_deal(deal.json()["deal_id"], DealStatus.paid)
@@ -1398,14 +1413,14 @@ class TestCrossChannelStock:
         oid = (await _order(client, buyer_token, store_id, lid, quantity=2))["id"]
         assert (await _post(client, seller_token, f"/orders/{oid}/accept")).status_code == 200
 
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         r = await _finalize(client, chat_token, chat_id, lid, quantity=2)
         # It used to be allowed: finalize_deal counted chat deals only.
         assert r.status_code == 409 and r.json()["detail"] == "Only 1 left - this deal can be for 1 at most."
         assert (await _finalize(client, chat_token, chat_id, lid, quantity=1)).status_code == 201
 
         # The last unit is gone on both channels now.
-        late_id, late_token = await _buyer(client, name="Late Chat Buyer")
+        late_id, late_token = await _app_buyer(client, name="Late Chat Buyer")
         r = await _finalize(client, late_token, late_id, lid, quantity=1)
         assert r.status_code == 409 and r.json()["detail"] == "This listing is sold out."
         late = await _submit(client, late_token, store_id, [{"listing_id": lid, "quantity": 1}])
@@ -1426,7 +1441,7 @@ class TestCrossChannelStock:
         await _track(client, seller_token, store_id, lid, 2)
         _, buyer_token = await _buyer(client)
         oid = (await _order(client, buyer_token, store_id, lid, quantity=2))["id"]
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         assert (await _finalize(client, chat_token, chat_id, lid, quantity=1)).status_code == 201
 
         r = await _post(client, seller_token, f"/orders/{oid}/accept")
@@ -1442,7 +1457,7 @@ class TestCrossChannelStock:
         _, third_token = await _buyer(client, name="Third Buyer")
         late = await _submit(client, third_token, store_id, [{"listing_id": lid, "quantity": 1}])
         assert late.json()["detail"]["code"] == "ORDER_ITEM_OUT_OF_STOCK"
-        third_chat_id, third_chat_token = await _buyer(client, name="Third Chat Buyer")
+        third_chat_id, third_chat_token = await _app_buyer(client, name="Third Chat Buyer")
         r = await _finalize(client, third_chat_token, third_chat_id, lid, quantity=1)
         assert r.status_code == 409 and r.json()["detail"] == "This listing is sold out."
 
@@ -1467,7 +1482,7 @@ class TestCrossChannelStock:
             await _track(client, seller_token, store_id, lid, 1)
         _, buyer_token = await _buyer(client)
         oid = (await _order(client, buyer_token, store_id, lid, quantity=1))["id"]
-        chat_id, chat_token = await _buyer(client, name="Racing Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Racing Chat Buyer")
 
         counting = asyncio.Event()
         go_on = asyncio.Event()
@@ -1642,7 +1657,7 @@ class TestCrossChannelStock:
             # person to settle with the store - and nobody else can be sold it.
             assert (shelf.total, shelf.taken) == (1, 2)
             assert await _stock_conflicts(lid) == 1
-            late_id, late_token = await _buyer(client, name="Late Chat Buyer")
+            late_id, late_token = await _app_buyer(client, name="Late Chat Buyer")
             assert (await _finalize(client, late_token, late_id, lid)).status_code == 409
             late = await _submit(client, late_token, store_id, [{"listing_id": lid, "quantity": 1}])
             assert late.status_code == 409, late.text
@@ -1657,7 +1672,7 @@ class TestCrossChannelStock:
         _, buyer_token = await _buyer(client)
         oid = (await _order(client, buyer_token, store_id, lid))["id"]
         assert (await _post(client, seller_token, f"/orders/{oid}/accept")).status_code == 200
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         r = await _finalize(client, chat_token, chat_id, lid)
         # It used to be allowed: an uncounted product reserved nothing.
         assert r.status_code == 409 and r.json()["detail"] == "This listing is sold out."
@@ -1693,7 +1708,7 @@ class TestCrossChannelStock:
         lapsing = (await _order(client, buyer_token, store_id, lid, quantity=1))["id"]
         for oid in (cancelled, lapsing):
             assert (await _post(client, seller_token, f"/orders/{oid}/accept")).status_code == 200
-        first_id, first_token = await _buyer(client, name="First Chat Buyer")
+        first_id, first_token = await _app_buyer(client, name="First Chat Buyer")
         assert (await _finalize(client, first_token, first_id, lid)).status_code == 409
 
         await _post(client, buyer_token, f"/orders/{cancelled}/cancel", {"reason": "Found it nearby"})
@@ -1704,7 +1719,7 @@ class TestCrossChannelStock:
             await db.execute(update(StoreOrder).where(StoreOrder.id == lapsing)
                              .values(expires_at=datetime.utcnow() - timedelta(minutes=1)))
             await db.commit()
-        second_id, second_token = await _buyer(client, name="Second Chat Buyer")
+        second_id, second_token = await _app_buyer(client, name="Second Chat Buyer")
         assert (await _finalize(client, second_token, second_id, lid)).status_code == 409
         async with db_module.AsyncSessionLocal() as db:
             assert await service.expire_due(db)
@@ -1729,7 +1744,7 @@ class TestCrossChannelStock:
         await _post(client, buyer_token, f"/orders/{oid}/received")
         assert tuple(await _listing_row(lid)) == (3, 0)
 
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         deal = await _finalize(client, chat_token, chat_id, lid, quantity=1)
         assert deal.status_code == 201
         before = await _owner_product(client, seller_token, store_id, lid)
@@ -1755,7 +1770,7 @@ class TestCrossChannelStock:
         _, seller_token, store_id = await _seller(client)
         lid = await _listing(client, seller_token, store_id, quantity=1)
         await _track(client, seller_token, store_id, lid, 1)
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         deal = await _finalize(client, chat_token, chat_id, lid)
         assert deal.status_code == 201
         _, buyer_token = await _buyer(client)
@@ -1768,7 +1783,7 @@ class TestCrossChannelStock:
         assert (await _post(client, seller_token, f"/orders/{oid}/accept")).status_code == 200
         await _post(client, buyer_token, f"/orders/{oid}/cancel")
 
-        second_id, second_token = await _buyer(client, name="Second Chat Buyer")
+        second_id, second_token = await _app_buyer(client, name="Second Chat Buyer")
         again = await _finalize(client, second_token, second_id, lid)
         assert again.status_code == 201
         await _set_deal(again.json()["deal_id"], DealStatus.cancelled)
@@ -1783,7 +1798,7 @@ class TestCrossChannelStock:
         _, seller_token, store_id = await _seller(client)
         lid = await _listing(client, seller_token, store_id, quantity=1)
         await _track(client, seller_token, store_id, lid, 1)
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         deal = await _finalize(client, chat_token, chat_id, lid)
         assert deal.status_code == 201
         assert (await client.get(f"/listings/{lid}")).json()["available_quantity"] == 1
@@ -1803,7 +1818,7 @@ class TestCrossChannelStock:
         _, buyer_token = await _buyer(client)
         oid = (await _order(client, buyer_token, store_id, lid, quantity=2))["id"]
         await _post(client, seller_token, f"/orders/{oid}/accept")
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         assert (await _finalize(client, chat_token, chat_id, lid, quantity=1)).status_code == 201
 
         controls = (await client.patch(f"/stores/{store_id}/manage/listings/{lid}/stock",
@@ -1825,7 +1840,7 @@ class TestCrossChannelStock:
         # Exactly 2, on either channel.
         r = await _submit(client, buyer_token, store_id, [{"listing_id": lid, "quantity": 3}])
         assert r.json()["detail"]["code"] == "ORDER_ITEM_QUANTITY" and r.json()["detail"]["available"] == 2
-        other_id, other_token = await _buyer(client, name="Other Chat Buyer")
+        other_id, other_token = await _app_buyer(client, name="Other Chat Buyer")
         r = await _finalize(client, other_token, other_id, lid, quantity=3)
         assert r.status_code == 409 and "Only 2 left" in r.json()["detail"]
         second = (await _order(client, buyer_token, store_id, lid, quantity=2))["id"]
@@ -1849,7 +1864,7 @@ class TestCrossChannelStock:
         _, buyer_token = await _buyer(client)
         oid = (await _order(client, buyer_token, store_id, lid, quantity=2))["id"]
         await _post(client, seller_token, f"/orders/{oid}/accept")
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         assert (await _finalize(client, chat_token, chat_id, lid, quantity=1)).status_code == 201
 
         product = await _owner_product(client, seller_token, store_id, lid)
@@ -1865,7 +1880,7 @@ class TestCrossChannelStock:
         # Exactly 1, on either channel.
         r = await _submit(client, buyer_token, store_id, [{"listing_id": lid, "quantity": 2}])
         assert r.json()["detail"]["code"] == "ORDER_ITEM_QUANTITY" and r.json()["detail"]["available"] == 1
-        other_id, other_token = await _buyer(client, name="Other Chat Buyer")
+        other_id, other_token = await _app_buyer(client, name="Other Chat Buyer")
         r = await _finalize(client, other_token, other_id, lid, quantity=2)
         assert r.status_code == 409 and "Only 1 left" in r.json()["detail"]
 
@@ -1891,7 +1906,7 @@ class TestStockTrackingToggle:
         assert (s["stock_tracked"], s["quantity"], s["stock_reserved"], s["available_quantity"]) == (False, 3, 2, 1)
         assert tuple(await _listing_row(lid)) == (3, 2)
         # A chat deal can't take the order's units...
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         r = await _finalize(client, chat_token, chat_id, lid, quantity=2)
         assert r.status_code == 409 and r.json()["detail"] == "Only 1 left - this deal can be for 1 at most."
         assert (await _finalize(client, chat_token, chat_id, lid, quantity=1)).status_code == 201
@@ -1901,7 +1916,7 @@ class TestStockTrackingToggle:
         await _post(client, seller_token, f"/orders/{oid}/dispatch")
         await _post(client, seller_token, f"/orders/{oid}/delivered")
         assert tuple(await _listing_row(lid)) == (3, 0)
-        other_id, other_token = await _buyer(client, name="Other Chat Buyer")
+        other_id, other_token = await _app_buyer(client, name="Other Chat Buyer")
         r = await _finalize(client, other_token, other_id, lid)
         assert r.status_code == 409 and r.json()["detail"] == "This listing is sold out."
         public = (await client.get(f"/listings/{lid}")).json()
@@ -1942,7 +1957,7 @@ class TestStockTrackingToggle:
         line = (await client.get(f"/orders/{oid}", headers=_auth(seller_token))).json()["items"][0]
         assert (line["reserved_quantity"], line["stock_state"]) == (2, "reserved")
         # A chat deal can't take the order's units...
-        chat_id, chat_token = await _buyer(client, name="Chat Buyer")
+        chat_id, chat_token = await _app_buyer(client, name="Chat Buyer")
         r = await _finalize(client, chat_token, chat_id, lid, quantity=3)
         assert r.status_code == 409 and "Only 2 left" in r.json()["detail"]
         # ...and handing the order over takes them off once.
@@ -1957,10 +1972,10 @@ class TestStockTrackingToggle:
     async def test_switching_counting_keeps_what_deals_and_orders_hold_and_sold(self, client):
         _, seller_token, store_id = await _seller(client)
         lid = await _listing(client, seller_token, store_id, quantity=6)
-        sold_id, sold_token = await _buyer(client, name="Paid Chat Buyer")
+        sold_id, sold_token = await _app_buyer(client, name="Paid Chat Buyer")
         sold = await _finalize(client, sold_token, sold_id, lid, quantity=1)
         await _set_deal(sold.json()["deal_id"], DealStatus.released)
-        open_id, open_token = await _buyer(client, name="Open Chat Buyer")
+        open_id, open_token = await _app_buyer(client, name="Open Chat Buyer")
         assert (await _finalize(client, open_token, open_id, lid, quantity=1)).status_code == 201
         # And a store order handed over while not counted.
         _, buyer_token = await _buyer(client)

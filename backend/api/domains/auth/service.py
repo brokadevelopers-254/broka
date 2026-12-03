@@ -36,6 +36,7 @@ from api.security import (
 )
 from api.core import activity
 from api.core.account_status import ensure_not_suspended
+from api.core.guest_scope import access_claims
 from api.core.events import publish, UserRegistered, UserLoggedIn
 from api.core.config import settings
 from api.core.geo import haversine_km, round_distance_km
@@ -214,7 +215,11 @@ class AuthService:
         phone = _normalize_phone(phone)
         if purpose == OtpPurpose.registration:
             existing = await self.repo.get_by_phone(phone)
-            if existing:
+            # A guest's number (someone who only ever ordered on the website)
+            # may register: proving it with this code is what brings the
+            # guest's orders and conversations into the new account
+            # (register() below).
+            if existing and not existing.is_guest:
                 raise HTTPException(status_code=409, detail="This phone number is already registered")
 
         code = "".join(secrets.choice("0123456789") for _ in range(settings.otp_length))
@@ -289,7 +294,9 @@ class AuthService:
         user.last_seen = datetime.utcnow()
         session_id = await activity.open_session(self.db, user.id)
         await self.db.commit()
-        token = create_access_token({"sub": user.id, "sid": session_id})
+        # A full account is signed in as itself; a guest gets a guest's
+        # session (api/core/guest_scope.py), whichever device this is.
+        token = create_access_token(access_claims(user.id, session_id, is_guest=user.is_guest))
         refresh_token = await self._issue_refresh_token(user.id, session_id)
         await publish(UserLoggedIn(user_id=user.id))
         return {
@@ -302,6 +309,7 @@ class AuthService:
             "name": user.name,
             "phone": user.phone,
             "account_type": user.account_type.value if user.account_type else "buyer",
+            "is_guest": bool(user.is_guest),
         }
 
     async def register_with_verified_phone(
@@ -309,14 +317,16 @@ class AuthService:
         age_confirmed: bool, terms_accepted: bool, privacy_acknowledged: bool,
         terms_version: str, privacy_version: str,
     ) -> dict:
-        """A buyer account for a number /otp/sign-in/verify just proved.
+        """A guest buyer for a number /otp/sign-in/verify just proved.
 
         The same register() every signup goes through - legal acceptance
         checked first and recorded with the account, the phone taken from
         the signed token - with no password the person knows: a random one
-        is hashed and thrown away, so the account signs in with SMS codes
-        until its owner sets a password through "Forgot password". No
-        location either; it stays unset until a screen that uses it asks."""
+        is hashed and thrown away, so the guest signs in with SMS codes. No
+        location either. A guest reaches only their own orders and store
+        conversations (api/core/guest_scope.py) until they register in the
+        app with this number, or set a password through "Forgot password" -
+        either way the same account, so their history stays theirs."""
         clean_name = " ".join((name or "").split())
         if len(clean_name) < 2:
             raise HTTPException(status_code=400, detail="Enter your name.")
@@ -327,6 +337,7 @@ class AuthService:
             lng=None,
             phone_verify_token=phone_verify_token,
             account_type="buyer",
+            guest=True,
             age_confirmed=age_confirmed,
             terms_accepted=terms_accepted,
             privacy_acknowledged=privacy_acknowledged,
@@ -386,6 +397,10 @@ class AuthService:
         # The SMS code just proved the number, for an account that may have
         # skipped verifying it at signup.
         user.phone_verified = True
+        # A guest who sets a password is a full account from now on: the
+        # code proved the number, and their Terms acceptance is on record
+        # from when they became a guest.
+        user.is_guest = False
         user.last_seen = datetime.utcnow()
         return await self._fresh_session_after_password_change(user)
 
@@ -415,7 +430,7 @@ class AuthService:
         await revoke_all_refresh_tokens(self.db, user.id)
         session_id = await activity.open_session(self.db, user.id)
         await self.db.commit()
-        token = create_access_token({"sub": user.id, "sid": session_id})
+        token = create_access_token(access_claims(user.id, session_id, is_guest=user.is_guest))
         refresh_token = await self._issue_refresh_token(user.id, session_id)
         return {
             "ok": True,
@@ -525,6 +540,8 @@ class AuthService:
         # the router cannot forget to pass them without a TypeError at start
         # rather than a silently accepted signup.
         *,
+        # A storefront guest (register_with_verified_phone), not a full account.
+        guest: bool = False,
         age_confirmed: bool,
         terms_accepted: bool,
         privacy_acknowledged: bool,
@@ -581,8 +598,20 @@ class AuthService:
             phone = _normalize_phone(phone)
 
         existing = await self.repo.get_by_phone(phone)
+        # Registering with a guest's number makes that guest's own row the
+        # full account, so their orders and conversations stay theirs (the
+        # same user id). Only with the number proven by a code just now: a
+        # typed number must never be a way into someone's order history.
+        claiming = None
         if existing:
-            raise HTTPException(status_code=409, detail="This phone number is already registered")
+            if guest or not existing.is_guest:
+                raise HTTPException(status_code=409, detail="This phone number is already registered")
+            if not phone_verified:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This number has orders on BROKA. Verify it with an SMS code to bring them into your account.",
+                )
+            claiming = existing
 
         # Same precedence rule as the phone above: a proven address always
         # wins over a typed one, so a verified email can never be swapped for
@@ -602,7 +631,7 @@ class AuthService:
 
         if email:
             existing_email = await self.repo.get_by_email(email)
-            if existing_email:
+            if existing_email and (claiming is None or existing_email.id != claiming.id):
                 raise HTTPException(status_code=409, detail="That email is already in use")
 
         # Unrecognised values fall back to a buyer account rather than
@@ -678,31 +707,34 @@ class AuthService:
             ),
         ]
 
+        fields = dict(
+            name=name.strip(),
+            # Normalised through the same allow-list the rest of the app
+            # reads. An unrecognised value is stored as NULL rather than
+            # rejected: gender is optional, and failing a registration over
+            # a malformed optional field would be a worse outcome than
+            # treating it as undisclosed.
+            gender=_normalise_gender(gender),
+            nickname=nickname.strip() if nickname else None,
+            phone_verified=phone_verified,
+            email=email,
+            email_verified=email_verified,
+            password_hash=pw_hash,
+            lat=lat,
+            lng=lng,
+            profile_photo=profile_photo,
+            account_type=resolved_account_type,
+            seller_tier=resolved_seller_tier,
+            **biz,
+        )
         try:
-            user = await self.repo.create_with_legal_acceptances(
-                acceptances,
-                name=name.strip(),
-                # Normalised through the same allow-list the rest of the app
-                # reads. An unrecognised value is stored as NULL rather than
-                # rejected: gender is optional, and failing a registration over
-                # a malformed optional field would be a worse outcome than
-                # treating it as undisclosed.
-                gender=_normalise_gender(gender),
-                nickname=nickname.strip() if nickname else None,
-                phone=phone,
-                phone_verified=phone_verified,
-                email=email,
-                email_verified=email_verified,
-                password_hash=pw_hash,
-                lat=lat,
-                lng=lng,
-                profile_photo=profile_photo,
-                is_admin=is_admin,
-                trust_score=100,
-                account_type=resolved_account_type,
-                seller_tier=resolved_seller_tier,
-                **biz,
-            )
+            if claiming is not None:
+                user = await self._claim_guest(claiming, acceptances, is_admin=is_admin, **fields)
+            else:
+                user = await self.repo.create_with_legal_acceptances(
+                    acceptances, phone=phone, is_admin=is_admin, trust_score=100,
+                    is_guest=guest, **fields,
+                )
         except IntegrityError as exc:
             # A concurrent request took this phone or email between the check
             # above and the insert. The whole transaction - user and all
@@ -715,7 +747,7 @@ class AuthService:
 
         session_id = await activity.open_session(self.db, user.id)
         await self.db.commit()
-        token = create_access_token({"sub": user.id, "sid": session_id})
+        token = create_access_token(access_claims(user.id, session_id, is_guest=user.is_guest))
         refresh_token = await self._issue_refresh_token(user.id, session_id)
         await publish(UserRegistered(user_id=user.id, email=user.email or "", name=user.name))
         return {
@@ -730,7 +762,46 @@ class AuthService:
             "account_type": user.account_type.value,
             "seller_tier": user.seller_tier.value if user.seller_tier else None,
             "profile_photo": user.profile_photo,
+            "is_guest": bool(user.is_guest),
+            # The number's guest orders and conversations are this account's.
+            "claimed_guest": claiming is not None,
         }
+
+    async def _claim_guest(self, guest_row, acceptances: list, *, is_admin: bool, **fields):
+        """A guest's own row becomes the full account, in one commit.
+
+        The same user id, so everything the guest did - orders, store
+        conversations, notification choices, browsers - is the new account's
+        with nothing copied. The declarations are recorded once per document
+        revision: one the guest already accepted is not written again (the
+        evidence keeps its first moment), a newer revision gets its own row.
+        A failure rolls the whole claim back and leaves the guest as it was."""
+        from sqlalchemy import select
+
+        recorded = set((await self.db.execute(
+            select(LegalAcceptance.acceptance_type, LegalAcceptance.document_version)
+            .where(LegalAcceptance.user_id == guest_row.id)
+        )).all())
+        try:
+            for key, value in fields.items():
+                setattr(guest_row, key, value)
+            if fields.get("profile_photo"):
+                # Converted to an image asset again by the media backfill.
+                guest_row.profile_photo_id = None
+            guest_row.is_admin = bool(guest_row.is_admin or is_admin)
+            guest_row.is_guest = False
+            for acceptance in acceptances:
+                if (acceptance.acceptance_type, acceptance.document_version) in recorded:
+                    continue
+                acceptance.user_id = guest_row.id
+                self.db.add(acceptance)
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+        await self.db.refresh(guest_row)
+        logger.info("[auth] GUEST_CLAIMED user=%s", guest_row.id)
+        return guest_row
 
     # ── Login: phone + password/biometric ────────────────────────────────────
 
@@ -750,7 +821,7 @@ class AuthService:
         session_id = await activity.open_session(self.db, user.id)
         await self.db.commit()
 
-        token = create_access_token({"sub": user.id, "sid": session_id})
+        token = create_access_token(access_claims(user.id, session_id, is_guest=user.is_guest))
         refresh_token = await self._issue_refresh_token(user.id, session_id)
         await publish(UserLoggedIn(user_id=user.id))
         return {
@@ -1087,6 +1158,9 @@ class AuthService:
             "phone": user.phone,
             "phone_verified": user.phone_verified,
             "account_type": user.account_type.value if user.account_type else "buyer",
+            # A storefront guest (api/core/guest_scope.py): orders and store
+            # conversations only, until they register with this number.
+            "is_guest": bool(getattr(user, "is_guest", False)),
             "business_name": user.business_name,
             "business_category": user.business_category,
             "business_location": user.business_location,

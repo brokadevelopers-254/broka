@@ -42,7 +42,10 @@ export async function POST(req: NextRequest) {
   await endPreviousSession(req)
   const d = (result.data ?? {}) as Record<string, unknown>
   return withCookies(
-    NextResponse.json({ signed_in: true, user: { id: d.user_id ?? null, name: d.name ?? null, phone: d.phone ?? null } }),
+    NextResponse.json({
+      signed_in: true,
+      user: { id: d.user_id ?? null, name: d.name ?? null, phone: d.phone ?? null, guest: d.is_guest === true },
+    }),
     signedIn(d),
   )
 }

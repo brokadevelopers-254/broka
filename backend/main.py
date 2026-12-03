@@ -202,6 +202,14 @@ app = FastAPI(
 from api.core.account_status import AccountStatusMiddleware  # noqa: E402
 app.add_middleware(AccountStatusMiddleware)
 
+# ── Guest buyers ──────────────────────────────────────────────────────────────
+# A guest's access token reaches only the routes in api/core/guest_scope.py
+# GUEST_ROUTES - their own orders, store conversations and notification
+# choices - and no WebSocket. Inside CORS and observability, like the
+# suspension check above, so its refusals are answered and logged the same way.
+from api.core.guest_scope import GuestScopeMiddleware  # noqa: E402
+app.add_middleware(GuestScopeMiddleware)
+
 # ── Observability (Sentry + request IDs + latency logging + Prometheus) ───────
 init_observability(app)
 

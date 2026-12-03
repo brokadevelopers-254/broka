@@ -183,11 +183,26 @@ async def _reply(client, seller, buyer, content="Yes, KES 300 to Thika.", listin
 
 
 async def _buyer_says(client, buyer, seller, content, listing_id=None):
-    body = {"sender_role": "buyer", "sender_id": buyer["id"], "content": content}
-    body.update({"listing_id": listing_id} if listing_id else {"store_id": seller["store_id"]})
-    resp = await client.post("/negotiate/direct-message", json=body, headers=_auth(buyer["token"]))
-    assert resp.status_code == 200, resp.text
-    return resp.json()["message"]
+    """The buyer writes again in the store's conversation, as the website
+    sends it: through the store's enquiries (the same chat engine). A web
+    buyer is a guest (api/core/guest_scope.py), whose token reaches no other
+    way of writing."""
+    return await _ask(client, buyer, seller, content, listing_id=listing_id)
+
+
+async def _app_buyer(client, name: str = "Brian Otieno") -> dict:
+    """A buyer who signed up in the app (a password, a location): chats about
+    listings outside stores and unsending a message are the app's."""
+    phone = f"0700{next(_phones):06d}"
+    req = await client.post("/auth/otp/request", json={"phone": phone})
+    verify = await client.post("/auth/otp/verify", json={"phone": phone, "code": req.json()["debug_code"]})
+    reg = await client.post("/auth/register", json={
+        "phone_verify_token": verify.json()["phone_verify_token"], "name": name,
+        "password": "BuyerPass123!", "lat": -1.286, "lng": 36.817, "legal_acceptance": legal_payload(),
+    })
+    assert reg.status_code == 201, reg.text
+    return {"id": reg.json()["user_id"], "token": reg.json()["access_token"],
+            "refresh": reg.json()["refresh_token"], "phone": reg.json()["phone"]}
 
 
 # ── The clock ───────────────────────────────────────────────────────────────
@@ -812,14 +827,17 @@ class TestConversationReminders:
     async def test_chats_outside_stores_keep_the_availability_nudge_only(self, client, sms):
         seller = await _seller(client)
         lid = await _listing(client, seller, store=False, name="Old bicycle")
-        buyer = await _buyer(client)
-        await _buyer_says(client, buyer, seller, "Is the bicycle available?", listing_id=lid)
+        buyer = await _app_buyer(client)
+        resp = await client.post("/negotiate/direct-message", json={
+            "sender_role": "buyer", "sender_id": buyer["id"], "content": "Is the bicycle available?",
+            "listing_id": lid}, headers=_auth(buyer["token"]))
+        assert resp.status_code == 200, resp.text
         assert await _reminders(conversation_reminders.conversation_key(lid, None, buyer["id"])) == []
 
     @pytest.mark.asyncio
     async def test_an_unsent_message_is_no_longer_waiting(self, client, sms):
         seller = await _seller(client)
-        buyer = await _buyer(client)
+        buyer = await _app_buyer(client)
         asked = await _ask(client, buyer, seller, "Wrong shop, sorry")
         gone = await client.delete(f"/negotiate/message/{asked['id']}", headers=_auth(buyer["token"]))
         assert gone.status_code == 200, gone.text

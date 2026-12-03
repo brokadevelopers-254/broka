@@ -114,7 +114,7 @@ describe('SignInPanel', () => {
     }
   })
 
-  it('a new number gives a name and accepts the Terms before an account exists - nothing ticked for them', async () => {
+  it('a new number gives a name and accepts the Terms, and continues as a guest - nothing ticked for them', async () => {
     const stub = stubFetch({
       '/api/stores/session/code': json({ account_exists: false }),
       '/api/stores/session/verify': json({ signed_in: false, needs_account: true }),
@@ -127,7 +127,10 @@ describe('SignInPanel', () => {
     await screen.findByLabelText('Code')
     type('Code', '123456')
     click('Continue')
-    expect(await screen.findByRole('heading', { name: 'Create your BROKA account' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Continue as a guest' })).toBeTruthy()
+    // No password, no registration: a name and the declarations.
+    expect(screen.queryByLabelText(/password/i)).toBeNull()
+    expect(screen.getByText(/No password or BROKA account needed/)).toBeTruthy()
 
     // The documents are linked, and open in their own tab so the form stays.
     const terms = screen.getByRole('link', { name: 'Terms of Use and Service' })
@@ -138,14 +141,14 @@ describe('SignInPanel', () => {
 
     // A name alone is not enough.
     type('Your name', 'Amina Wanjiru')
-    click('Create account and continue')
-    expect((await screen.findByRole('alert')).textContent).toBe('Tick all three boxes to create your account.')
+    click('Continue')
+    expect((await screen.findByRole('alert')).textContent).toBe('Tick all three boxes to continue.')
     expect(stub.to('/api/stores/session/account')).toHaveLength(0)
 
     fireEvent.click(screen.getByLabelText('I am at least 18 years old.'))
     fireEvent.click(screen.getByLabelText(/I agree to BROKA/))
     fireEvent.click(screen.getByLabelText(/I have read BROKA/))
-    click('Create account and continue')
+    click('Continue')
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(SIGNED_IN.user))
     expect(stub.to('/api/stores/session/account')[0]!.body).toEqual({
       name: 'Amina Wanjiru',
@@ -175,7 +178,7 @@ describe('SignInPanel', () => {
     fireEvent.click(screen.getByLabelText('I am at least 18 years old.'))
     fireEvent.click(screen.getByLabelText(/I agree to BROKA/))
     fireEvent.click(screen.getByLabelText(/I have read BROKA/))
-    click('Create account and continue')
+    click('Continue')
     expect((await screen.findByRole('alert')).textContent).toBe('Verify your phone number again to continue.')
     expect(screen.getByLabelText('Phone number')).toBeTruthy()
   })

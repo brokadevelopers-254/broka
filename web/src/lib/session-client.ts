@@ -13,6 +13,8 @@ export interface SessionUser {
   id: string | null
   name: string | null
   phone: string | null
+  /** A guest: their orders and store messages, no BROKA account yet. */
+  guest?: boolean
 }
 
 export type SessionState =

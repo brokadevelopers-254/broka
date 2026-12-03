@@ -277,8 +277,8 @@ Shown only when the store payload has `orders_enabled: true`; otherwise every
 page keeps the app handoff (the production default).
 
 - **Sign-in by SMS code**, through `POST /auth/otp/sign-in/{request,verify,register}`.
-  An existing account is signed in; a new number gets a passwordless buyer
-  account after a name and the same legal declarations as the app
+  An existing account is signed in; a new number becomes a **guest** (§13)
+  after a name and the same legal declarations as the app
   (`OtpPurpose.sign_in` codes can't register or reset a password, and the
   other purposes' codes can't sign in). The Terms and Privacy text shown is
   the app's own (`web/src/lib/legal-text.ts`, checked against
@@ -525,3 +525,47 @@ On a development API (`STORE_ORDERS_ENABLED` on by default):
   `LEGAL_STORE_ORDERS_PROPOSAL.md` for legal review. The Terms are unchanged
   (revision `2026-10-12`) until it is approved; store orders should not go
   live in production before then.
+
+## 13. Guest buyers (2026-12-03)
+
+A buyer can discover a product, prove their number, message the store, order
+and follow the order without a BROKA account (`api/core/guest_scope.py`).
+
+| Step | What happens |
+|---|---|
+| Browse | No sign-in. Store pages and products are public reads. |
+| Message or check out | The storefront asks for the phone number and texts a code (§7). |
+| An existing BROKA number | Signed in to that account, as before - a full account's session. |
+| A new number | A name and the three declarations (`LEGAL_ACCEPTANCE.md`), then a **guest**: a `users` row with `is_guest`, the number verified, a random password nobody knows, no location. |
+| Afterwards | One session (httpOnly cookies, §7) serves the messages and the checkout alike - no second code. It renews itself for `REFRESH_TOKEN_EXPIRE_DAYS`; once it runs out, or on another device, the code is asked again. |
+
+**What a guest's session reaches.** Every access token issued to a guest
+carries `gst: 1`, from `users.is_guest` at sign-in and at every renewal.
+`GuestScopeMiddleware` refuses that token everywhere except `GUEST_ROUTES`:
+their orders (`/orders...`, each answered only to its buyer or its store's
+owner), questions to a store (`/stores/{id}/enquiries`), their own threads'
+history and read receipts and their inbox (`/negotiate/...`, scoped to the
+caller), `/notifications/...`, `/auth/me` and signing out. Anything else is
+`403 GUEST_ACCOUNT`, and every WebSocket is refused. A route added later is
+closed to guests until it is listed. A guest owns no store and makes no chat
+deal, listing, review or payment.
+
+**Keeping the history.** Registering in the app with the guest's number,
+proven with a registration code, makes the guest's own row the full account
+(`auth/service._claim_guest`): the same user id, so the orders, conversations,
+notification choices and browsers are the account's with nothing copied. The
+app's sign-up needs no change - `/auth/otp/request` no longer answers "already
+registered" for a guest's number, and `/auth/register` answers with
+`claimed_guest: true`. Declarations already on record are not written twice. A
+typed, unproven number claims nothing (409). Setting a password through
+"Forgot password" does the same. A guest's web session renews as the full
+account afterwards.
+
+**Never by reference alone.** A text's link (`/store/order/<reference>`) and
+an order's page open only for the signed-in buyer or the store's owner; on
+another device that means a new code first.
+
+**Schema revision 24** (`guest_buyers`): `users.is_guest BOOLEAN DEFAULT FALSE
+NOT NULL`. Every existing account stays a full account, including the
+passwordless buyers the storefront made before this; only sign-ups from now
+on are guests. No setting.

@@ -3,8 +3,11 @@
 // Signing in on the website with an SMS code - no app, no password. An
 // existing BROKA account is signed in once the code checks out; a new
 // number gives a name and accepts the Terms (the same declarations the
-// app's sign-up records). The session is kept by this site's server in
-// httpOnly cookies (lib/session.ts); this component never sees a token.
+// app's sign-up records) and continues as a guest: their own orders and
+// store messages, no BROKA account (backend api/core/guest_scope.py). The
+// session is kept by this site's server in httpOnly cookies
+// (lib/session.ts); this component never sees a token, and one session
+// serves the checkout and the messages alike - no second code.
 import Link from 'next/link'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 
@@ -124,10 +127,10 @@ export function SignInPanel({
     return () => ac.abort()
   }, [step])
 
-  const createAccount = async (e: FormEvent) => {
+  const continueAsGuest = async (e: FormEvent) => {
     e.preventDefault()
     if (busy) return
-    if (!adult || !terms || !privacy) return setError('Tick all three boxes to create your account.')
+    if (!adult || !terms || !privacy) return setError('Tick all three boxes to continue.')
     setBusy(true)
     setError(null)
     const r = await webFetch<{ signed_in: boolean; user?: SessionUser }>('/api/stores/session/account', {
@@ -145,7 +148,7 @@ export function SignInPanel({
   return (
     <section className={styles.panel} aria-labelledby="sign-in-title" data-testid="sign-in">
       <h2 id="sign-in-title" className={styles.panelTitle}>
-        {step === 'account' ? 'Create your BROKA account' : title}
+        {step === 'account' ? 'Continue as a guest' : title}
       </h2>
       {step === 'phone' && (
         <form onSubmit={sendCode} className={styles.field} noValidate>
@@ -205,8 +208,12 @@ export function SignInPanel({
         </form>
       )}
       {step === 'account' && (
-        <form onSubmit={createAccount} className={styles.field} noValidate>
-          <p className={styles.muted}>Your number is verified. What should stores call you?</p>
+        <form onSubmit={continueAsGuest} className={styles.field} noValidate>
+          <p className={styles.muted}>
+            Your number is verified. What should stores call you? No password or BROKA account needed: you can order,
+            message stores and follow your orders with this number. Sign up in the BROKA app with it later and your
+            orders come with you.
+          </p>
           <label htmlFor="sign-in-name">Your name</label>
           <input
             id="sign-in-name"
@@ -242,7 +249,7 @@ export function SignInPanel({
             </span>
           </label>
           <button type="submit" className={styles.primary} disabled={busy || name.trim().length < 2}>
-            {busy ? 'Creating…' : 'Create account and continue'}
+            {busy ? 'Continuing…' : 'Continue'}
           </button>
         </form>
       )}
