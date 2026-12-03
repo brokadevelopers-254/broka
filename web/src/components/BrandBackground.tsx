@@ -52,7 +52,17 @@ export function BrandBackground() {
     let dpr = 1
     let frame = 0
     let last = performance.now()
+    const pointer = { x: -1000, y: -1000, active: false }
     const random = (min: number, max: number) => min + Math.random() * (max - min)
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
+      pointer.x = event.clientX
+      pointer.y = event.clientY
+      pointer.active = true
+    }
+    const onPointerLeave = () => {
+      pointer.active = false
+    }
     const resize = () => {
       const rect = canvas.getBoundingClientRect()
       dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 760 ? 1.35 : 1.6)
@@ -73,6 +83,22 @@ export function BrandBackground() {
       const seconds = now / 1000
       context.clearRect(0, 0, width, height)
       for (const particle of particles) {
+        let glow = 0
+        let hoverHue = particle.hue
+        if (pointer.active) {
+          const dx = particle.x - pointer.x
+          const dy = particle.y - pointer.y
+          const distance = Math.sqrt(dx * dx + dy * dy)
+          if (distance < 150 && distance > 0.001) {
+            const force = (1 - distance / 150) * 0.16
+            particle.vx += (dx / distance) * force
+            particle.vy += (dy / distance) * force
+            glow = 1 - distance / 150
+            const palettePosition = Math.max(0, Math.min(1, pointer.x / Math.max(1, width)))
+            hoverHue = 260 - palettePosition * 70
+          }
+        }
+
         particle.vx *= 0.985
         particle.vy *= 0.985
         particle.x += particle.vx * delta
@@ -81,14 +107,19 @@ export function BrandBackground() {
         if (particle.x > width + 8) particle.x = -8
         if (particle.y < -8) particle.y = height + 8
         if (particle.y > height + 8) particle.y = -8
-        const alpha = particle.alpha * (0.82 + Math.sin(seconds * 0.55 + particle.phase) * 0.18)
-        const gradient = context.createRadialGradient(particle.x, particle.y, 0, particle.x, particle.y, particle.radius * 5.5)
-        gradient.addColorStop(0, `hsla(${particle.hue}, 88%, 78%, ${alpha})`)
-        gradient.addColorStop(0.28, `hsla(${particle.hue}, 88%, 62%, ${alpha * 0.42})`)
-        gradient.addColorStop(1, `hsla(${particle.hue}, 88%, 60%, 0)`)
+        const pulse = 0.82 + Math.sin(seconds * 0.55 + particle.phase) * 0.18
+        const alpha = Math.min(0.85, particle.alpha * pulse + glow * 0.28)
+        const radius = particle.radius + glow * 1.6
+        const hue = particle.hue + (hoverHue - particle.hue) * glow * 0.82
+        const saturation = 88 + glow * 12
+        const lightness = 62 + glow * 12
+        const gradient = context.createRadialGradient(particle.x, particle.y, 0, particle.x, particle.y, radius * 5.5)
+        gradient.addColorStop(0, `hsla(${hue}, ${saturation}%, ${lightness + 16}%, ${alpha})`)
+        gradient.addColorStop(0.28, `hsla(${hue}, ${saturation}%, ${lightness}%, ${alpha * 0.42})`)
+        gradient.addColorStop(1, `hsla(${hue}, ${saturation}%, ${lightness - 2}%, 0)`)
         context.fillStyle = gradient
         context.beginPath()
-        context.arc(particle.x, particle.y, particle.radius * 5.5, 0, Math.PI * 2)
+        context.arc(particle.x, particle.y, radius * 5.5, 0, Math.PI * 2)
         context.fill()
       }
       for (let i = 0; i < particles.length; i += 1) {
@@ -110,9 +141,13 @@ export function BrandBackground() {
     resize()
     frame = requestAnimationFrame(draw)
     window.addEventListener('resize', resize)
+    window.addEventListener('pointermove', onPointerMove, { passive: true })
+    window.addEventListener('pointerleave', onPointerLeave, { passive: true })
     return () => {
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', resize)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerleave', onPointerLeave)
     }
   }, [still])
 
@@ -132,7 +167,7 @@ export function BrandBackground() {
         <source src={asset('/broka-bg-mobile.mp4')} type="video/mp4" />
       </video>
       {!still && <canvas ref={canvasRef} className="brand-background-particles" />}
-      {reducedMotion && (
+      {still && (
         <picture className="brand-background-poster">
           <source media="(min-width: 760px)" srcSet={asset('/broka-bg-desktop-poster.webp')} />
           <img src={asset('/broka-bg-mobile-poster.webp')} alt="" />

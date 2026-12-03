@@ -393,11 +393,15 @@ textarea {
 /* Responsive BROKA website background: video loop, particle overlay, and poster fallback. */
 .brand-background {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  background: #02030a;
+  background: #05060d;
 }
 .brand-background-video,
 .brand-background-poster,
@@ -410,7 +414,7 @@ textarea {
 }
 .brand-background-video,
 .brand-background-poster img { object-fit: cover; object-position: center; }
-.brand-background-video { z-index: 0; opacity: .62; }
+.brand-background-video { z-index: 0; opacity: .64; }
 .brand-background-particles {
   position: absolute;
   inset: 0;
@@ -419,42 +423,25 @@ textarea {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  opacity: .46;
+  opacity: .64;
 }
 .brand-background-poster { z-index: 2; }
-/* A dark wash over the sky, deepest at the edges and the foot, with two
-   faint auroras at the top and a fine grain over all of it: the brand's
-   space stays behind the page, calmer where people read prices and
-   descriptions (STORES_UI_REVIEW.md M4). */
+/* The same soft central veil as the reference site: enough darkening for
+   storefront copy without flattening the video or its particle field. */
 .brand-background::before {
   position: absolute;
   inset: 0;
   z-index: 3;
+  pointer-events: none;
   background:
-    radial-gradient(60% 45% at 12% -8%, rgb(122 92 240 / 0.22), transparent 70%),
-    radial-gradient(55% 40% at 92% -6%, rgb(84 215 233 / 0.14), transparent 70%),
-    radial-gradient(120% 75% at 50% 0%, rgb(3 4 10 / 0) 35%, rgb(3 4 10 / 0.7) 100%),
-    linear-gradient(180deg, rgb(3 4 10 / 0.05) 0%, rgb(3 4 10 / 0.55) 100%);
+    radial-gradient(ellipse 85% 62% at 50% 34%, rgb(2 3 12 / 0.34), transparent 78%),
+    rgb(2 3 12 / 0.16);
   content: '';
-}
-.brand-background::after {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  background-image: var(--grain);
-  background-size: 140px 140px;
-  content: '';
-  mix-blend-mode: overlay;
-  opacity: 0.08;
 }
 /* Task pages - messages, the cart, orders - keep the still picture: a
    moving background behind a conversation or a form is something to read
    past, and costs a phone's battery while the buyer types. */
 .brand-background[data-calm='true'] .brand-background-video { opacity: .4; }
-@media (max-width: 700px) {
-  .brand-background-video { opacity: .58; }
-  .brand-background-particles { opacity: .34; }
-}
 @media (prefers-reduced-motion: reduce) {
   .brand-background-video { display: none; }
 }
