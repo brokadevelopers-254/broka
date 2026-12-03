@@ -573,3 +573,31 @@ another device that means a new code first.
 NOT NULL`. Every existing account stays a full account, including the
 passwordless buyers the storefront made before this; only sign-ups from now
 on are guests. No setting.
+
+## 14. The order's conversation (2026-12-03)
+
+An order is talked about in the buyer's existing conversation with the store
+(negotiate's store thread, one per store and buyer) - no second chat system.
+Its history, read receipts, unanswered-message texts and browser
+notifications are the thread's own, unchanged.
+
+- **From the order.** The buyer's order page has "Message <store> about this
+  order"; the store's order page (`/store/seller/orders/<id>`) always has
+  "Message <buyer>"; the app's order screen has "Message the buyer" or
+  "Message the store", which opens `/direct-chat` on that thread.
+- **The store may write first to a buyer who ordered from it.** Before this
+  a store could only answer someone who had written to it
+  (`negotiate._store_buyer_started_thread`: a buyer id is not a capability).
+  An order request with this store now counts as the buyer speaking to the
+  shop; an order with another store does not, and a stranger still gets 403.
+- **The order inside the conversation.** `GET /orders/timeline?store_id=`
+  (the buyer's own) or `&buyer_id=` (the store's owner) returns the steps of
+  that buyer's last 20 orders with the store - request, acceptance, changes,
+  confirmation, preparing, ready, dispatched, reported delivered, completed,
+  cancelled, declined, expired, problem reported - each with its reference,
+  time and a label in the viewer's words. No note, reason, address or
+  payment detail. Anyone else: 404. The website draws them between the
+  messages of the store thread, each opening the order on the viewer's side.
+- **Not in the app's chat yet.** The app's conversation screen shows the
+  messages only; the order's steps are on its order screen (History), one
+  tap from the conversation.

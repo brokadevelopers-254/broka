@@ -29,7 +29,15 @@
 // who wrote to it first - the API checks both.
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { MAX_MESSAGE_LENGTH, MIN_MESSAGE_LENGTH, sendFailure, type Side, type ThreadMessage } from '@/lib/messages'
+import {
+  MAX_MESSAGE_LENGTH,
+  MIN_MESSAGE_LENGTH,
+  type OrderStep,
+  sendFailure,
+  type Side,
+  type ThreadMessage,
+} from '@/lib/messages'
+import { orderPath, sellerOrderPath } from '@/lib/orders'
 import { refreshSession, useSession } from '@/lib/session-client'
 import { newKey, webFetch } from '@/lib/web-api'
 
@@ -89,6 +97,10 @@ const smoothly = (): ScrollBehavior => (media('(prefers-reduced-motion: reduce)'
 
 /** A message's identity across the browser's copy and the stored one. */
 const keyOf = (m: ShownMessage, i: number) => (m.client_msg_id ? `c:${m.client_msg_id}` : m.id ? `m:${m.id}` : `i:${i}`)
+
+function sameSteps(a: OrderStep[], b: OrderStep[]): boolean {
+  return a.length === b.length && a.every((s, i) => s.id === b[i]!.id && s.label === b[i]!.label)
+}
 
 function sameThread(a: ThreadMessage[] | null, b: ThreadMessage[]): boolean {
   if (!a || a.length !== b.length) return false
@@ -184,6 +196,8 @@ export function EnquiryThread({
   /** Who the messages are with, as the page names them. */
   const otherName = asStore ? asStore.buyerName : storeName
   const [messages, setMessages] = useState<ThreadMessage[] | null>(null)
+  // The buyer's orders with the store, step by step, between the messages.
+  const [steps, setSteps] = useState<OrderStep[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending[]>([])
   const draftAt = draftKey(storeId, listingId, asStore?.buyerId)
@@ -244,12 +258,18 @@ export function EnquiryThread({
     try {
       do {
         readAgain.current = false
-        const r = await webFetch<{ messages: ThreadMessage[] }>(api.thread)
+        const r = await webFetch<{ messages: ThreadMessage[]; steps?: OrderStep[] }>(api.thread)
         lastRead.current = Date.now()
         if (r.ok) {
           const next = Array.isArray(r.data.messages) ? r.data.messages : []
           setLoadError(null)
           setMessages((prev) => (sameThread(prev, next) ? prev : next))
+          // A renewed session leaves the steps for the next read: keep the
+          // ones on screen rather than blink them away.
+          if (Array.isArray(r.data.steps)) {
+            const nextSteps = r.data.steps
+            setSteps((prev) => (nextSteps.length === 0 && prev.length > 0 ? prev : sameSteps(prev, nextSteps) ? prev : nextSteps))
+          }
         } else if (r.status === 401) {
           void refreshSession()
         } else {
@@ -536,9 +556,11 @@ export function EnquiryThread({
             </div>
           </div>
         )}
-        {shown.length > 0 && (
+        {(shown.length > 0 || steps.length > 0) && (
           <MessageHistory
             messages={shown}
+            steps={steps}
+            stepPath={(s) => (asStore ? sellerOrderPath(s.order_id) : orderPath(s.order_id))}
             storeName={otherName}
             storeLogo={asStore ? null : storeLogo}
             onRetry={retry}

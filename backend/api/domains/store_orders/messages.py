@@ -65,6 +65,38 @@ class Note:
     push: bool
 
 
+# ── The order's steps inside its conversation (service.conversation_timeline) ─
+# The buyer's store conversation shows where each of their orders with the
+# store went, between the messages: what was agreed and what happened, in
+# each side's own words. Payment choices and reports stay on the order page:
+# they are reports, worded with their warnings there.
+TIMELINE_LABELS = {
+    # kind: (the buyer reads, the store reads)
+    SUBMITTED: ("You sent an order request", "New order request"),
+    SELLER_ACCEPTED: ("The store accepted your order", "You accepted the order"),
+    SELLER_PROPOSED_CHANGES: ("The store proposed changes", "You proposed changes"),
+    SELLER_DECLINED: ("The store declined your order", "You declined the order"),
+    BUYER_CONFIRMED: ("You confirmed the order", "The buyer confirmed the order"),
+    BUYER_REJECTED_PROPOSAL: ("You turned the changes down", "The buyer turned your changes down"),
+    BUYER_CANCELLED: ("You cancelled the order", "The buyer cancelled the order"),
+    SELLER_CANCELLED: ("The store cancelled your order", "You cancelled the order"),
+    PREPARING: ("The store started preparing it", "You started preparing it"),
+    READY_FOR_PICKUP: ("Ready for collection", "Ready for collection"),
+    DISPATCHED: ("On the way", "Dispatched"),
+    DELIVERED: ("The store reports it delivered", "You reported it delivered"),
+    COMPLETED: ("You confirmed you received it", "The buyer confirmed receipt - completed"),
+    PROBLEM_REPORTED: ("You reported a problem", "The buyer reported a problem"),
+    EXPIRED: ("The order request expired", "The order request expired"),
+}
+
+
+def timeline_label(kind: str, viewer_role: str) -> Optional[str]:
+    words = TIMELINE_LABELS.get(kind)
+    if words is None:
+        return None
+    return words[1] if viewer_role == lc.SELLER else words[0]
+
+
 # ── Texts (api/core/notification_outbox.py) ────────────────────────────────
 # Which updates are worth a text, to whom, and how long after the update
 # the text waits. A store's text is an escalation: the push goes at once and

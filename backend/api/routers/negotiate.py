@@ -4948,13 +4948,16 @@ async def _store_default_buyer(db: AsyncSession, store_id: str) -> Optional[str]
 async def _store_buyer_started_thread(
     db: AsyncSession, store_id: str, buyer_id: str,
 ) -> bool:
-    """Whether this shopper has actually opened the store conversation.
+    """Whether this shopper has actually opened the store conversation - by
+    writing to the shop, or by sending it an order.
 
     A buyer id is not a capability. Without this check the owner could name
     any account as ``buyer_id`` and create a thread to them, even though
     that person never visited the store. Calls already require a prior row;
     text and media must use the same relationship rule so an owner can only
-    answer someone who spoke to the shop first.
+    answer someone who spoke to the shop first. An order request is the
+    buyer speaking to the shop: its "Message the buyer" opens this same
+    thread, so the store can ask about an order before the buyer has written.
     """
     # visibility-ok: existence check by thread ids and roles, no content.
     result = await db.execute(
@@ -4967,7 +4970,15 @@ async def _store_buyer_started_thread(
         )
         .limit(1)
     )
-    return result.scalar_one_or_none() is not None
+    if result.scalar_one_or_none() is not None:
+        return True
+    from api.models.store_order import StoreOrder
+    ordered = await db.execute(
+        select(StoreOrder.id)
+        .where(StoreOrder.store_id == store_id, StoreOrder.buyer_id == buyer_id)
+        .limit(1)
+    )
+    return ordered.scalar_one_or_none() is not None
 
 
 def _store_role(store, uid: str) -> str:

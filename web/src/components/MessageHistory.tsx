@@ -1,11 +1,17 @@
 // A conversation with a store as bubbles: the viewer's own on the right in
 // BROKA's violet, the other side's on the left beside their sign, in days,
 // with consecutive messages from one side drawn as one turn under one time
-// (lib/messages.ts daysOf). A message the browser is still sending, or
+// (lib/messages.ts timelineOf). A message the browser is still sending, or
 // could not send, says so under it - with Retry when sending again is safe.
 // The viewer is the buyer on a store's pages, and the store in its own
 // workspace (`me`); `storeName` and `storeLogo` are then the customer's.
-import { daysOf, mention, type Side, type ThreadMessage, timeLabel } from '@/lib/messages'
+//
+// The buyer's orders with the store are part of the same conversation: each
+// step - the request, the store's answer, changes, dispatch, completion -
+// sits between the messages at the moment it happened, and opens the order.
+import Link from 'next/link'
+
+import { mention, type OrderStep, type Side, type ThreadMessage, timelineOf, timeLabel } from '@/lib/messages'
 
 import { Icon } from './Icon'
 import styles from './messaging.module.css'
@@ -18,6 +24,8 @@ export interface ShownMessage extends ThreadMessage {
 
 export function MessageHistory({
   messages,
+  steps = [],
+  stepPath,
   storeName,
   storeLogo,
   onRetry,
@@ -25,6 +33,10 @@ export function MessageHistory({
   me = 'buyer',
 }: {
   messages: ShownMessage[]
+  /** The buyer's orders with the store, step by step (GET /orders/timeline). */
+  steps?: OrderStep[]
+  /** Where a step's order opens for this viewer. */
+  stepPath?: (step: OrderStep) => string
   /** The other side's name: the store's - or, in the store's workspace, the customer's. */
   storeName: string
   storeLogo: string | null
@@ -33,7 +45,7 @@ export function MessageHistory({
   /** Whose screen this is. */
   me?: Side
 }) {
-  const days = daysOf(messages)
+  const days = timelineOf(messages, steps)
   return (
     <ol className={styles.days}>
       {days.map((day) => (
@@ -42,7 +54,31 @@ export function MessageHistory({
             <span>{day.label}</span>
           </p>
           <ol className={styles.turns}>
-            {day.turns.map((turn) => {
+            {day.entries.map((entry) => {
+              if (entry.type === 'step') {
+                const { step } = entry
+                const body = (
+                  <>
+                    <Icon name="receipt" size={14} />
+                    <span>
+                      <strong>Order {step.reference}</strong> · {step.label}
+                    </span>
+                    <time dateTime={step.created_at ?? undefined}>{timeLabel(step.created_at)}</time>
+                  </>
+                )
+                return (
+                  <li key={entry.key} className={styles.orderStep} data-testid="order-step">
+                    {stepPath ? (
+                      <Link href={stepPath(step)} className={styles.orderStepLink}>
+                        {body}
+                      </Link>
+                    ) : (
+                      <span className={styles.orderStepLink}>{body}</span>
+                    )}
+                  </li>
+                )
+              }
+              const { turn } = entry
               const mine = turn.role === me
               const last = turn.messages.at(-1)
               const status = last?.local?.status

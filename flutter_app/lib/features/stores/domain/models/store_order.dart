@@ -379,6 +379,7 @@ class StoreOrder {
     this.events = const [],
     this.createdAt,
     this.updatedAt,
+    this.buyerId,
     this.buyerName,
     this.source,
     this.campaignTitle,
@@ -440,7 +441,9 @@ class StoreOrder {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
-  // The store's view only.
+  // The store's view only. [buyerId] names the store's conversation with
+  // the buyer - the order's conversation.
+  final String? buyerId;
   final String? buyerName;
 
   /// Where the buyer came from ("whatsapp", "tiktok"...), when known.
@@ -508,6 +511,7 @@ class StoreOrder {
       ],
       createdAt: parseBackendUtc(j['created_at'] as String?),
       updatedAt: parseBackendUtc(j['updated_at'] as String?),
+      buyerId: _text(buyer?['id']),
       buyerName: _text(buyer?['name']),
       source: _text(attribution?['source']),
       campaignTitle: _text(campaign?['title']),

@@ -1408,6 +1408,66 @@ async def list_for_buyer(db: AsyncSession, buyer_id: str, *, scope: str = "all",
     return {"items": await _summaries(db, list(rows), lc.BUYER), "total": int(total or 0)}
 
 
+_TIMELINE_ORDERS = 20
+_TIMELINE_EVENTS = 100
+
+
+async def conversation_timeline(db: AsyncSession, *, store_id: str, caller_id: str,
+                                buyer_id: Optional[str] = None) -> dict:
+    """The steps of a buyer's orders with a store, for their conversation.
+
+    The store conversation is the order's conversation: one thread per store
+    and buyer (negotiate's store threads), and these are its orders' events
+    to show between the messages - acceptance, changes, dispatch,
+    completion. For the buyer themselves (`buyer_id` omitted or their own)
+    or the store's owner naming the buyer; anyone else gets 404, as for an
+    order. Labels, references and times only: what anyone typed stays on the
+    order page."""
+    store = await db.get(Store, store_id)
+    if store is None or store.deleted_at is not None:
+        raise order_error(404, "STORE_NOT_FOUND", "Store not found")
+    if buyer_id is None or buyer_id == caller_id:
+        role, buyer = lc.BUYER, caller_id
+    elif store.owner_id == caller_id:
+        role, buyer = lc.SELLER, buyer_id
+    else:
+        raise order_error(404, "ORDER_NOT_FOUND", "Order not found")
+    if role == lc.BUYER and store.owner_id == caller_id:
+        # The owner looking at their own store without naming a customer.
+        return {"items": [], "orders": []}
+    orders = (await db.execute(
+        select(StoreOrder).where(StoreOrder.store_id == store.id, StoreOrder.buyer_id == buyer)
+        .order_by(StoreOrder.created_at.desc()).limit(_TIMELINE_ORDERS)
+        .execution_options(populate_existing=True)
+    )).scalars().all()
+    if not orders:
+        return {"items": [], "orders": []}
+    by_id = {o.id: o for o in orders}
+    events = (await db.execute(
+        select(StoreOrderEvent).where(StoreOrderEvent.order_id.in_(list(by_id)),
+                                      StoreOrderEvent.kind.in_(list(msg.TIMELINE_LABELS)))
+        .order_by(StoreOrderEvent.created_at.desc(), StoreOrderEvent.id).limit(_TIMELINE_EVENTS)
+    )).scalars().all()
+    items = []
+    for e in reversed(events):
+        order = by_id[e.order_id]
+        items.append({
+            "id": e.id,
+            "order_id": order.id,
+            "reference": order.reference,
+            "kind": e.kind,
+            "label": msg.timeline_label(e.kind, role),
+            "to_status": e.to_status,
+            "created_at": _iso(e.created_at),
+        })
+    return {
+        "items": items,
+        "orders": [{"id": o.id, "reference": o.reference, "status": o.status,
+                    "status_label": lc.status_label(o.status, role), "open": o.status in lc.OPEN}
+                   for o in orders],
+    }
+
+
 _SORTS = {
     "newest": (StoreOrder.created_at.desc(), StoreOrder.id),
     "oldest": (StoreOrder.created_at.asc(), StoreOrder.id),

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { dayLabel, daysOf, listTime, mention, sendFailure, type ThreadMessage, timeLabel } from './messages'
+import {
+  dayLabel,
+  daysOf,
+  listTime,
+  mention,
+  type OrderStep,
+  sendFailure,
+  type ThreadMessage,
+  timelineOf,
+  timeLabel,
+} from './messages'
 
 // 10:00 on Wednesday 18 November 2026 in Nairobi (UTC+3).
 const NOW = new Date('2026-11-18T07:00:00Z')
@@ -78,6 +88,54 @@ describe('a conversation in days and turns', () => {
     const days = daysOf([msg('a', 'buyer', '2026-11-18T05:00:00Z'), msg('b', 'seller', '2026-11-18T05:01:00Z')], NOW)
     const keys = days.flatMap((d) => d.turns.map((t) => t.key))
     expect(new Set(keys).size).toBe(keys.length)
+  })
+})
+
+describe("the buyer's orders inside the conversation", () => {
+  const step = (id: string, at: string, label = 'The store accepted your order'): OrderStep => ({
+    id, order_id: 'o1', reference: 'BK-1001', kind: 'seller_accepted', label, created_at: at,
+  })
+
+  it('puts each step between the messages where it happened, splitting the turn it falls in', () => {
+    const days = timelineOf(
+      [
+        msg('a', 'buyer', '2026-11-18T05:00:00Z'),
+        msg('b', 'buyer', '2026-11-18T05:02:00Z'),
+        msg('c', 'seller', '2026-11-18T05:10:00Z'),
+      ],
+      [step('s1', '2026-11-18T05:01:00Z', 'You sent an order request'), step('s2', '2026-11-18T05:20:00Z')],
+      NOW,
+    )
+    expect(days).toHaveLength(1)
+    expect(days[0]!.entries.map((e) => (e.type === 'step' ? `step:${e.step.id}` : `turn:${e.turn.messages.map((m) => m.id)}`)))
+      .toEqual(['turn:a', 'step:s1', 'turn:b', 'turn:c', 'step:s2'])
+  })
+
+  it('shows steps on days with no messages, and with no messages at all', () => {
+    const days = timelineOf([], [step('s1', '2026-11-17T09:00:00Z'), step('s2', '2026-11-18T05:00:00Z')], NOW)
+    expect(days.map((d) => [d.label, d.entries.map((e) => e.key)])).toEqual([
+      ['Yesterday', ['step-s1']],
+      ['Today', ['step-s2']],
+    ])
+  })
+
+  it('draws the turns exactly as before when there are no steps', () => {
+    const messages = [msg('a', 'buyer', '2026-11-18T05:00:00Z'), msg('b', 'buyer', '2026-11-18T05:02:00Z')]
+    const days = timelineOf(messages, [], NOW)
+    expect(days[0]!.entries.map((e) => (e.type === 'turn' ? e.turn.messages.map((m) => m.id) : []))).toEqual(
+      daysOf(messages, NOW)[0]!.turns.map((t) => t.messages.map((m) => m.id)),
+    )
+  })
+
+  it('keeps a message still being sent last, after every step', () => {
+    const days = timelineOf(
+      [msg('a', 'buyer', '2026-11-18T05:00:00Z'), msg('p', 'buyer', '', { created_at: null })],
+      [step('s1', '2026-11-18T06:00:00Z')],
+      NOW,
+    )
+    expect(days[0]!.entries.map((e) => e.key.split('-')[0])).toEqual(['2026', 'step', '2026'])
+    const last = days[0]!.entries.at(-1)!
+    expect(last.type === 'turn' && last.turn.messages[0]!.id).toBe('p')
   })
 })
 

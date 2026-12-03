@@ -129,6 +129,89 @@ export function daysOf<M extends ThreadMessage>(messages: readonly M[], now: Dat
   return days
 }
 
+/**
+ * One step of one of the buyer's orders with the store, shown between the
+ * messages of their conversation (backend GET /orders/timeline): the
+ * acceptance, changes, dispatch, completion - in the viewer's own words.
+ */
+export interface OrderStep {
+  id: string
+  order_id: string
+  reference: string
+  kind: string
+  label: string
+  created_at: string | null
+}
+
+export type TimelineEntry<M extends ThreadMessage = ThreadMessage> =
+  | { type: 'turn'; key: string; turn: Turn<M> }
+  | { type: 'step'; key: string; step: OrderStep }
+
+export interface TimelineDay<M extends ThreadMessage = ThreadMessage> {
+  key: string
+  label: string
+  entries: TimelineEntry<M>[]
+}
+
+/**
+ * The thread in days, with the order steps in their places between the
+ * turns (daysOf's turns, split where a step falls inside one). A message
+ * with no time yet - one still being sent - is the newest of all.
+ */
+export function timelineOf<M extends ThreadMessage>(
+  messages: readonly M[],
+  steps: readonly OrderStep[] = [],
+  now: Date = new Date(),
+): TimelineDay<M>[] {
+  const ordered = [...steps]
+    .filter((s) => toDate(s.created_at))
+    .sort((a, b) => toDate(a.created_at)!.getTime() - toDate(b.created_at)!.getTime())
+  const days: TimelineDay<M>[] = []
+  let turn: Turn<M> | null = null
+  let lastTime: number | null = null
+  let next = 0
+
+  const dayFor = (d: Date | null) => {
+    const key = d ? dayKey(d) : days.at(-1)?.key ?? dayKey(now)
+    let day = days.at(-1)
+    if (!day || day.key !== key) {
+      day = { key, label: d ? dayLabel(d.toISOString(), now) : 'Today', entries: [] }
+      days.push(day)
+      turn = null
+      lastTime = null
+    }
+    return day
+  }
+  const placeStepsBefore = (limit: number) => {
+    while (next < ordered.length && toDate(ordered[next]!.created_at)!.getTime() <= limit) {
+      const step = ordered[next++]!
+      dayFor(toDate(step.created_at)).entries.push({ type: 'step', key: `step-${step.id}`, step })
+      // A step ends the turn around it: the next message starts a new one.
+      turn = null
+    }
+  }
+
+  messages.forEach((m, i) => {
+    const d = toDate(m.created_at)
+    placeStepsBefore(d ? d.getTime() : Number.POSITIVE_INFINITY)
+    const day = dayFor(d)
+    const t = d?.getTime() ?? null
+    const current = turn as Turn<M> | null
+    const close = current && current.role === m.role && (t === null || lastTime === null || t - lastTime <= TURN_GAP_MS)
+    if (current && close) {
+      current.messages.push(m)
+      if (m.created_at) current.at = m.created_at
+    } else {
+      const fresh: Turn<M> = { key: `${day.key}-${m.id ?? m.client_msg_id ?? i}`, role: m.role, messages: [m], at: m.created_at }
+      day.entries.push({ type: 'turn', key: fresh.key, turn: fresh })
+      turn = fresh
+    }
+    if (t !== null) lastTime = t
+  })
+  placeStepsBefore(Number.POSITIVE_INFINITY)
+  return days
+}
+
 export interface SendFailure {
   /** What the buyer reads under the message. */
   message: string

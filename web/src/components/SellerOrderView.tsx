@@ -710,19 +710,30 @@ export function SellerOrderView({ orderId }: { orderId: string }) {
 
       <NotificationOptIn context="store" />
 
-      {threads.length > 0 && order.buyer?.id && (
-        <section className={styles.panel} aria-labelledby="conversation-title">
+      {order.buyer?.id && (
+        <section className={styles.panel} aria-labelledby="conversation-title" data-testid="order-conversation">
           <h2 id="conversation-title" className={styles.panelTitle}>
             Conversations with {buyerName}
           </h2>
           <div className={styles.actions}>
+            {/* The store's conversation with this buyer is the order's: its
+                steps show there between the messages. An order is the buyer
+                speaking to the store, so the store may write first. */}
+            {!threads.some((t) => !t.listing_id) && (
+              <Link
+                href={sellerMessagesPath({ storeId: order.store.id, buyerId: order.buyer.id })}
+                className={styles.actionLink}
+              >
+                <Icon name="chat" size={17} /> Message {buyerName}
+              </Link>
+            )}
             {threads.map((t) => (
               <Link
                 key={t.key}
                 href={sellerMessagesPath({ storeId: t.store_id, buyerId: t.buyer_id, listingId: t.listing_id })}
                 className={styles.actionLink}
               >
-                <Icon name="chat" size={17} /> {t.listing_name ? `About ${t.listing_name}` : 'Store conversation'}
+                <Icon name="chat" size={17} /> {t.listing_name ? `About ${t.listing_name}` : `Message ${buyerName}`}
                 {t.awaiting_reply ? ' · waiting for your reply' : ''}
               </Link>
             ))}

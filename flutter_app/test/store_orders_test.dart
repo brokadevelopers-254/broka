@@ -196,7 +196,7 @@ Map<String, dynamic> _order({
       ],
       'created_at': '2026-11-17T08:00:00',
       'updated_at': '2026-11-17T08:00:00',
-      'buyer': {'name': 'Amina Wanjiku', 'phone_verified': true},
+      'buyer': {'id': 'b1', 'name': 'Amina Wanjiku', 'phone_verified': true},
       'attribution': {'surface': 'web', 'source': 'whatsapp', 'campaign': null},
     };
 
@@ -749,6 +749,47 @@ void main() {
       await tester.pumpAndSettle();
       return backend;
     }
+
+    Future<Object?> tapMessage(WidgetTester tester, Map<String, dynamic> order) async {
+      _tallPhone(tester);
+      final backend = _Backend({
+        'GET /orders/o1': (_) => _json(order),
+        'POST /orders/notifications/read': (_) => _json({'marked': 0, 'unread': 0}),
+      });
+      Object? pushed;
+      await tester.pumpWidget(MaterialApp(
+        home: StoreOrderScreen(orderId: 'o1', repo: backend.repo),
+        onGenerateRoute: (settings) {
+          if (settings.name == '/direct-chat') pushed = settings.arguments;
+          return MaterialPageRoute(builder: (_) => const Scaffold(body: Text('the conversation')));
+        },
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('order-message')));
+      await tester.tap(find.byKey(const Key('order-message')));
+      await tester.pumpAndSettle();
+      expect(find.text('the conversation'), findsOneWidget);
+      return pushed;
+    }
+
+    testWidgets("Message the buyer opens the store's own conversation with them", (tester) async {
+      final pushed = await tapMessage(tester, _order());
+      expect(pushed, {
+        'storeId': 's1',
+        'storeName': 'Clanix Electronics',
+        'role': 'seller',
+        'buyer_id': 'b1',
+        'counterpartName': 'Amina Wanjiku',
+      });
+    });
+
+    testWidgets('a buyer looking at their order in the app messages the store', (tester) async {
+      final order = _order(role: 'buyer', label: 'Waiting for the store to reply', actions: const ['cancel'])
+        ..remove('buyer');
+      final pushed = await tapMessage(tester, order);
+      expect(pushed, {'storeId': 's1', 'storeName': 'Clanix Electronics', 'role': 'buyer'});
+      expect(find.text('Message Clanix Electronics'), findsNothing); // the chat is open now
+    });
 
     testWidgets("the store's stock line takes chat deals off what is free", (tester) async {
       final order = _order();

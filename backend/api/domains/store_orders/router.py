@@ -267,6 +267,20 @@ async def lookup_order(
     return {"id": order.id, "reference": order.reference, "role": role}
 
 
+@orders_router.get("/timeline")
+async def order_timeline(
+    store_id: str = Query(..., min_length=1, max_length=64),
+    buyer_id: Optional[str] = Query(None, max_length=64),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The steps of the caller's orders with a store, to show inside their
+    conversation with it - or, for the store's owner, the named buyer's.
+    404 for anyone else."""
+    return await service.conversation_timeline(db, store_id=store_id, caller_id=current_user["id"],
+                                               buyer_id=buyer_id)
+
+
 @orders_router.get("/{order_id}")
 async def get_order(
     order_id: str,

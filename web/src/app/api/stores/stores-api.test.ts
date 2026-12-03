@@ -555,10 +555,43 @@ describe('asking a store a question', () => {
   ]
 
   it("reads the store's thread, or the product's, from the conversations the app already has", async () => {
-    const { calls } = stubFetch({ [api('/negotiate/')]: json(messages) })
+    const { calls } = stubFetch({ [api('/negotiate/')]: json(messages), [api('/orders/timeline')]: json({ items: [] }) })
     await readThread(request('/api/stores/s1/enquiries', { cookies: { broka_at: 't' } }), ctx({ id: 's1' }))
     await readThread(request('/api/stores/s1/enquiries?listing=l1', { cookies: { broka_at: 't' } }), ctx({ id: 's1' }))
-    expect(calls.map((c) => c.url)).toEqual([api('/negotiate/store/s1/history'), api('/negotiate/l1/history')])
+    // The store's thread is the orders' conversation: their steps are read with it.
+    expect(calls.map((c) => c.url)).toEqual([
+      api('/negotiate/store/s1/history'),
+      api('/orders/timeline?store_id=s1'),
+      api('/negotiate/l1/history'),
+    ])
+  })
+
+  it("puts the buyer's order steps in the store thread, as labels, references and times only", async () => {
+    stubFetch({
+      [api('/negotiate/')]: json(messages),
+      [api('/orders/timeline')]: json({
+        items: [{ id: 'e1', order_id: 'o1', reference: 'BK-1001', kind: 'seller_accepted',
+                  label: 'The store accepted your order', to_status: 'awaiting_buyer_confirmation',
+                  created_at: '2026-11-17T08:03:00Z', note: 'never passed on' }],
+        orders: [],
+      }),
+    })
+    const res = await readThread(request('/api/stores/s1/enquiries', { cookies: { broka_at: 't' } }), ctx({ id: 's1' }))
+    const body = (await res.json()) as { steps: unknown[] }
+    expect(body.steps).toEqual([{ id: 'e1', order_id: 'o1', reference: 'BK-1001', kind: 'seller_accepted',
+                                  label: 'The store accepted your order', created_at: '2026-11-17T08:03:00Z' }])
+  })
+
+  it('reads no steps on a session it just renewed - they come with the next read', async () => {
+    const { calls } = stubFetch({
+      [api('/negotiate/')]: json(messages),
+      [api('/auth/token/refresh')]: json({ access_token: 'new' }),
+      [api('/orders/timeline')]: json({ items: [] }),
+    })
+    const res = await readThread(request('/api/stores/s1/enquiries', { cookies: { broka_rt: 'r1' } }), ctx({ id: 's1' }))
+    expect(res.status).toBe(200)
+    expect((await res.json()).steps).toEqual([])
+    expect(calls.some((c) => c.url.startsWith(api('/orders/timeline')))).toBe(false)
   })
 
   it('shows the buyer the human conversation only: no Zeno, no deleted or call rows, no media addresses', async () => {
