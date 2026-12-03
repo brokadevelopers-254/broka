@@ -29,6 +29,7 @@ class StoreOrdersTab extends StatefulWidget {
     required this.store,
     required this.repo,
     required this.onStoreChanged,
+    this.clock,
   });
 
   final Store store;
@@ -37,8 +38,26 @@ class StoreOrdersTab extends StatefulWidget {
   /// The store after the owner starts taking orders again from here.
   final ValueChanged<Store> onStoreChanged;
 
+  /// Now, for the date filter's days (tests pin it).
+  final DateTime Function()? clock;
+
   @override
   State<StoreOrdersTab> createState() => _StoreOrdersTabState();
+}
+
+/// When orders were received: the date filter. Every one is a range of the
+/// owner's own days, sent to the server with the group, the search and the
+/// sort, so the list and its counts always agree.
+enum _When {
+  any('Any time'),
+  today('Today'),
+  yesterday('Yesterday'),
+  last7('Last 7 days'),
+  last30('Last 30 days'),
+  custom('Custom range');
+
+  const _When(this.label);
+  final String label;
 }
 
 /// The lifecycle's stages as the backend groups them (lifecycle
@@ -60,8 +79,12 @@ const _sorts = <String, String>{
 
 class _StoreOrdersTabState extends State<StoreOrdersTab> {
   /// A StoreOrderGroup value, 'all', or a pipeline stage ('new',
-  /// 'to_fulfil') - every one a group the backend filters by.
-  String _group = StoreOrderGroup.needsAction.value;
+  /// 'to_fulfil') - every one a group the backend filters by. All orders
+  /// first: an order must never seem to vanish because it moved on a stage;
+  /// what needs the store is marked on its card and counted on To do.
+  String _group = 'all';
+  _When _when = _When.any;
+  DateTimeRange? _custom;
   String _sort = 'newest';
   String _search = '';
   final _searchCtrl = TextEditingController();
@@ -90,11 +113,32 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
     super.dispose();
   }
 
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  /// The date filter as the server takes it: from the first day's midnight,
+  /// up to (not including) the midnight after the last, on this phone's clock.
+  OrderDates? get _received {
+    final now = _now();
+    DateTime day(DateTime d, [int plus = 0]) => DateTime(d.year, d.month, d.day + plus);
+    final today = day(now);
+    final tomorrow = day(now, 1);
+    final custom = _custom;
+    return switch (_when) {
+      _When.any => null,
+      _When.today => (start: today, end: tomorrow),
+      _When.yesterday => (start: day(now, -1), end: today),
+      _When.last7 => (start: day(now, -6), end: tomorrow),
+      _When.last30 => (start: day(now, -29), end: tomorrow),
+      _When.custom => custom == null ? null : (start: day(custom.start), end: day(custom.end, 1)),
+    };
+  }
+
   Future<void> _load() async {
     final ticket = ++_ticket;
+    final received = _received;
     final pageFuture = widget.repo.getStoreOrders(widget.store.id,
-        group: _group, search: _search, sort: _sort == 'newest' ? null : _sort);
-    final overviewFuture = widget.repo.getStoreOrdersOverview(widget.store.id);
+        group: _group, search: _search, sort: _sort == 'newest' ? null : _sort, received: received);
+    final overviewFuture = widget.repo.getStoreOrdersOverview(widget.store.id, received: received);
     final page = await pageFuture;
     final overview = await overviewFuture;
     if (!mounted || ticket != _ticket) return;
@@ -127,6 +171,33 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
     setState(() {
       _sort = sort;
       _loading = true;
+    });
+    unawaited(_load());
+  }
+
+  Future<void> _setWhen(_When when) async {
+    var custom = _custom;
+    if (when == _When.custom) {
+      final today = _now();
+      final picked = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(today.year - 2),
+        lastDate: DateTime(today.year, today.month, today.day),
+        initialDateRange: custom,
+        helpText: 'Orders received between',
+        saveText: 'Show orders',
+      );
+      if (picked == null || !mounted) return;
+      custom = picked;
+    } else if (when == _when) {
+      return;
+    }
+    setState(() {
+      _when = when;
+      _custom = custom;
+      _page = null;
+      _loading = true;
+      _error = null;
     });
     unawaited(_load());
   }
@@ -241,7 +312,7 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('ORDER REQUESTS', style: CcText.eyebrow),
                       SizedBox(height: 3),
-                      Text('What waits on you first', style: CcText.title),
+                      Text('Every order, and whose move it is', style: CcText.title),
                     ]),
                   ),
                   const SizedBox(width: 8),
@@ -257,11 +328,13 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
                 _searchRow(),
                 const SizedBox(height: 10),
                 _groups(),
+                const SizedBox(height: 8),
+                _whenRow(),
                 const SizedBox(height: 14),
                 AnimatedSwitcher(
                   duration: BrokaMotion.of(context, BrokaMotion.quick),
                   child: KeyedSubtree(
-                    key: ValueKey('$_group|$_sort|$_search|${page == null}|${_error != null}'),
+                    key: ValueKey('$_group|$_when|$_custom|$_sort|$_search|${page == null}|${_error != null}'),
                     child: _list(page),
                   ),
                 ),
@@ -302,15 +375,7 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
         CcSkeleton(lines: 1, height: 56),
       ]);
     }
-    if (page != null && page.items.isEmpty) {
-      return CcEmptyState(
-        compact: true,
-        icon: _search.isNotEmpty ? Icons.search_off_rounded : Icons.inbox_outlined,
-        tone: _group == StoreOrderGroup.needsAction.value ? CcTone.success : CcTone.brand,
-        title: _search.isNotEmpty ? 'No orders match "$_search"' : 'Nothing here',
-        body: _search.isNotEmpty ? 'Search by reference, buyer or product.' : _emptyText(_group),
-      );
-    }
+    if (page != null && page.items.isEmpty) return _empty();
     if (page == null) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final o in page.items)
@@ -426,6 +491,17 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
       // Scrolled, the chips run out to the screen's edges.
       clipBehavior: Clip.none,
       child: Row(children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: CcChip(
+            key: const Key('orders-group-all'),
+            label: label('All orders', 'all'),
+            icon: Icons.all_inclusive_rounded,
+            selected: _group == 'all',
+            tone: CcTone.brand,
+            onTap: () => _select('all'),
+          ),
+        ),
         for (final g in StoreOrderGroup.values)
           Padding(
             padding: const EdgeInsets.only(right: 8),
@@ -440,15 +516,101 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
               onTap: () => _select(g.value),
             ),
           ),
-        CcChip(
-          key: const Key('orders-group-all'),
-          label: 'All',
-          icon: Icons.all_inclusive_rounded,
-          selected: _group == 'all',
-          tone: CcTone.neutral,
-          onTap: () => _select('all'),
-        ),
       ]),
+    );
+  }
+
+  /// "3 Dec - 9 Dec": the custom range as the chip shows it.
+  String _customLabel(DateTimeRange r) {
+    String d(DateTime t) => formatOrderWhen(t.toUtc()).split(',').first;
+    return d(r.start) == d(r.end) ? d(r.start) : '${d(r.start)} - ${d(r.end)}';
+  }
+
+  /// When the orders were received - with the groups, the search and the sort.
+  Widget _whenRow() => SingleChildScrollView(
+        key: const Key('orders-when'),
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        child: Row(children: [
+          const Padding(
+            padding: EdgeInsets.only(right: 8),
+            child: Icon(Icons.event_rounded, size: 16, color: CcColors.inkMuted),
+          ),
+          for (final w in _When.values)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: CcChip(
+                key: Key('orders-when-${w.name}'),
+                label: w == _When.custom && _when == _When.custom && _custom != null
+                    ? _customLabel(_custom!)
+                    : w.label,
+                icon: w == _When.custom ? Icons.date_range_rounded : null,
+                selected: w == _when,
+                tone: CcTone.info,
+                onTap: () => unawaited(_setWhen(w)),
+              ),
+            ),
+        ]),
+      );
+
+  String _groupName(String group) => switch (group) {
+        'new' => 'New',
+        'to_fulfil' => 'To prepare',
+        _ => StoreOrderGroup.values.where((g) => g.value == group).firstOrNull?.label ??
+            _pipeline.where((p) => p.group == group).firstOrNull?.label ??
+            group,
+      };
+
+  /// "received today", "received in the last 7 days", "received 3 Dec - 9 Dec".
+  String? get _whenPhrase => switch (_when) {
+        _When.any => null,
+        _When.today => 'received today',
+        _When.yesterday => 'received yesterday',
+        _When.last7 => 'received in the last 7 days',
+        _When.last30 => 'received in the last 30 days',
+        _When.custom => _custom == null ? null : 'received ${_customLabel(_custom!)}',
+      };
+
+  /// Nothing under these filters: which ones, and where the other orders are.
+  Widget _empty() {
+    final narrowed = _group != 'all';
+    final dated = _whenPhrase != null;
+    final searched = _search.isNotEmpty;
+    final what = [
+      if (narrowed) 'in ${_groupName(_group)}',
+      if (dated) _whenPhrase!,
+      if (searched) 'matching "$_search"',
+    ];
+    final hints = [
+      if (narrowed) 'Orders at other stages are under All orders.',
+      if (dated) 'Orders from other days: choose Any time.',
+      if (searched) 'Search looks at the reference, the buyer and the products.',
+    ];
+    return CcEmptyState(
+      key: const Key('orders-empty'),
+      compact: true,
+      icon: searched ? Icons.search_off_rounded : (dated ? Icons.event_busy_rounded : Icons.inbox_outlined),
+      tone: _group == StoreOrderGroup.needsAction.value && !dated && !searched ? CcTone.success : CcTone.brand,
+      title: what.isEmpty ? 'No orders yet' : 'No orders ${what.join(' ')}',
+      body: hints.isEmpty ? _emptyText(_group) : hints.join(' '),
+      actions: [
+        if (narrowed)
+          CcButton(
+            key: const Key('orders-empty-all'),
+            label: 'Show all orders',
+            kind: CcButtonKind.secondary,
+            compact: true,
+            onPressed: () => _select('all'),
+          ),
+        if (dated)
+          CcButton(
+            key: const Key('orders-empty-any-time'),
+            label: 'Any time',
+            kind: CcButtonKind.secondary,
+            compact: true,
+            onPressed: () => unawaited(_setWhen(_When.any)),
+          ),
+      ],
     );
   }
 
@@ -633,7 +795,34 @@ class _OrderCard extends StatelessWidget {
         ]),
         const SizedBox(height: 12),
         StoreOrderStepper(status: o.status, needsAction: o.needsAction, compact: true),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
+        // Where it is, in the dashboard's eight words, and whose move it is:
+        // the store's own, or the buyer's - never both, never a guess.
+        Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          CcBadge(
+            key: Key('order-stage-${o.id}'),
+            label: o.status.dashboardLabel,
+            tone: tone,
+            dense: true,
+          ),
+          if (o.waitingOnStore)
+            CcBadge(
+              key: Key('order-your-move-${o.id}'),
+              label: 'Your move',
+              icon: Icons.touch_app_rounded,
+              tone: CcTone.warning,
+              dense: true,
+            )
+          else if (o.waitingOnBuyer && o.status.dashboardLabel != 'Waiting for buyer')
+            CcBadge(
+              key: Key('order-their-move-${o.id}'),
+              label: 'Waiting for buyer',
+              icon: Icons.hourglass_top_rounded,
+              tone: CcTone.info,
+              dense: true,
+            ),
+        ]),
+        const SizedBox(height: 6),
         Row(children: [
           Expanded(
             child: Text(o.statusLabel,

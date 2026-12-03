@@ -371,8 +371,23 @@ page keeps the app handoff (the production default).
 ## 8. App
 
 - **My Store → Orders** (before Settings, so Products and Marketing keep their
-  indices): groups To do / Waiting on the buyer / Ready or on the way /
-  Completed / Declined, cancelled or expired, with counts.
+  indices): opens on **All orders** (2026-12-03; it opened on To do, where an
+  order seemed to vanish once it moved on), then the groups To do / Waiting
+  on the buyer / Ready or on the way / Completed / Declined, cancelled or
+  expired, with counts. A date filter - Any time, Today, Yesterday, Last 7
+  days, Last 30 days, a custom range - on the phone's own days, sent as
+  `created_from` / `created_to` (the end excluded) to both
+  `GET /stores/{id}/orders` and `/orders/summary`, so the counts are always
+  for the list's dates; it combines with the group, the search (reference,
+  buyer, product) and the sort. Every card names its stage in one of eight
+  words mapped onto the existing statuses (`StoreOrderStatus.dashboardLabel`:
+  New = submitted; Waiting for buyer = changes proposed, awaiting
+  confirmation, or reported delivered; Confirmed; Preparing; Ready for
+  collection = ready_for_pickup - a delivery has no "ready" step, it goes
+  from preparing to on the way; On the way = dispatched; Completed;
+  Cancelled = cancelled, declined or expired), with the server's exact label
+  beside it, and "Your move" when the store must act (`waiting_on`). An empty
+  list names the filters that are on and offers All orders and Any time.
 - **Order screen** (`StoreOrderScreen`, also `/store-order` from a push): the
   actions in `allowed_actions`, each with a confirmation; accept with an
   optional delivery charge; a proposal editor; decline and cancel with a

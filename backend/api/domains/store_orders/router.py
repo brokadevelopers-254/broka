@@ -32,6 +32,7 @@ No route here takes, holds, verifies or releases money (store_orders/).
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, Response
@@ -439,29 +440,38 @@ async def store_orders(
     sort: str = Query("newest", max_length=16),
     limit: int = Query(20, ge=1, le=50),
     offset: int = Query(0, ge=0),
+    created_from: Optional[datetime] = Query(None),
+    created_to: Optional[datetime] = Query(None),
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """The store's orders, for its owner only. `group` is one of
     lifecycle.SELLER_GROUPS (open, needs_action, awaiting_buyer, new,
     to_fulfil, ready_or_dispatched, delivered, completed, closed, all);
-    `status` narrows to one status; `q` searches reference, buyer and product."""
+    `status` narrows to one status; `q` searches reference, buyer and product;
+    `created_from` / `created_to` (ISO 8601 instants, the end excluded) keep
+    the orders received between them, and the counts with them."""
     store = await _owned_store(db, store_id, current_user["id"])
     return await service.list_for_store(db, store, group=group, status=status, search=q,
-                                        sort=sort, limit=limit, offset=offset)
+                                        sort=sort, limit=limit, offset=offset,
+                                        created_from=created_from, created_to=created_to)
 
 
 @stores_router.get("/{store_id}/orders/summary")
 async def store_orders_summary(
     store_id: str,
+    created_from: Optional[datetime] = Query(None),
+    created_to: Optional[datetime] = Query(None),
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Counts for the dashboard's badges: by group and status, what is
-    waiting on whom, and the owner's unread order updates."""
+    """Counts for the dashboard's badges: by group and status (within the date
+    filter, when one is given), what is waiting on whom, and the owner's
+    unread order updates."""
     store = await _owned_store(db, store_id, current_user["id"])
     return {
-        "counts": await service.group_counts(db, store.id),
+        "counts": await service.group_counts(db, store.id, created_from=created_from,
+                                             created_to=created_to),
         "pipeline": await analytics.pipeline(db, store.id),
         "unread": await notify.unread_count(db, current_user["id"]),
         "accepting_orders": bool(getattr(store, "accepting_orders", True)),

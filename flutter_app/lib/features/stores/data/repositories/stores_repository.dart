@@ -719,11 +719,15 @@ class StoresRepository {
   /// [sort] is one the backend knows (newest, updated, expiring,
   /// value_high...); omitted, it is the server's default, newest. Owner
   /// only.
+  /// The store's orders: one group, received within [received] (the
+  /// owner's own day boundaries, sent as instants), searched and sorted -
+  /// all applied together by the server, with counts for the same dates.
   Future<Result<StoreOrdersPage>> getStoreOrders(
     String storeId, {
     String group = 'needs_action',
     String? search,
     String? sort,
+    OrderDates? received,
     int limit = 20,
     int offset = 0,
   }) =>
@@ -736,8 +740,18 @@ class StoresRepository {
               if (search != null && search.trim().isNotEmpty)
                 'q': search.trim(),
               if (sort != null && sort != 'newest') 'sort': sort,
+              ...?_receivedParams(received),
             },
           ) as Map<String, dynamic>));
+
+  /// [received] as the API's half-open range: its start and its end, as UTC
+  /// instants - the phone decides where the owner's day begins.
+  static Map<String, String>? _receivedParams(OrderDates? received) => received == null
+      ? null
+      : {
+          'created_from': received.start.toUtc().toIso8601String(),
+          'created_to': received.end.toUtc().toIso8601String(),
+        };
 
   CacheKey _activityKey(String storeId, bool withOrders) => CacheKey.forUser(
       CacheFeature.storeActivity,
@@ -799,10 +813,13 @@ class StoresRepository {
     }
   }
 
-  /// The counts behind the Orders tab, and the owner's unread updates.
-  Future<Result<StoreOrdersOverview>> getStoreOrdersOverview(String storeId) =>
-      _guard(() async => StoreOrdersOverview.fromJson(await _client
-          .get('/stores/$storeId/orders/summary') as Map<String, dynamic>));
+  /// The counts behind the Orders tab - within [received], when given - and
+  /// the owner's unread updates.
+  Future<Result<StoreOrdersOverview>> getStoreOrdersOverview(String storeId,
+          {OrderDates? received}) =>
+      _guard(() async => StoreOrdersOverview.fromJson(await _client.get(
+          '/stores/$storeId/orders/summary',
+          queryParams: _receivedParams(received)) as Map<String, dynamic>));
 
   /// One order, as the caller (its store or its buyer) may see it.
   Future<Result<StoreOrder>> getOrder(String orderId) =>

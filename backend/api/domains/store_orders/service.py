@@ -1479,9 +1479,32 @@ _SORTS = {
 }
 
 
-async def group_counts(db: AsyncSession, store_id: str) -> dict:
+def received_between(created_from: Optional[datetime], created_to: Optional[datetime]) -> list:
+    """The orders received in [created_from, created_to): the dashboard's date
+    filter (today, yesterday, the last 7 or 30 days, a range). The bounds come
+    from the phone as instants with its own offset - "today" is the owner's
+    day - and are compared as naive UTC, as every DateTime here is stored."""
+    from api.core.timeutil import to_naive_utc
+
+    start = to_naive_utc(created_from) if created_from is not None else None
+    end = to_naive_utc(created_to) if created_to is not None else None
+    if start is not None and end is not None and end <= start:
+        raise order_error(400, "ORDER_DATES_INVALID", "The end of the range must come after its start.")
+    conditions = []
+    if start is not None:
+        conditions.append(StoreOrder.created_at >= start)
+    if end is not None:
+        conditions.append(StoreOrder.created_at < end)
+    return conditions
+
+
+async def group_counts(db: AsyncSession, store_id: str, *, created_from: Optional[datetime] = None,
+                       created_to: Optional[datetime] = None) -> dict:
+    """Orders per group and per status - within the date filter when there is
+    one, so every count matches the list it labels."""
     rows = dict((await db.execute(
-        select(StoreOrder.status, func.count()).where(StoreOrder.store_id == store_id)
+        select(StoreOrder.status, func.count())
+        .where(StoreOrder.store_id == store_id, *received_between(created_from, created_to))
         .group_by(StoreOrder.status)
     )).all())
     counts = {group: sum(int(rows.get(s, 0)) for s in statuses)
@@ -1492,11 +1515,16 @@ async def group_counts(db: AsyncSession, store_id: str) -> dict:
 
 async def list_for_store(db: AsyncSession, store: Store, *, group: str = "open",
                          status: Optional[str] = None, search: Optional[str] = None,
-                         sort: str = "newest", limit: int = 20, offset: int = 0) -> dict:
+                         sort: str = "newest", limit: int = 20, offset: int = 0,
+                         created_from: Optional[datetime] = None,
+                         created_to: Optional[datetime] = None) -> dict:
     """The store's orders for its owner (the caller has been checked as the
-    owner by the router), filtered by group or exact status and searched by
-    reference, buyer name or product."""
-    q = select(StoreOrder).where(StoreOrder.store_id == store.id)
+    owner by the router), filtered by group or exact status and by when they
+    were received, and searched by reference, buyer name or product. The
+    filters, the search and the sort combine; the counts are within the date
+    filter, like the list."""
+    dates = received_between(created_from, created_to)
+    q = select(StoreOrder).where(StoreOrder.store_id == store.id, *dates)
     if status:
         if status not in lc.STATUSES:
             raise order_error(400, "ORDER_STATUS_UNKNOWN", "Unknown order status.")
@@ -1525,7 +1553,7 @@ async def list_for_store(db: AsyncSession, store: Store, *, group: str = "open",
     return {
         "items": await _summaries(db, list(rows), lc.SELLER),
         "total": int(total or 0),
-        "counts": await group_counts(db, store.id),
+        "counts": await group_counts(db, store.id, created_from=created_from, created_to=created_to),
     }
 
 
