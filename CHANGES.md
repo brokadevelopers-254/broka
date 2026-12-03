@@ -1,3 +1,78 @@
+# Guest buyers, codes that stay private, the buyer's text after an acceptance, order conversations, and an orders dashboard that opens on every order (2026-12-03)
+
+Asked for: a buyer can find a product, prove their phone, message the store,
+order and follow the order without a BROKA account; the buyer is told what the
+store did; the order is talked about in the store's conversation; the owner's
+Orders screen shows every order, by date, stage and whose move it is; and the
+owner who opens the app is told what is waiting - without breaking the pushes,
+the five-minute text, the order rules, stock, pricing or any payment rule (BROKA
+still takes, holds and verifies no money). `STORE_ORDERS.md` (§7, §8, §13, §14)
+and `NOTIFICATIONS.md` ("The buyer's text after the store answers", "The orders
+popup when a store's owner opens BROKA") describe the result.
+
+- **A sign-in code was shown to whoever asked for it.** The live API runs with
+  `ENV=development` (the Render-to-Railway sync writes it) and Texin configured.
+  `debug_code` followed `ENV` alone, so every code was texted *and* returned, and
+  the storefront printed "Test environment - your code is ..." for any number
+  typed in: anyone could sign in as anyone. A code now comes back only when
+  nothing sent it anywhere (the console stand-in of development and tests), never
+  in production, never once a real SMS or email provider has it - phone,
+  password-reset and email codes alike. The storefront also drops a returned code
+  on its production deployment (`VERCEL_ENV=production`). Storefront codes end with
+  the WebOTP line (`@broka.co.ke #123456`): Chrome on Android hands the code to the
+  page, which checks it; `autocomplete="one-time-code"` stays for everything else.
+  Expiry, attempt limits and resend throttling are unchanged.
+- **The buyer was not texted the acceptance when their order page was open.**
+  Traced end to end with the live settings: the acceptance, its outbox rows, FCM,
+  the browser push and the text all worked - until the buyer's page, where
+  checkout lands them, re-read the order every 30 seconds and its server route
+  marked the order's updates read on *every* read. A read update cancels the
+  buyer's text about it, so the refresh cancelled it (`cancelled / seen`) with
+  nobody looking. Only a read the person prompts - opening, coming back to the tab,
+  acting - marks an order seen now (`web/src/lib/order-reads.ts`). A buyer is
+  texted only on a number proven with a code. Retries, idempotency and the
+  one-channel-failing-stops-nothing behaviour are as they were.
+- **Guest buyers** (`api/core/guest_scope.py`, schema revision 24,
+  `users.is_guest`): a new number gives a name and the same three declarations and
+  becomes a guest - no password, no registration, no app; one verified session
+  serves messaging and ordering. An existing BROKA number signs in to its own
+  account. A guest's access tokens (`gst`) reach only their own orders, store
+  conversations, notification choices and `/auth/me`; every other route is
+  `403 GUEST_ACCOUNT` and every socket is refused, and a route added later is
+  closed to guests until listed. Registering in the app with the number, proven
+  with a code - or setting a password - turns the same row into the full account,
+  so the orders and conversations stay; a typed number claims nothing.
+- **My Orders** (`/store/orders`): each order shows its store, products, amount,
+  status, whose move it is and when it last changed, with a link back into the
+  conversation; on another device a code is asked first.
+- **Order conversations**: Message the buyer / Message the store from the order
+  (web and app), in the buyer's existing store thread - same history, receipts,
+  reminders and pushes. A store may write first to a buyer who ordered from it;
+  a stranger is still refused. `GET /orders/timeline` gives the order's steps
+  (acceptance, changes, dispatch, completion...) which the website draws between
+  the messages.
+- **My Store -> Orders** opens on **All orders**, with a date filter (today,
+  yesterday, last 7 or 30 days, a custom range) sent as `created_from` /
+  `created_to` to the list *and* its counts, combined with the groups, search and
+  sort; each card names its stage in one of eight words mapped onto the existing
+  statuses (no new status) and says "Your move" when the store must act; an empty
+  list names the filters and where the rest are.
+- **The orders popup** when the owner opens or resumes the app: one card for
+  everything waiting, with View order and Go to Orders, once per update (kept on
+  the phone), never over a call or an order already open, and it only reads - the
+  five-minute text is cancelled only by the store accepting, changing or declining.
+- **Schema**: revision 24, one column (`users.is_guest BOOLEAN DEFAULT FALSE NOT
+  NULL`, additive; every existing account stays a full account). No new setting.
+- **Tests** (each new regression test fails on the old code): `test_otp_codes_stay_private`,
+  `test_guest_buyers`, `test_order_conversations`, `test_store_orders_dashboard`, additions
+  to `test_store_communications`, and on the web and in the app the matching tests;
+  the backend suite also passes on PostgreSQL 16.
+- **Not covered**: the app's chat screen does not draw the order's steps between
+  its messages (they are on the order screen's History, one tap away); browser
+  notifications and the popup have not been tried on real devices; the Railway log
+  and the live database were not reachable from here, so the live failure above is
+  reproduced from the code with the live settings, not read from the live log.
+
 # Store orders and conversations reach people without the app: texts from Zeno, browser notifications, a reminder when nobody answers, and the store's own pages on the web (2026-12-02)
 
 Asked for: webstore orders and buyer-seller conversations must reach people
