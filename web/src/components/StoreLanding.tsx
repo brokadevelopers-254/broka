@@ -1,13 +1,9 @@
-// A store's home: the shop's front window, built like a flagship's screen.
-//
-// The hero carries the store's name in light over its own cover, its
-// record as a readout (store score, deals, products, how fast it answers -
-// only figures the API sends, never a guess), and its first product
-// floating over the cover with Add to cart, so a visitor arriving from a
-// shared link can buy from the first screen (STORES_UI_REVIEW.md H1). Then
-// a ticker of what buying here means, the perks, the store's collections,
-// a selection of its products, what its buyers say, its own story, and a
-// last way into the whole catalogue.
+// A store's home: an inventory-aware shopfront, not a dashboard of widgets.
+// The hero identifies the seller, shows the store's own cover and offers the
+// next useful action. Its readout contains only measured facts. One concise
+// trust strip leads into departments and products; when the catalogue is
+// empty, that status appears beside the real departments instead of after a
+// long run of promotional bands. Nothing here invents inventory or metrics.
 //
 // Each store's hero is lit in its category's colours (lib/categories.ts,
 // the same pair the app uses), so a food shop and a phone shop don't open
@@ -21,7 +17,6 @@ import { categoryArtPath } from '@/lib/category-art'
 import { plural } from '@/lib/format'
 import { storeDetailsPath, storeMessagesPath, storeShopPath } from '@/lib/links'
 import { buyerStars, replyTimeLabel, reviewCountLabel, reviewDate } from '@/lib/ratings'
-import { PERK_PAY_DIRECT, PERK_SEE_FIRST } from '@/lib/safety'
 import type { StoreCategory, StoreReviews } from '@/lib/types'
 import type { StoreView } from '@/lib/storefront'
 
@@ -80,10 +75,10 @@ export function StoreLanding({
   }))
   const shownTiles = tiles.slice(0, 5)
   const shownProducts = moreProducts.slice(0, 8)
+  const hasNoProducts = products.length === 0
+  const emptyStore = store.is_active && hasNoProducts
   const heroImage = view.cover?.src ?? view.photos[0]?.src ?? null
   const heroSrcSet = view.cover?.src && heroImage === view.cover.src ? view.cover.srcSet ?? undefined : undefined
-  const primaryHref = products.length > 0 ? shopPath : tiles.length > 0 ? '#collections-title' : shopPath
-  const primaryLabel = products.length > 0 ? 'Shop all products' : tiles.length > 0 ? 'Explore collections' : 'Visit the shop'
   const context = [store.category, view.isVirtual ? view.delivery : view.place].filter(Boolean).join(' · ')
   const description = view.description || (spotlight
     ? `Explore the collection from ${store.name} and see what is available today.`
@@ -103,6 +98,20 @@ export function StoreLanding({
   // the app, and stays with the store's story further down.
   const webMessages = store.is_active && Boolean(owner) && store.orders_enabled === true
   const appMessages = store.is_active && Boolean(owner) && store.orders_enabled !== true
+  const primaryHref = products.length > 0
+    ? shopPath
+    : webMessages
+      ? storeMessagesPath(store.slug)
+      : tiles.length > 0
+        ? '#collections-title'
+        : shopPath
+  const primaryLabel = products.length > 0
+    ? 'Shop all products'
+    : webMessages
+      ? 'Message this store'
+      : tiles.length > 0
+        ? 'Browse departments'
+        : 'Visit the shop'
   // Buyer reviews worth quoting: the ones with words in them, newest first
   // as the API sends them.
   const quoted = (reviews?.reviews ?? [])
@@ -124,19 +133,6 @@ export function StoreLanding({
     readout.push({ key: 'products', value: String(store.listing_count), label: store.listing_count === 1 ? 'Product' : 'Products' })
   }
   if (reply) readout.push({ key: 'reply', value: reply.value, unit: reply.unit, label: 'Usual reply' })
-  // The ticker under the hero: what buying here means, and what the store
-  // sells - decoration (aria-hidden); the perks below say it to everyone.
-  const tickerItems = [
-    PERK_SEE_FIRST.title,
-    PERK_PAY_DIRECT.title,
-    'M-Pesa',
-    'Delivery agreed with the store',
-    ...(owner?.verified ? ['Verified seller'] : []),
-    ...shownTiles.map((t) => t.name),
-  ]
-  // Each of the ticker's two copies must be wider than a wide screen, or
-  // the loop shows a gap: a short list is said twice per copy.
-  const ticker = tickerItems.length < 9 ? [...tickerItems, ...tickerItems] : tickerItems
   const spotlightBuyable = Boolean(spotlight && !spotlight.isAuction && (spotlight.availability ?? 'available') === 'available')
   const [tintA, tintB] = view.gradient
   const lit = {
@@ -149,7 +145,7 @@ export function StoreLanding({
   return (
     <div className={styles.landing} style={lit}>
       <main id="main-content" className={styles.main}>
-        <section className={styles.hero} aria-labelledby="landing-title">
+        <section className={styles.hero} data-empty={emptyStore || undefined} aria-labelledby="landing-title">
           <span className={styles.heroAtmos} aria-hidden="true" />
           <div className={styles.heroCopy}>
             <p className={styles.eyebrow}>
@@ -166,13 +162,23 @@ export function StoreLanding({
               </p>
             )}
             <p className={styles.description}>{description}</p>
+            {emptyStore && (
+              <p className={styles.inventoryNote} role="status">
+                <span className={styles.inventoryDot} aria-hidden="true" />
+                <span><strong>Catalogue is empty for now</strong><small>Message the store to ask what is available.</small></span>
+              </p>
+            )}
             <div className={styles.actions}>
               {store.is_active && (
                 <Link href={primaryHref} className={styles.primaryAction}>
                   {primaryLabel} <Icon name="arrow" size={18} />
                 </Link>
               )}
-              {webMessages ? (
+              {emptyStore && webMessages ? (
+                <Link href={tiles.length > 0 ? '#collections-title' : shopPath} className={styles.secondaryAction}>
+                  <Icon name="store" size={18} /> {tiles.length > 0 ? 'Browse departments' : 'Visit the shop'}
+                </Link>
+              ) : webMessages ? (
                 <Link href={storeMessagesPath(store.slug)} className={styles.secondaryAction} data-testid="message-store">
                   <Icon name="chat" size={18} /> Message this store
                 </Link>
@@ -209,7 +215,11 @@ export function StoreLanding({
           </div>
 
           <div className={styles.stage}>
-            <Link href={shopPath} className={styles.heroVisual} aria-label={`Browse ${store.name} products`}>
+            <Link
+              href={emptyStore && tiles.length > 0 ? '#collections-title' : shopPath}
+              className={styles.heroVisual}
+              aria-label={emptyStore ? `View ${store.name} store cover` : `Browse ${store.name} products`}
+            >
               {heroImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -235,11 +245,11 @@ export function StoreLanding({
               <span className={styles.visualScan} />
               <span className={styles.visualFrame} />
               <span className={styles.visualTag}>
-                <span className={styles.eyebrowDot} aria-hidden="true" /> A look inside this store
+                <span className={styles.eyebrowDot} aria-hidden="true" /> {emptyStore ? 'Store cover' : 'A look inside this store'}
               </span>
               <span className={styles.visualCaption}>
-                <strong>{store.listing_count > 0 ? plural(store.listing_count, 'product') : 'Collections'}</strong>
-                <span>{store.listing_count > 0 ? 'to explore' : 'to discover'}</span>
+                <strong>{emptyStore ? 'Store photo' : store.listing_count > 0 ? plural(store.listing_count, 'product') : 'Collections'}</strong>
+                <span>{emptyStore ? 'not a product listing' : store.listing_count > 0 ? 'to explore' : 'to discover'}</span>
                 <span className={styles.visualArrow} aria-hidden="true">
                   <Icon name="arrow" size={16} />
                 </span>
@@ -305,60 +315,66 @@ export function StoreLanding({
         </section>
 
         {store.is_active && (
-          <div className={styles.ticker} aria-hidden="true">
-            <div className={styles.tickerTrack}>
-              {[0, 1].map((copy) => (
-                <ul key={copy} className={styles.tickerRow}>
-                  {ticker.map((item, i) => (
-                    <li key={`${item}-${i}`}>{item}</li>
-                  ))}
-                </ul>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {store.is_active && (
           <div className={`${styles.perks} reveal`}>
             <Perks verified={Boolean(owner?.verified)} />
           </div>
         )}
 
-        {shownTiles.length > 0 && (
-          <section className={`${styles.section} reveal`} aria-labelledby="collections-title">
-            <div className={styles.sectionHead}>
-              <div>
-                <p className={styles.sectionEyebrow}>
-                  <span className={styles.sectionIndex} aria-hidden="true">{index(++section)}</span> Explore the store
-                </p>
-                <h2 id="collections-title">Shop by collection</h2>
+        <div className={styles.discovery} data-empty={emptyStore || undefined} data-tile-count={shownTiles.length}>
+          {shownTiles.length > 0 && (
+            <section className={`${styles.section} ${styles.collectionSection} reveal`} aria-labelledby="collections-title">
+              <div className={styles.sectionHead}>
+                <div>
+                  <p className={styles.sectionEyebrow}>
+                    <span className={styles.sectionIndex} aria-hidden="true">{index(++section)}</span>
+                    {emptyStore ? 'Start with a department' : 'Explore the store'}
+                  </p>
+                  <h2 id="collections-title">{emptyStore ? 'Browse departments' : 'Shop by collection'}</h2>
+                </div>
+                <Link href={shopPath} className={styles.textLink}>View all <Icon name="arrow" size={15} /></Link>
               </div>
-              <Link href={shopPath} className={styles.textLink}>View all <Icon name="arrow" size={15} /></Link>
-            </div>
-            <nav className={styles.collections} aria-label="Shop collections" data-count={shownTiles.length}>
-              {shownTiles.map((tile, i) => {
-                const href = `${shopPath}${filtersQuery({ category: tile.category, subcategoryId: tile.subcategoryId })}`
-                return (
-                  <Link key={tile.subcategoryId ?? tile.name} href={href} className={styles.collection} data-spot>
-                    {tile.art ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={tile.art} alt="" loading="lazy" decoding="async" />
-                    ) : <span className={styles.collectionMonogram} aria-hidden="true">{tile.parent.slice(0, 1)}</span>}
-                    <span className={styles.collectionShade} />
-                    <span className={styles.collectionIndex} aria-hidden="true">{index(i + 1)}</span>
-                    <span className={styles.collectionText}>
-                      <strong>{tile.name}</strong>
-                      {tile.count > 0 && <small>{tile.count} {tile.count === 1 ? 'item' : 'items'}</small>}
-                    </span>
-                    <span className={styles.collectionArrow} aria-hidden="true">
-                      <Icon name="arrow" size={15} />
-                    </span>
-                  </Link>
-                )
-              })}
-            </nav>
-          </section>
-        )}
+              <nav className={styles.collections} aria-label={emptyStore ? 'Store departments' : 'Shop collections'} data-count={shownTiles.length}>
+                {shownTiles.map((tile, i) => {
+                  const href = `${shopPath}${filtersQuery({ category: tile.category, subcategoryId: tile.subcategoryId })}`
+                  return (
+                    <Link key={tile.subcategoryId ?? tile.name} href={href} className={styles.collection} data-spot>
+                      {tile.art ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={tile.art} alt="" loading="lazy" decoding="async" />
+                      ) : <span className={styles.collectionMonogram} aria-hidden="true">{tile.parent.slice(0, 1)}</span>}
+                      <span className={styles.collectionShade} />
+                      <span className={styles.collectionIndex} aria-hidden="true">{index(i + 1)}</span>
+                      <span className={styles.collectionText}>
+                        <strong>{tile.name}</strong>
+                        {tile.count > 0 ? (
+                          <small>{tile.count} {tile.count === 1 ? 'item' : 'items'}</small>
+                        ) : emptyStore ? (
+                          <small>No products yet</small>
+                        ) : null}
+                      </span>
+                      <span className={styles.collectionArrow} aria-hidden="true">
+                        <Icon name="arrow" size={15} />
+                      </span>
+                    </Link>
+                  )
+                })}
+              </nav>
+            </section>
+          )}
+
+          {emptyStore && (
+            <section className={`${styles.newStore} reveal`} aria-labelledby="inventory-title">
+              <span className={styles.newStoreMark} aria-hidden="true">{view.initial}</span>
+              <div>
+                <p className={styles.sectionEyebrow}>Need help finding something?</p>
+                <h2 id="inventory-title">Ask about availability.</h2>
+                <p>
+                  Browse the department above, or message {store.name} to ask what is available.
+                </p>
+              </div>
+            </section>
+          )}
+        </div>
 
         {shownProducts.length > 0 && (
           <section className={`${styles.section} reveal`} aria-labelledby="products-title">
@@ -426,17 +442,6 @@ export function StoreLanding({
                   </figure>
                 )
               })}
-            </div>
-          </section>
-        )}
-
-        {products.length === 0 && store.is_active && (
-          <section className={`${styles.newStore} reveal`} aria-label="New store">
-            <span className={styles.newStoreMark} aria-hidden="true">{view.initial}</span>
-            <div>
-              <p className={styles.sectionEyebrow}>The shop is just getting started</p>
-              <h2>New things are on the way.</h2>
-              <p>{store.name} hasn&apos;t added products yet. Browse the collections above or check back soon.</p>
             </div>
           </section>
         )}

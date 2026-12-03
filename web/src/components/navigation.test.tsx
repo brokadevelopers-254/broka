@@ -74,8 +74,8 @@ describe("a store's navigation", () => {
     ])
     // The store stays the brand, on every page.
     expect(screen.getByRole('link', { name: 'Clanix home' }).getAttribute('href')).toBe('/store/clanix')
-    // Searching from any page searches the catalogue.
-    expect(screen.getByRole('search').getAttribute('action')).toBe('/store/clanix/shop')
+    // The home page is for identity and wayfinding; browse/search begins in Shop.
+    expect(screen.queryByRole('search')).toBeNull()
   })
 
   it('without store orders there is no Messages or orders link: those are in the app', () => {
@@ -122,6 +122,7 @@ describe('the bar along the bottom of a phone', () => {
   it('steps out of the way while the buyer types, so it never rides up on the keyboard over the field', async () => {
     render(<StoreHeader view={view()} active="shop" />)
     const search = screen.getByPlaceholderText('Search Clanix')
+    expect(search).toBeTruthy()
     fireEvent.focusIn(search)
     expect(bottomBar().getAttribute('data-away')).toBe('true')
     fireEvent.focusOut(search)

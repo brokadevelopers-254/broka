@@ -410,9 +410,8 @@
   font-family: var(--font-sans);
 }
 
-/* Light from above the fold: a violet and a cyan bloom behind the header
-   and the first screen, on every store page, over a fine instrument grid
-   that fades out as the page goes on. */
+/* Light from above the fold: violet and cyan blooms behind the header
+   and first screen, fading out as the page goes on. */
 .storefront::before {
   position: absolute;
   inset: 0 0 auto;
@@ -420,9 +419,7 @@
   height: 1100px;
   background:
     radial-gradient(50% 55% at 10% 0%, rgb(139 117 255 / 0.2), transparent 70%),
-    radial-gradient(40% 50% at 94% 4%, rgb(84 215 233 / 0.12), transparent 70%),
-    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 64px 64px,
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 64px 64px;
+    radial-gradient(40% 50% at 94% 4%, rgb(84 215 233 / 0.12), transparent 70%);
   content: '';
   -webkit-mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.6) 40%, transparent 100%);
   mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.6) 40%, transparent 100%);
@@ -521,18 +518,6 @@
     linear-gradient(180deg, rgb(15 19 40 / 0.94), rgb(6 9 19 / 0.96)) padding-box,
     var(--edge) border-box;
   box-shadow: var(--shadow-raised);
-}
-
-.catalogueHead::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 44px 44px,
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 44px 44px;
-  content: '';
-  -webkit-mask-image: radial-gradient(80% 100% at 85% 50%, #000, transparent 75%);
-  mask-image: radial-gradient(80% 100% at 85% 50%, #000, transparent 75%);
 }
 
 .catalogueHead::after {
@@ -2419,21 +2404,6 @@
   content: '';
 }
 
-/* The instrument grid, rising from the foot. */
-.footer::after {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: -1;
-  height: 70%;
-  background:
-    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 56px 56px,
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 56px 56px;
-  content: '';
-  -webkit-mask-image: linear-gradient(0deg, #000, transparent);
-  mask-image: linear-gradient(0deg, #000, transparent);
-  pointer-events: none;
-}
-
 .footerGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
@@ -2947,5 +2917,68 @@
   from {
     opacity: 0;
     transform: translateY(18px);
+  }
+}
+
+
+/* Store home: keep buying assurances in one calm strip beneath the hero,
+   rather than four more dashboard cards competing with the catalogue. */
+.perks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: linear-gradient(105deg, rgb(15 19 40 / 0.82), rgb(6 9 20 / 0.88));
+  box-shadow: var(--shadow-card);
+}
+
+.perks li {
+  flex: 1 1 170px;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.perks li::before {
+  display: none;
+}
+
+.perks strong {
+  font-size: 13.5px;
+}
+
+.perks small {
+  font-size: 11.5px;
+}
+
+.perkIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+}
+
+@media (max-width: 700px) {
+  .perks {
+    gap: 2px;
+    padding: 6px 8px;
+  }
+
+  .perks li {
+    flex: 1 1 28%;
+    gap: 6px;
+    padding: 7px 2px;
+    text-align: center;
+  }
+
+  .perkIcon {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
   }
 }

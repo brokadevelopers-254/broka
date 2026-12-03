@@ -114,14 +114,14 @@ const shop = (over: Partial<Store> = {}): Store => ({
 })
 
 describe('StoreLanding', () => {
-  it("wears the store's own sign, a search of its catalogue and its sections - with Home marked - on its homepage", () => {
+  it("wears the store's own sign and sections on its homepage without a redundant search field", () => {
     render(<StoreHeader view={storeView(shop())} active="home" />)
     const brand = screen.getByRole('link', { name: 'Clanix home' })
     expect(brand.textContent).toContain('Clanix')
     expect(brand.textContent).toContain('Store on BROKA')
     // No logo uploaded: BROKA's stands in for it.
     expect(brand.querySelector('img')?.getAttribute('src')).toBe('/store-assets/logo.png')
-    expect(screen.getByRole('search').getAttribute('action')).toBe('/store/clanix/shop')
+    expect(screen.queryByRole('search')).toBeNull()
     const sections = screen.getByRole('navigation', { name: 'Store sections' })
     expect(within(sections).getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe('page')
     expect(within(sections).getByRole('link', { name: 'About' }).getAttribute('href')).toBe('/store/clanix/about')
@@ -165,19 +165,21 @@ describe('StoreLanding', () => {
     expect(document.body.textContent).not.toContain('about <1')
   })
 
-  it('uses real seller departments and a compact launch note when the shop has no products', () => {
+  it('pairs the empty-catalogue status with real departments and a message-store action', () => {
     render(
       <StoreLanding
-        view={storeView(shop({ listing_count: 0 }))}
+        view={storeView(shop({ listing_count: 0, orders_enabled: true }))}
         storeId="s1"
         products={[]}
         categories={[{ name: 'Electronics', count: 0 }]}
       />,
     )
 
-    expect(screen.getByRole('link', { name: /Explore collections/ }).getAttribute('href')).toBe('#collections-title')
-    expect(screen.getByRole('heading', { name: 'New things are on the way.' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Electronics' }).getAttribute('href')).toBe('/store/clanix/shop?category=Electronics')
+    expect(screen.getByRole('status').textContent).toContain('Catalogue is empty for now')
+    expect(screen.getByRole('heading', { name: 'Ask about availability.' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Message this store' }).getAttribute('href')).toBe('/store/clanix/messages')
+    expect(screen.getByRole('link', { name: /Browse departments/ }).getAttribute('href')).toBe('#collections-title')
+    expect(screen.getByRole('link', { name: /Electronics/ }).getAttribute('href')).toBe('/store/clanix/shop?category=Electronics')
   })
 })
 
