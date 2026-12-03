@@ -19,6 +19,7 @@ import '../../domain/models/store_campaign.dart';
 import '../../domain/models/store_order.dart';
 import '../../domain/models/store_product.dart';
 import '../../domain/models/store_reviews.dart';
+import '../../domain/order_attention.dart';
 import '../../../../core/errors/user_facing_error.dart';
 
 /// Store catalogue sort orders the backend accepts.
@@ -820,6 +821,45 @@ class StoresRepository {
       _guard(() async => StoreOrdersOverview.fromJson(await _client.get(
           '/stores/$storeId/orders/summary',
           queryParams: _receivedParams(received)) as Map<String, dynamic>));
+
+  /// The caller's order updates, newest first (GET /orders/notifications).
+  /// Only a read: nothing here marks an update read - opening an order does.
+  Future<Result<StoreOrderUpdates>> getOrderUpdates({bool unreadOnly = true, int limit = 50}) =>
+      _guard(() async => StoreOrderUpdates.fromJson(await _client.get(
+            '/orders/notifications',
+            queryParams: {'unread_only': unreadOnly.toString(), 'limit': limit.toString()},
+          ) as Map<String, dynamic>));
+
+  /// What waits on this store now and what is new to its owner
+  /// ([OrderAttention]): three reads, none of which changes anything - the
+  /// orders waiting on the store (soonest deadline first), the server's
+  /// counts, and the store's unread updates. A failure of any one is a
+  /// failure: a popup is never drawn from half of the picture.
+  Future<Result<OrderAttention>> getOrderAttention(String storeId) async {
+    final results = await Future.wait<Object?>([
+      getStoreOrders(storeId, group: 'needs_action', sort: 'expiring', limit: 3),
+      getStoreOrdersOverview(storeId),
+      getOrderUpdates(),
+    ]);
+    final page = results[0] as Result<StoreOrdersPage>;
+    final overview = results[1] as Result<StoreOrdersOverview>;
+    final updates = results[2] as Result<StoreOrderUpdates>;
+    if (page is Failure<StoreOrdersPage>) return Failure(page.message);
+    if (overview is Failure<StoreOrdersOverview>) return Failure(overview.message);
+    if (updates is Failure<StoreOrderUpdates>) return Failure(updates.message);
+    final p = (page as Success<StoreOrdersPage>).data;
+    final o = (overview as Success<StoreOrdersOverview>).data;
+    final u = (updates as Success<StoreOrderUpdates>).data;
+    return Success(OrderAttention(
+      storeId: storeId,
+      waiting: p.total,
+      newRequests: o.counts['new'] ?? 0,
+      toPrepare: o.counts['to_fulfil'] ?? 0,
+      orders: p.items,
+      // The store's own: this account's updates as a buyer are another matter.
+      updates: [for (final x in u.items) if (x.forStore && !x.read) x],
+    ));
+  }
 
   /// One order, as the caller (its store or its buyer) may see it.
   Future<Result<StoreOrder>> getOrder(String orderId) =>

@@ -681,6 +681,65 @@ class StoreOrdersOverview {
   }
 }
 
+/// One update in the order feed (GET /orders/notifications): something that
+/// happened to an order, addressed to this account as the store ("seller")
+/// or as a buyer.
+class StoreOrderUpdate {
+  const StoreOrderUpdate({
+    required this.id,
+    required this.orderId,
+    required this.kind,
+    required this.role,
+    required this.title,
+    this.body,
+    this.createdAt,
+    this.read = false,
+  });
+
+  final String id;
+  final String orderId;
+
+  /// The event it announces (backend store_orders/messages.py): "submitted",
+  /// "buyer_confirmed", "buyer_cancelled"...
+  final String kind;
+
+  /// Whose update it is: "seller" (this account's store) or "buyer".
+  final String role;
+  final String title;
+  final String? body;
+  final DateTime? createdAt;
+  final bool read;
+
+  bool get forStore => role == 'seller';
+
+  factory StoreOrderUpdate.fromJson(Map<String, dynamic> j) => StoreOrderUpdate(
+        id: j['id'] as String? ?? '',
+        orderId: j['order_id'] as String? ?? '',
+        kind: _text(j['kind']) ?? '',
+        role: _text(j['role']) ?? 'buyer',
+        title: _text(j['title']) ?? 'Order update',
+        body: _text(j['body']),
+        createdAt: parseBackendUtc(j['created_at'] as String?),
+        read: j['read'] == true,
+      );
+}
+
+/// The account's order updates, newest first, and how many are unread.
+class StoreOrderUpdates {
+  const StoreOrderUpdates({this.items = const [], this.unread = 0});
+  final List<StoreOrderUpdate> items;
+  final int unread;
+
+  factory StoreOrderUpdates.fromJson(Map<String, dynamic> j) => StoreOrderUpdates(
+        items: [
+          for (final u in j['items'] as List? ?? const [])
+            if (u is Map && (u['id'] as String?)?.isNotEmpty == true && (u['order_id'] as String?)?.isNotEmpty == true)
+              StoreOrderUpdate.fromJson(u.cast<String, dynamic>()),
+        ],
+        unread: _int(j['unread']),
+      );
+}
+
 /// A product's stock, as the owner set it
 /// (PATCH /stores/{id}/manage/listings/{listing_id}/stock).
 class StoreListingStock {

@@ -1379,3 +1379,44 @@ that came due between 21:00 and 07:00 reads `status=pending
 category=quiet_hours` and goes at 07:00, by design. `GET
 /notifications/deliveries?order_id=` shows a person their own rows with the
 same statuses.
+
+## The orders popup when a store's owner opens BROKA (2026-12-03)
+
+A store's owner who opens or resumes the app with orders waiting on them gets
+one card, not a trail of notifications to dig through: how many orders need
+them, of what kind, the first few, and the unread updates, with **View order**
+(the most urgent one: the new request with the soonest deadline) and **Go to
+Orders** (My Store, on its Orders tab). "Not now" closes it.
+(`NotificationService.checkOrderAttention`, `features/stores/domain/order_attention.dart`,
+`features/stores/presentation/order_attention_dialog.dart`.)
+
+- **What it reads** - three reads, none of which changes anything, all the
+  server's own counts: the orders waiting on the store (`GET /stores/{id}/orders
+  ?group=needs_action&sort=expiring`), `GET /stores/{id}/orders/summary`, and the
+  owner's unread updates (`GET /orders/notifications?unread_only=true`, the ones
+  addressed to the store, not to the owner as a buyer). A failure of any one
+  draws nothing.
+- **When it is shown** - only for something new: an unread update whose id the
+  phone has not shown yet. Updates the owner read (here or on the website) never
+  count, and an order that is still waiting but was opened is not news. When it
+  is shown it is the whole picture at once, for every order, never one popup per
+  order.
+- **Once** - the ids shown are kept on the phone per account
+  (`OrderAttentionLedger`, 200 kept), written *before* the card is drawn: closing
+  it, tapping through, a crash, a restart, or opening the app again later never
+  brings the same updates back. A resume within 30 seconds of the last check asks
+  nothing (permission dialogs, calls and the share sheet all resume the app).
+- **Where it is not drawn** - over a call, over the order or the dashboard the
+  owner is already on, and over an order opened from a push (tapping a
+  notification is the owner arriving for it). It waits out the splash and sign-in
+  on a cold start, and skips a signed-out phone, an account without a store, and a
+  store with orders off - the last two without a request beyond the store itself.
+- **Looking is not answering.** Nothing here marks anything read and nothing
+  answers an order: View order opens the order screen, which reads that order's
+  updates exactly as before, and the store's five-minute text for a new order is
+  not cancelled by an order being opened (`SMS_RULES`, `unless_seen=False`) - only
+  the store accepting, changing or declining it cancels the text
+  (`test_a_store_that_looked_at_a_new_order_and_left_it_is_still_texted`,
+  `test_the_store_answering_in_time_cancels_its_text`).
+- **Unchanged** - FCM, the foreground notification, the five-minute text, the
+  Web Push and the outbox are not touched.

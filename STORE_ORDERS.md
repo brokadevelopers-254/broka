@@ -388,6 +388,12 @@ page keeps the app handoff (the production default).
   Cancelled = cancelled, declined or expired), with the server's exact label
   beside it, and "Your move" when the store must act (`waiting_on`). An empty
   list names the filters that are on and offers All orders and Any time.
+- **The orders popup** (2026-12-03): opening or resuming the app with orders
+  waiting on the store, or new unread updates, draws one consolidated card -
+  counts, the first few orders, View order and Go to Orders - once per update,
+  never over a call or an order already open. It reads only; it answers nothing
+  and does not stop the five-minute text. `NOTIFICATIONS.md`, "The orders popup
+  when a store's owner opens BROKA".
 - **Order screen** (`StoreOrderScreen`, also `/store-order` from a push): the
   actions in `allowed_actions`, each with a confirmation; accept with an
   optional delivery charge; a proposal editor; decline and cancel with a

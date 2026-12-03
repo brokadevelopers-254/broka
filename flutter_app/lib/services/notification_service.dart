@@ -42,6 +42,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/utils/result.dart';
+import '../features/stores/data/repositories/stores_repository.dart';
+import '../features/stores/domain/order_attention.dart';
+import '../features/stores/presentation/order_attention_dialog.dart';
 import 'active_call.dart';
 import 'api_service.dart';
 import 'call_foreground_service.dart';
@@ -1858,6 +1862,119 @@ class NotificationService {
     }
   }
 
+  // ── The orders popup, when a store's owner opens or resumes BROKA ──────────
+  //
+  // One consolidated card for what waits on the store (OrderAttention), with
+  // View order and Go to Orders. It is drawn only for something the owner has
+  // not been shown: an unread update whose id is not in OrderAttentionLedger.
+  // Shown once - the ledger is written before the card is drawn, so a crash,
+  // a navigation or a restart never repeats it - and for everything at once,
+  // not once per order.
+  //
+  // It is only a look. It marks nothing read and answers nothing: the store's
+  // five-minute text for a new order goes on until the store itself accepts,
+  // changes or declines it, and the pushes (FCM) are not touched.
+  bool _orderPopupBusy = false;
+  DateTime? _orderPopupCheckedAt;
+
+  /// Two checks are never closer than this: a resume is also what follows a
+  /// permission dialog, a call or a share sheet.
+  static const Duration orderPopupCooldown = Duration(seconds: 30);
+
+  /// Screens the popup never draws over: a call, and the order or dashboard
+  /// the owner is already looking at.
+  static const Set<String> _orderPopupSkipRoutes = {'/voip-call', '/store-order', '/store-manage'};
+
+  /// Forgets what this process knew (not the phone's ledger), as a restart
+  /// does.
+  void resetOrderAttention() {
+    _orderPopupBusy = false;
+    _orderPopupCheckedAt = null;
+  }
+
+  /// Asks, and - if the owner has something new waiting - draws the popup and
+  /// follows their choice. True when the popup was shown. Never throws.
+  Future<bool> checkOrderAttention({
+    StoresRepository? repository,
+    DateTime Function()? clock,
+    Duration waitForHome = const Duration(seconds: 8),
+  }) async {
+    final userId = ApiService.currentUserId;
+    if (!ApiService.isLoggedIn || userId == null || _orderPopupBusy) return false;
+    final now = (clock ?? DateTime.now)();
+    final last = _orderPopupCheckedAt;
+    if (last != null && now.difference(last) < orderPopupCooldown) return false;
+    _orderPopupBusy = true;
+    _orderPopupCheckedAt = now;
+    try {
+      final repo = repository ?? storesRepository;
+      // Not a store owner, or store orders off: nothing to say.
+      // The phone's own copy of the store while it is fresh (a buyer with no
+      // store costs no request on every open), else the server's.
+      final saved = await repo.savedMyStore();
+      final store = saved != null && saved.fresh
+          ? saved.store
+          : switch (await repo.getMyStore()) {
+              Success(:final data) => data,
+              Failure() => null,
+            };
+      if (store == null || !store.ordersEnabled) return false;
+      final result = await repo.getOrderAttention(store.id);
+      if (result is! Success<OrderAttention>) return false;
+      final attention = result.data;
+      if (attention.isEmpty) return false;
+      final shown = await OrderAttentionLedger.shown(userId);
+      if (attention.keys.difference(shown).isEmpty) return false;
+
+      // Where the owner is now - after all the waiting above, and after a
+      // cold start's splash and sign-in.
+      final nav = await _navigatorPastSplash(waitForHome);
+      if (nav == null) return false;
+      final life = WidgetsBinding.instance.lifecycleState;
+      if (life != null && life != AppLifecycleState.resumed) return false;
+      if (_orderPopupSkipRoutes.contains(topRouteName(nav))) return false;
+      final context = navigatorKey?.currentContext;
+      if (context == null || !context.mounted) return false;
+
+      // Told once, whatever they do next.
+      await OrderAttentionLedger.record(userId, attention.keys);
+      if (!context.mounted) return false;
+      final choice = await showOrderAttention(context, attention);
+      final after = navigatorKey?.currentState;
+      if (after == null) return true;
+      switch (choice) {
+        case OrderAttentionChoice.viewOrder:
+          final id = attention.leadOrderId;
+          if (id != null) after.pushNamed('/store-order', arguments: {'orderId': id});
+        case OrderAttentionChoice.goToOrders:
+          after.pushNamed('/store-manage', arguments: {'destination': 'orders'});
+        case null:
+          break;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('[Notifications] orders popup failed: $e');
+      return false;
+    } finally {
+      _orderPopupBusy = false;
+    }
+  }
+
+  /// The navigator once the app is past its splash and sign-in (waiting a
+  /// few seconds for a cold start), or null if it never gets there.
+  Future<NavigatorState?> _navigatorPastSplash(Duration wait) async {
+    final deadline = DateTime.now().add(wait);
+    while (true) {
+      final nav = navigatorKey?.currentState;
+      if (nav != null) {
+        final route = topRouteName(nav);
+        if (route != '/splash' && route != '/auth') return nav;
+      }
+      if (!DateTime.now().isBefore(deadline)) return null;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+  }
+
   Future<void> showFeedbackUpdateFromPush(Map<String, dynamic> data) async {
     if (!_ready) return;
     final id = _nonEmpty(data['feedbackId']);
@@ -2056,6 +2173,9 @@ class NotificationService {
         nav.pushNamed('/auth');
         return;
       }
+      // The owner came for this order: the orders popup (checkOrderAttention)
+      // does not also draw itself over it.
+      _orderPopupCheckedAt = DateTime.now();
       final orderId = _nonEmpty(data['order_id']);
       if (orderId == null) {
         if (topRouteName(nav) != '/store-manage') nav.pushNamed('/store-manage');

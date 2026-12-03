@@ -62,6 +62,7 @@ import 'screens/review_screen.dart';
 import 'features/premium/presentation/premium_screen.dart';
 import 'features/stores/presentation/my_store_screen.dart';
 import 'features/stores/presentation/store_order_screen.dart';
+import 'features/stores/presentation/store_zeno.dart' show StoreDestination;
 import 'features/stores/presentation/setup/store_setup_screen.dart';
 import 'features/stores/presentation/store_home_screen.dart';
 import 'features/zeno_assistant/presentation/zeno_session_host.dart';
@@ -585,6 +586,12 @@ class _BrokaAppState extends State<BrokaApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startHeartbeat();
+    // The app was opened: if orders are waiting on this account's store,
+    // one popup says so (NotificationService.checkOrderAttention). After the
+    // first frame, so the navigator it draws on exists.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(NotificationService.instance.checkOrderAttention());
+    });
     // An announcement push that arrives in the foreground refreshes the
     // feed and badge through the shared announcements state (wired here,
     // where the provider tree exists - the notification service itself
@@ -754,6 +761,10 @@ class _BrokaAppState extends State<BrokaApp> with WidgetsBindingObserver {
       // dip out of the app is not worth yanking someone's screen for, but
       // it is absolutely long enough to miss a call.
       unawaited(GlobalPollerService.instance.catchUp());
+      // And for a store's owner: whatever order work arrived meanwhile, in
+      // one popup, once (a resume within 30 seconds of the last check, a
+      // permission dialog's say, asks nothing).
+      unawaited(NotificationService.instance.checkOrderAttention());
       // Same for announcements: a push handled while the app was away (or
       // a publish with no push at all) moves the badge. Cheap - one count
       // query - and the lazy account sync inside drops a signed-out
@@ -865,7 +876,15 @@ class _BrokaAppState extends State<BrokaApp> with WidgetsBindingObserver {
         // The old name of the store-setup route; kept so any link to it
         // lands on the setup wizard.
         '/create-store':     (_) => const StoreSetupScreen(),
-        '/store-manage':     (_) => const MyStoreScreen(),
+        // My Store; arguments {destination: 'orders'} open it on Orders
+        // (the "orders need you" popup's Go to Orders).
+        '/store-manage':     (ctx) {
+          final args = ModalRoute.of(ctx)?.settings.arguments;
+          return MyStoreScreen(
+            initialDestination:
+                args is Map && args['destination'] == 'orders' ? StoreDestination.orders : null,
+          );
+        },
         // One store order, for its store or its buyer (order pushes;
         // arguments: {orderId}). Without an id, the store dashboard.
         '/store-order':      (ctx) {
