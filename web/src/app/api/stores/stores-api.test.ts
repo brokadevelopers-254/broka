@@ -490,21 +490,39 @@ describe('reading orders', () => {
     ])
   })
 
-  it('opens one order, and marks its updates read', async () => {
+  it('opens one order, and marks its updates read when the buyer is looking', async () => {
     const { to } = stubFetch({
       [api('/orders/o1')]: json({ id: 'o1', status: 'confirmed' }),
       [api('/orders/notifications/read')]: json({ marked: 1 }),
     })
-    const res = await readOrder(request('/api/stores/orders/o1', { cookies: { broka_at: 'tok' } }), ctx({ orderId: 'o1' }))
+    const res = await readOrder(
+      request('/api/stores/orders/o1?seen=1', { cookies: { broka_at: 'tok' } }),
+      ctx({ orderId: 'o1' }),
+    )
     expect(await res.json()).toEqual({ id: 'o1', status: 'confirmed' })
     expect(to(api('/orders/notifications/read'))[0]!.body).toEqual({ order_id: 'o1' })
+  })
+
+  it("the page's own refresh reads the order without marking its updates seen", async () => {
+    // A read update cancels the buyer's text about it: the refresh of a page
+    // left open after checking out cancelled the store's acceptance text.
+    const { to } = stubFetch({
+      [api('/orders/o1')]: json({ id: 'o1', status: 'awaiting_buyer_confirmation' }),
+      [api('/orders/notifications/read')]: json({ marked: 1 }),
+    })
+    const res = await readOrder(request('/api/stores/orders/o1', { cookies: { broka_at: 'tok' } }), ctx({ orderId: 'o1' }))
+    expect(res.status).toBe(200)
+    expect(to(api('/orders/notifications/read'))).toHaveLength(0)
   })
 
   it("does not mark anything read for an order that isn't the buyer's", async () => {
     const { to } = stubFetch({
       [api('/orders/o2')]: json({ detail: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } }, 404),
     })
-    const res = await readOrder(request('/api/stores/orders/o2', { cookies: { broka_at: 'tok' } }), ctx({ orderId: 'o2' }))
+    const res = await readOrder(
+      request('/api/stores/orders/o2?seen=1', { cookies: { broka_at: 'tok' } }),
+      ctx({ orderId: 'o2' }),
+    )
     expect(res.status).toBe(404)
     expect(to(api('/orders/notifications/read'))).toHaveLength(0)
   })

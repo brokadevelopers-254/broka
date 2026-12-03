@@ -31,6 +31,7 @@ import {
   UNSUCCESSFUL,
 } from '@/lib/orders'
 import { productPath, storeMessagesPath, storePath } from '@/lib/links'
+import { orderReadPath, useOrderReads } from '@/lib/order-reads'
 import { refreshSession, useSession } from '@/lib/session-client'
 import { webFetch } from '@/lib/web-api'
 
@@ -157,16 +158,17 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
   const [providerId, setProviderId] = useState('')
   const [reference, setReference] = useState('')
   const seeded = useRef(false)
-  // Bumped to read the order again: by the poll below, and after an action
-  // the order did not allow any more.
-  const [reads, setReads] = useState(0)
+  // While the order is open, the store's answer appears without a reload
+  // (the poll), and only what the buyer prompted - opening the page, coming
+  // back to it, acting - marks its updates seen (lib/order-reads.ts).
+  const { reads, look, takeSeen } = useOrderReads(order?.open === true, POLL_MS)
 
   // Reads the order once signed in, and again each time `reads` changes.
   useEffect(() => {
     if (session.status !== 'signed_in') return
     let live = true
     const read = async () => {
-      const r = await webFetch<Order>(`/api/stores/orders/${encodeURIComponent(orderId)}`)
+      const r = await webFetch<Order>(orderReadPath(orderId, takeSeen()))
       if (!live) return
       if (r.ok && r.data.role === 'seller') {
         // An order to this account's own store: the store's page answers it.
@@ -195,21 +197,11 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
     return () => {
       live = false
     }
-  }, [session.status, orderId, reads])
+  }, [session.status, orderId, reads, takeSeen])
 
   useEffect(() => {
     if (storePage) router.replace(storePage)
   }, [storePage, router])
-
-  // While the order is open, the store's answer appears without a reload.
-  const open = order?.open === true
-  useEffect(() => {
-    if (!open) return
-    const t = setInterval(() => {
-      if (document.visibilityState === 'visible') setReads((n) => n + 1)
-    }, POLL_MS)
-    return () => clearInterval(t)
-  }, [open])
 
   if (session.status === 'loading') return <p className={styles.muted}>Loading your order…</p>
   if (session.status === 'signed_out') {
@@ -255,8 +247,9 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
     } else {
       setError(r.error.message)
       if (r.status === 401) void refreshSession()
-      // The order may have moved on (the store answered, the offer lapsed).
-      setReads((n) => n + 1)
+      // The order may have moved on (the store answered, the offer lapsed),
+      // and the buyer, who just acted on it, is looking.
+      look()
     }
   }
 

@@ -232,7 +232,11 @@ the feed and the app's outbox, unchanged).
   cancellation by the store, ready for collection, dispatched, reported
   delivered, and a request that lapsed unanswered - 60 seconds later, unless
   they opened the update meanwhile, and only while the order is still there.
-  Never for preparing or payment events.
+  Never for preparing or payment events. "Opened" is the buyer opening the
+  order, coming back to its page or acting on it - not the page refreshing
+  itself every 30 seconds, which used to cancel the text for a buyer who left
+  the order page open after checking out (`NOTIFICATIONS.md`, "The buyer's
+  text after the store answers"). Only to a number proven with a code.
 - One text per event and recipient (a unique key), to the account's verified
   number only, signed "Zeno from BROKA", with the store, the reference and a
   link (`https://broka.co.ke/store/order/<reference>`, which opens only after

@@ -29,6 +29,7 @@ import {
   sellerPath,
   UNSUCCESSFUL,
 } from '@/lib/orders'
+import { orderReadPath, useOrderReads } from '@/lib/order-reads'
 import { parseShillings, shillingsText, type StoreThread, type StoreThreads } from '@/lib/seller'
 import { refreshSession, useSession } from '@/lib/session-client'
 import { webFetch } from '@/lib/web-api'
@@ -133,7 +134,11 @@ export function SellerOrderView({ orderId }: { orderId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
-  const [reads, setReads] = useState(0)
+  // While the order is open, the buyer's answer appears without a reload
+  // (the poll); only what the store prompted marks its updates seen - the
+  // texts about a cancelled order or a reported problem wait for that
+  // (lib/order-reads.ts).
+  const { reads, look, takeSeen } = useOrderReads(order?.open === true, POLL_MS)
   const [fee, setFee] = useState('')
   const [sellerNote, setSellerNote] = useState('')
   const [handoverNote, setHandoverNote] = useState('')
@@ -147,7 +152,7 @@ export function SellerOrderView({ orderId }: { orderId: string }) {
     if (session.status !== 'signed_in') return
     let live = true
     const read = async () => {
-      const r = await webFetch<Order>(`/api/stores/orders/${encodeURIComponent(orderId)}`)
+      const r = await webFetch<Order>(orderReadPath(orderId, takeSeen()))
       if (!live) return
       if (r.ok) {
         // An order this account placed is the buyer's page, not the store's.
@@ -164,21 +169,11 @@ export function SellerOrderView({ orderId }: { orderId: string }) {
     return () => {
       live = false
     }
-  }, [session.status, orderId, reads])
+  }, [session.status, orderId, reads, takeSeen])
 
   useEffect(() => {
     if (buyerPage) router.replace(buyerPage)
   }, [buyerPage, router])
-
-  // While the order is open, the buyer's answer appears without a reload.
-  const open = order?.open === true
-  useEffect(() => {
-    if (!open) return
-    const t = setInterval(() => {
-      if (document.visibilityState === 'visible') setReads((n) => n + 1)
-    }, POLL_MS)
-    return () => clearInterval(t)
-  }, [open])
 
   // The store's conversations with this buyer, to link the order to them.
   const storeId = order?.store.id ?? null
@@ -264,7 +259,7 @@ export function SellerOrderView({ orderId }: { orderId: string }) {
       setError(r.error.message)
       if (r.status === 401) void refreshSession()
       // The order may have moved on (the buyer cancelled, the request lapsed).
-      setReads((n) => n + 1)
+      look()
     }
   }
 

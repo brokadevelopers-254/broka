@@ -1319,3 +1319,63 @@ workspace shows the loop as `notification_outbox`.
 - Text delivery reports come only from Texin; Africa's Talking texts stay
   `accepted`.
 - The website's store pages assume one store per owner (the account's first).
+
+## The buyer's text after the store answers (2026-12-03)
+
+Reported: a store accepts a web order and the buyer is never texted.
+
+### What was wrong
+
+Traced end to end on the real code paths (the store's acceptance, the order
+row, the buyer's `StoreOrderNotification`, the outbox rows, the sweep, the
+TexinSMS class against a stand-in Texin endpoint, `web_push` against a
+stand-in push service), with the live API's own settings (`ENV=development`,
+Texin and VAPID configured):
+
+1. The store accepts: the order is `awaiting_buyer_confirmation`, revision 1.
+2. In the same transaction: the buyer's update (`seller_accepted`), a
+   `web_push` row per browser, and an `sms` row due 60 seconds later, guarded
+   on that status and revision.
+3. After the commit: FCM finds no phone (`no_device`), the browser row is
+   `accepted` by the push service.
+4. The text, when nobody has the order open: `accepted` by Texin 60-90
+   seconds later, to the account's own number.
+5. The text, when the buyer's order page is still open: **`cancelled / seen`**.
+
+After checking out, the storefront takes the buyer straight to the order page,
+and the page re-reads the order every 30 seconds while it is on screen. Its
+server route (`/api/stores/orders/[orderId]`) marked the order's updates read
+on **every** read, the refreshes included. A read update is one the buyer
+has seen, and the buyer's text about it is cancelled
+(`messages.SmsRule.unless_seen`). So whenever the store answered within the
+buyer's minute while that page was open - on a computer, or on a phone whose
+screen had not yet gone off - the refresh marked the acceptance read with
+nobody looking, and the text never went. The same refresh on the store's own
+order page cancelled its texts about a cancelled confirmed order and a
+reported problem.
+
+### What changed
+
+- Only a read the person prompted marks an order's updates seen: opening the
+  page, coming back to the tab or the window, or acting on the order
+  (`web/src/lib/order-reads.ts`, `?seen=1` on the route). The 30-second
+  refresh still shows the answer without a reload; it no longer stands in for
+  the person. Both the buyer's and the store's order pages.
+- A buyer's order and conversation texts go only to a phone number proven
+  with a code (`skipped / phone_unverified` otherwise). Every storefront buyer
+  and guest signs in with one; an app account that skipped verifying its
+  number may have typed someone else's. A store's texts are unchanged.
+- Nothing else in the outbox changed: retries, the idempotency keys, the
+  send-time checks, quiet hours and each channel's own rows (a refused
+  browser push or FCM raising stops neither the text nor the order -
+  `tests/test_store_communications.py`, `TestTheBuyerHearsTheStoresAnswer`).
+
+### Checking it on Railway
+
+Each buyer text ends in one line: `NOTIFY_DELIVERY status=accepted ...
+channel=sms source=store_order_notification:<id> ... provider=texin`. Before
+this change the lost ones read `status=cancelled ... category=seen`. A text
+that came due between 21:00 and 07:00 reads `status=pending
+category=quiet_hours` and goes at 07:00, by design. `GET
+/notifications/deliveries?order_id=` shows a person their own rows with the
+same statuses.
