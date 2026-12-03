@@ -522,6 +522,29 @@
   gap: 10px;
 }
 
+/* One order in the buyer's list: its card, then a way back into the
+   conversation with its store (a link beside the card, never inside it). */
+.orderEntry {
+  display: grid;
+  gap: 6px;
+}
+
+.orderEntryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  margin-left: 18px;
+  color: var(--text-low);
+  font-size: 0.82rem;
+}
+
+.orderEntryLink:hover {
+  color: var(--violet-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .orderCard {
   display: flex;
   align-items: center;

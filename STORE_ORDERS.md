@@ -309,9 +309,13 @@ page keeps the app handoff (the production default).
   deadline, actions behind confirmations, payment choice (direct or a listed
   independent provider) and reports, history, and the store it is with -
   its page, its messages, each product's page. **Orders list**
-  (`/store/orders`), every store's orders, each naming its store. Both wear
-  the buyer's account header (`AccountHeader.tsx`), not a store's. Never
-  indexed.
+  (`/store/orders`), every store's orders, each naming its store, its first
+  products (`item_names`), the amount, the status, whose move it is
+  (`waiting_on`) and when it last changed, with a link back into the
+  conversation with that store beside the card. A guest is told that every
+  order placed with their number is there, on any device after a code, and
+  how to keep them in a BROKA account (§13). Both wear the buyer's account
+  header (`AccountHeader.tsx`), not a store's. Never indexed.
 - **Messages** (`/store/<name>/messages`, `?product=`): the same conversation
   the app shows, read from the existing negotiate history endpoints (no Zeno
   notes, no media addresses) and written through the rate-limited

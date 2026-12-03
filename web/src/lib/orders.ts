@@ -144,8 +144,12 @@ export interface OrderSummary {
   status_label: string
   open: boolean
   needs_action: boolean
+  /** Whose move it is: the store's, the buyer's, or nobody's (on its way, or ended). */
+  waiting_on?: 'seller' | 'buyer' | null
   item_count: number
   first_item: string | null
+  /** The first few products, in order. */
+  item_names?: string[]
   currency: string
   total_minor: number
   final: boolean
@@ -204,6 +208,14 @@ export const BUYER_REPORT_BUTTONS: Record<string, string> = {
 
 /** The statuses an order ends in without a sale. */
 export const UNSUCCESSFUL: readonly OrderStatus[] = ['declined', 'cancelled', 'expired']
+
+/** "Samsung A15, Charger and 3 more": what an order is for, from its summary. */
+export function productsLine(o: Pick<OrderSummary, 'item_names' | 'first_item' | 'item_count'>): string {
+  const names = (o.item_names?.length ? o.item_names : o.first_item ? [o.first_item] : []).filter(Boolean)
+  if (!names.length) return o.item_count === 1 ? '1 product' : `${o.item_count} products`
+  const more = o.item_count - names.length
+  return more > 0 ? `${names.join(', ')} and ${more} more` : names.join(', ')
+}
 
 /** What a status means for the buyer, for its badge's colour: their move,
  *  under way, done, or ended without a sale. Only how it is drawn - the

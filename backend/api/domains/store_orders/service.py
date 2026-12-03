@@ -1316,7 +1316,22 @@ async def view(db: AsyncSession, order: StoreOrder, role: str) -> dict:
     return out
 
 
-def _summary(order: StoreOrder, role: str, *, item_count: int, first_item: Optional[str],
+_SUMMARY_ITEMS = 3
+
+
+def waiting_on(status: str) -> Optional[str]:
+    """Whose move it is, by the store's own groups (lifecycle.SELLER_GROUPS):
+    "seller" for a new request or a confirmed order to prepare, "buyer" for an
+    offer to confirm or a reported delivery to confirm, None while it is on
+    its way, or once it has ended."""
+    if status in lc.SELLER_GROUPS["needs_action"]:
+        return lc.SELLER
+    if status in lc.SELLER_GROUPS["awaiting_buyer"]:
+        return lc.BUYER
+    return None
+
+
+def _summary(order: StoreOrder, role: str, *, item_count: int, item_names: list[str],
              store: Optional[Store], buyer_name: Optional[str]) -> dict:
     needs = set(lc.allowed_actions(order.status, role, order.fulfilment)) - {"cancel", "report_problem"}
     out = {
@@ -1326,8 +1341,10 @@ def _summary(order: StoreOrder, role: str, *, item_count: int, first_item: Optio
         "status_label": lc.status_label(order.status, role),
         "open": order.status in lc.OPEN,
         "needs_action": bool(needs),
+        "waiting_on": waiting_on(order.status),
         "item_count": item_count,
-        "first_item": first_item,
+        "first_item": item_names[0] if item_names else None,
+        "item_names": item_names[:_SUMMARY_ITEMS],
         "currency": order.currency,
         "total_minor": order.total_minor if order.total_minor is not None else order.requested_subtotal_minor,
         "final": order.buyer_confirmed_at is not None,
@@ -1352,12 +1369,15 @@ async def _summaries(db: AsyncSession, orders: list[StoreOrder], role: str) -> l
         select(StoreOrderItem.order_id, func.count(StoreOrderItem.id))
         .where(StoreOrderItem.order_id.in_(ids)).group_by(StoreOrderItem.order_id)
     )).all())
-    firsts: dict[str, str] = {}
+    # The first few products by position, so a list can say what each order
+    # is for without opening it.
+    names: dict[str, list[str]] = {}
     for order_id, name in (await db.execute(
         select(StoreOrderItem.order_id, StoreOrderItem.name)
-        .where(StoreOrderItem.order_id.in_(ids), StoreOrderItem.position == 0)
+        .where(StoreOrderItem.order_id.in_(ids), StoreOrderItem.position < _SUMMARY_ITEMS)
+        .order_by(StoreOrderItem.order_id, StoreOrderItem.position)
     )).all():
-        firsts[order_id] = name
+        names.setdefault(order_id, []).append(name)
     stores = {s.id: s for s in (await db.execute(
         select(Store).where(Store.id.in_(sorted({o.store_id for o in orders})))
     )).scalars().all()}
@@ -1367,7 +1387,7 @@ async def _summaries(db: AsyncSession, orders: list[StoreOrder], role: str) -> l
             select(User.id, User.name).where(User.id.in_(sorted({o.buyer_id for o in orders})))
         )).all())
     return [
-        _summary(o, role, item_count=int(counts.get(o.id, 0)), first_item=firsts.get(o.id),
+        _summary(o, role, item_count=int(counts.get(o.id, 0)), item_names=names.get(o.id, []),
                  store=stores.get(o.store_id), buyer_name=buyers.get(o.buyer_id))
         for o in orders
     ]

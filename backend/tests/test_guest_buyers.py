@@ -307,6 +307,42 @@ class TestClaimingTheOrders:
         assert [o["id"] for o in orders["items"]] == [order["id"]]
 
 
+class TestMyOrders:
+    async def test_a_guest_sees_every_order_with_store_products_amount_status_and_last_update(self, client):
+        first_store = await _app_account(client, seller=True)
+        second_store = await _app_account(client, seller=True)
+        guest = await _guest(client)
+        one = await _order(client, guest, first_store)
+        two = await _order(client, guest, second_store)
+        await client.post(f"/orders/{one['id']}/accept", json={}, headers=_auth(first_store["token"]))
+        listed = (await client.get("/orders?scope=all", headers=_auth(guest["token"]))).json()
+        assert listed["total"] == 2
+        by_id = {o["id"]: o for o in listed["items"]}
+        assert set(by_id) == {one["id"], two["id"]}
+        accepted, waiting = by_id[one["id"]], by_id[two["id"]]
+        assert accepted["reference"] == one["reference"] and accepted["store"]["id"] == first_store["store_id"]
+        assert accepted["item_names"] == ["Samsung A15"] and accepted["item_count"] == 1
+        assert accepted["total_minor"] == 1_250_000
+        assert accepted["status"] == "awaiting_buyer_confirmation" and accepted["waiting_on"] == "buyer"
+        assert accepted["needs_action"] is True
+        assert waiting["status"] == "submitted" and waiting["waiting_on"] == "seller"
+        assert waiting["needs_action"] is False
+        # The most recently changed first, each with when it last changed.
+        assert listed["items"][0]["id"] == one["id"]
+        assert accepted["updated_at"] > waiting["updated_at"]
+
+    async def test_another_device_needs_a_code_first_then_sees_the_same_orders(self, client):
+        seller = await _app_account(client, seller=True)
+        guest = await _guest(client)
+        order = await _order(client, guest, seller)
+        assert (await client.get("/orders")).status_code == 401
+        other_device = await _sign_in(client, guest["phone"])
+        listed = (await client.get("/orders", headers=_auth(other_device["access_token"]))).json()
+        assert [o["id"] for o in listed["items"]] == [order["id"]]
+        detail = await client.get(f"/orders/{order['id']}", headers=_auth(other_device["access_token"]))
+        assert detail.status_code == 200 and detail.json()["role"] == "buyer"
+
+
 class TestSchema:
     async def test_existing_accounts_are_not_guests(self):
         async with db_module.AsyncSessionLocal() as db:
