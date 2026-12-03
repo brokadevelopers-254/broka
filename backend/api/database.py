@@ -694,6 +694,13 @@ class User(Base):
     status_changed_at  = Column(DateTime, nullable=True)
     status_changed_by  = Column(String(64), nullable=True)
     status_version     = Column(Integer, default=0, nullable=False)
+    # A guest buyer (api/core/guest_scope.py): a storefront buyer who proved
+    # their number with a code and gave a name - no password, no app. Their
+    # access tokens reach only their own orders, store conversations and
+    # notification choices. Registering in the app with the same number,
+    # proven again with a code, turns the same row into a full account, so the
+    # orders and conversations stay theirs (auth/service.register).
+    is_guest           = Column(Boolean, default=False, nullable=False)
     created_at         = Column(DateTime, default=datetime.utcnow)
 
     # ── NEW v6.1: account type + seller business identity ────────────────────
@@ -1978,7 +1985,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2067,6 +2074,10 @@ SCHEMA_REVISIONS = (
     # in its own transaction, so a replica must not serve those against a
     # database that does not have them yet.
     (23, "store_communications_outbox"),
+    # Guest buyers: users.is_guest (the ALTER above). Signing in by code,
+    # renewing a session and registering read it; a replica must not issue
+    # tokens against a database that cannot say who is a guest.
+    (24, "guest_buyers"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2075,8 +2086,9 @@ SCHEMA_REVISIONS = (
 # missing optional feature table should not take the whole API down.
 CRITICAL_SCHEMA = {
     # Enforcement reads these on every bearer request: without them a
-    # suspension could not be read, so the replica must not serve.
-    "users": {"id", "account_status", "suspended_until", "status_version"},
+    # suspension could not be read, so the replica must not serve. is_guest
+    # decides what a renewed session may reach (api/core/guest_scope.py).
+    "users": {"id", "account_status", "suspended_until", "status_version", "is_guest"},
     "mpesa_transactions": {
         "id", "deal_id", "amount", "status", "callback_processed",
         "client_ref", "request_fingerprint", "active_intent", "last_error",
@@ -2699,6 +2711,9 @@ async def _init_db_impl():
             "ALTER TABLE users ADD COLUMN status_changed_at DATETIME",
             "ALTER TABLE users ADD COLUMN status_changed_by VARCHAR(64)",
             "ALTER TABLE users ADD COLUMN status_version INTEGER DEFAULT 0 NOT NULL",
+            # Guest buyers (api/core/guest_scope.py, schema revision 24).
+            # Every existing account stays a full account.
+            "ALTER TABLE users ADD COLUMN is_guest BOOLEAN DEFAULT FALSE NOT NULL",
             "ALTER TABLE featured_payments ADD COLUMN last_error TEXT",
             "ALTER TABLE verification_payments ADD COLUMN client_ref VARCHAR(200)",
             "ALTER TABLE verification_payments ADD COLUMN request_fingerprint VARCHAR(64)",

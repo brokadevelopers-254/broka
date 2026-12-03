@@ -17,8 +17,12 @@ import 'package:broka/features/stores/domain/models/store_campaign.dart';
 import 'package:broka/features/stores/domain/models/store_insights.dart';
 import 'package:broka/features/stores/domain/models/store_order.dart';
 import 'package:broka/features/stores/domain/models/store_product.dart';
+import 'package:broka/features/stores/domain/order_attention.dart';
+import 'package:broka/features/stores/presentation/command_center/command_center.dart';
 import 'package:broka/features/stores/presentation/my_store_screen.dart';
+import 'package:broka/features/stores/presentation/store_zeno.dart' show StoreDestination;
 import 'package:broka/features/stores/presentation/store_order_screen.dart';
+import 'package:broka/features/stores/presentation/store_orders_tab.dart';
 import 'package:broka/features/stores/presentation/widgets/store_stock_sheet.dart';
 import 'package:broka/services/api_service.dart';
 import 'package:broka/services/notification_service.dart';
@@ -196,7 +200,7 @@ Map<String, dynamic> _order({
       ],
       'created_at': '2026-11-17T08:00:00',
       'updated_at': '2026-11-17T08:00:00',
-      'buyer': {'name': 'Amina Wanjiku', 'phone_verified': true},
+      'buyer': {'id': 'b1', 'name': 'Amina Wanjiku', 'phone_verified': true},
       'attribution': {'surface': 'web', 'source': 'whatsapp', 'campaign': null},
     };
 
@@ -525,7 +529,7 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
     });
 
-    testWidgets('the Orders tab lists what waits on the store; an order opens with its actions',
+    testWidgets('the Orders tab opens on all orders, marks what waits on the store; an order opens with its actions',
         (tester) async {
       final backend = await _openMyStore(tester, more: {
         'GET /stores/s1/orders': (_) => _json({'items': [_summary()], 'total': 1}),
@@ -543,17 +547,14 @@ void main() {
       await tester.tap(find.text('Orders'));
       await tester.pumpAndSettle();
 
-      // The Overview's recent activity reads the newest orders of every
-      // group (group=all); the tab itself opens on what waits on the store.
-      expect(
-          backend
-              .calls('GET', '/stores/s1/orders')
-              .where((r) => r.url.queryParameters['group'] != 'all')
-              .single
-              .url
-              .queryParameters['group'],
-          'needs_action');
+      // The tab opens on every order (group=all) with no date filter - an
+      // order never seems to vanish for having moved on - and what waits on
+      // the store is counted on To do and marked on its card.
+      final asked = backend.calls('GET', '/stores/s1/orders').last.url.queryParameters;
+      expect(asked['group'], 'all');
+      expect(asked.containsKey('created_from'), isFalse);
       expect(find.text('To do · 1'), findsOneWidget);
+      expect(find.byKey(const Key('order-your-move-o1')), findsOneWidget);
       expect(find.text('BK-1001 · Amina Wanjiku'), findsOneWidget);
       expect(find.text('Samsung A15 and 1 more'), findsOneWidget);
       expect(find.text('KES 30,000'), findsOneWidget);
@@ -749,6 +750,47 @@ void main() {
       await tester.pumpAndSettle();
       return backend;
     }
+
+    Future<Object?> tapMessage(WidgetTester tester, Map<String, dynamic> order) async {
+      _tallPhone(tester);
+      final backend = _Backend({
+        'GET /orders/o1': (_) => _json(order),
+        'POST /orders/notifications/read': (_) => _json({'marked': 0, 'unread': 0}),
+      });
+      Object? pushed;
+      await tester.pumpWidget(MaterialApp(
+        home: StoreOrderScreen(orderId: 'o1', repo: backend.repo),
+        onGenerateRoute: (settings) {
+          if (settings.name == '/direct-chat') pushed = settings.arguments;
+          return MaterialPageRoute(builder: (_) => const Scaffold(body: Text('the conversation')));
+        },
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('order-message')));
+      await tester.tap(find.byKey(const Key('order-message')));
+      await tester.pumpAndSettle();
+      expect(find.text('the conversation'), findsOneWidget);
+      return pushed;
+    }
+
+    testWidgets("Message the buyer opens the store's own conversation with them", (tester) async {
+      final pushed = await tapMessage(tester, _order());
+      expect(pushed, {
+        'storeId': 's1',
+        'storeName': 'Clanix Electronics',
+        'role': 'seller',
+        'buyer_id': 'b1',
+        'counterpartName': 'Amina Wanjiku',
+      });
+    });
+
+    testWidgets('a buyer looking at their order in the app messages the store', (tester) async {
+      final order = _order(role: 'buyer', label: 'Waiting for the store to reply', actions: const ['cancel'])
+        ..remove('buyer');
+      final pushed = await tapMessage(tester, order);
+      expect(pushed, {'storeId': 's1', 'storeName': 'Clanix Electronics', 'role': 'buyer'});
+      expect(find.text('Message Clanix Electronics'), findsNothing); // the chat is open now
+    });
 
     testWidgets("the store's stock line takes chat deals off what is free", (tester) async {
       final order = _order();
@@ -946,6 +988,453 @@ void main() {
       await ApiService.loadSavedSession();
       final opened = await tapPush(tester, {'type': 'store_order', 'order_id': 'o1'});
       expect(opened.map((s) => s.name).toList(), ['/auth']);
+    });
+  });
+
+  group('The orders popup', () {
+    // 10:00 on Thursday 3 December 2026.
+    final t0 = DateTime(2026, 12, 3, 10);
+
+    Map<String, dynamic> row(String id, String status, {String? expires}) => {
+          ..._summary(),
+          'id': id,
+          'reference': 'BK-$id',
+          'status': status,
+          'buyer_name': 'Buyer $id',
+          'needs_action': true,
+          'waiting_on': 'seller',
+          'expires_at': expires,
+        };
+
+    Map<String, dynamic> update(String id, String order, String kind, {String role = 'seller', bool read = false}) =>
+        {'id': id, 'order_id': order, 'kind': kind, 'role': role, 'title': 'Update $id', 'body': 'b',
+          'created_at': '2026-12-03T06:00:00', 'read': read};
+
+    /// A store with two new requests (o2's deadline sooner than o1's) and a
+    /// confirmed order to prepare: three waiting, three unread updates.
+    late List<Map<String, dynamic>> updates;
+    late List<Map<String, dynamic>> waiting;
+    var waitingTotal = 3;
+    var isStore = true;
+    var updatesFail = false;
+    late _Backend backend;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({'auth_token': 'tok', 'user_id': 'seller-1'});
+      await ApiService.loadSavedSession();
+      NotificationService.instance.resetOrderAttention();
+      updates = [
+        update('u3', 'o3', 'buyer_confirmed'),
+        update('u2', 'o2', 'submitted'),
+        update('u1', 'o1', 'submitted'),
+      ];
+      waiting = [
+        row('o2', 'submitted', expires: '2026-12-03T09:00:00'),
+        row('o1', 'submitted', expires: '2026-12-04T09:00:00'),
+        row('o3', 'confirmed'),
+      ];
+      waitingTotal = 3;
+      isStore = true;
+      updatesFail = false;
+      backend = _Backend({
+        'GET /stores/mine': (_) => isStore ? _json(_storeJson()) : http.Response('null', 200),
+        'GET /stores/s1/orders': (_) => _json({'items': waiting, 'total': waitingTotal}),
+        'GET /stores/s1/orders/summary': (_) => _json({
+              ..._ordersSummary(),
+              'counts': {'needs_action': waitingTotal, 'new': 2, 'to_fulfil': 1, 'by_status': {}},
+            }),
+        'GET /orders/notifications': (_) => updatesFail
+            ? _json({'detail': 'down'}, 500)
+            : _json({'items': updates, 'unread': updates.length}),
+        'POST /orders/notifications/read': (_) => _json({'marked': 0, 'unread': 0}),
+      });
+    });
+    tearDown(() async {
+      SharedPreferences.setMockInitialValues({});
+      await ApiService.loadSavedSession();
+    });
+
+    /// The app, on [route], with every route the popup can open recorded.
+    Future<List<RouteSettings>> openApp(WidgetTester tester, {String route = '/home'}) async {
+      final key = GlobalKey<NavigatorState>();
+      NotificationService.instance.navigatorKey = key;
+      final opened = <RouteSettings>[];
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: key,
+        initialRoute: route,
+        onGenerateRoute: (s) {
+          // The initial route also builds its parent, '/': not something the popup opened.
+          if (s.name != route && s.name != '/') opened.add(s);
+          return MaterialPageRoute(settings: s, builder: (_) => const Scaffold(body: Text('a screen')));
+        },
+      ));
+      await tester.pumpAndSettle();
+      return opened;
+    }
+
+    /// Starts a check; it runs on the fake clock like the screens do, and
+    /// stays pending while the popup is up.
+    Future<bool> startCheck({DateTime? at}) => NotificationService.instance.checkOrderAttention(
+        repository: backend.repo, clock: () => at ?? t0, waitForHome: Duration.zero);
+
+    /// A check that is not expected to draw anything.
+    Future<bool> check(WidgetTester tester, {DateTime? at}) async {
+      final done = startCheck(at: at);
+      await tester.pumpAndSettle();
+      return done;
+    }
+
+    String? title(WidgetTester tester) =>
+        tester.widgetList<Text>(find.byKey(const Key('order-attention-title'))).firstOrNull?.data;
+
+    testWidgets('one popup for everything waiting: how many, what kind, the first few', (tester) async {
+      await openApp(tester);
+      // Not awaited: the popup stays up until the owner answers it.
+      final shown = startCheck();
+      await tester.pumpAndSettle();
+      expect(title(tester), '3 orders need you');
+      expect(find.text('2 new requests to answer'), findsOneWidget);
+      expect(find.text('1 confirmed order to prepare'), findsOneWidget);
+      expect(find.text('3 unread updates'), findsOneWidget);
+      // The first few, soonest deadline first: not one popup per order.
+      expect(find.byKey(const Key('order-attention')), findsOneWidget);
+      expect(find.byKey(const Key('order-attention-row-o2')), findsOneWidget);
+      expect(find.text('View order BK-o2'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('order-attention-dismiss')));
+      await tester.pumpAndSettle();
+      expect(await shown, isTrue);
+      // It only looked: nothing was marked read or answered.
+      expect(backend.requests.where((r) => r.method != 'GET'), isEmpty);
+    });
+
+    testWidgets('View order opens the most urgent order', (tester) async {
+      final opened = await openApp(tester);
+      final shown = startCheck();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-attention-view')));
+      await tester.pumpAndSettle();
+      expect(await shown, isTrue);
+      expect(opened.map((s) => s.name).toList(), ['/store-order']);
+      expect(opened.single.arguments, {'orderId': 'o2'});
+      expect(find.byKey(const Key('order-attention')), findsNothing);
+    });
+
+    testWidgets('Go to Orders opens My Store on its Orders', (tester) async {
+      final opened = await openApp(tester);
+      final shown = startCheck();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-attention-orders')));
+      await tester.pumpAndSettle();
+      expect(await shown, isTrue);
+      expect(opened.map((s) => s.name).toList(), ['/store-manage']);
+      expect(opened.single.arguments, {'destination': 'orders'});
+    });
+
+    testWidgets('dismissed is seen: the same updates never come back, not even after a restart', (tester) async {
+      await openApp(tester);
+      final first = startCheck();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-attention-dismiss')));
+      await tester.pumpAndSettle();
+      expect(await first, isTrue);
+
+      // Opened again a minute later: nothing new, so nothing.
+      expect(await check(tester, at: t0.add(const Duration(minutes: 1))), isFalse);
+      expect(find.byKey(const Key('order-attention')), findsNothing);
+      // And after the app was closed and opened: the phone remembers.
+      NotificationService.instance.resetOrderAttention();
+      expect(await check(tester, at: t0.add(const Duration(hours: 5))), isFalse);
+      expect(find.byKey(const Key('order-attention')), findsNothing);
+    });
+
+    testWidgets('a new update later brings one popup with the whole picture', (tester) async {
+      await openApp(tester);
+      final first = startCheck();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-attention-dismiss')));
+      await tester.pumpAndSettle();
+      await first;
+
+      updates = [update('u4', 'o4', 'submitted'), ...updates];
+      waiting = [row('o4', 'submitted', expires: '2026-12-03T08:00:00'), ...waiting];
+      waitingTotal = 4;
+      final second = startCheck(at: t0.add(const Duration(hours: 1)));
+      await tester.pumpAndSettle();
+      // Everything waiting - not just the new one - and the unread updates.
+      expect(title(tester), '4 orders need you');
+      expect(find.text('4 unread updates'), findsOneWidget);
+      expect(find.text('View order BK-o4'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('order-attention-dismiss')));
+      await tester.pumpAndSettle();
+      expect(await second, isTrue);
+    });
+
+    testWidgets('read updates are not news: orders already opened raise nothing', (tester) async {
+      await openApp(tester);
+      // The owner opened them (here or on the website): the server says read.
+      updates = [];
+      expect(await check(tester), isFalse);
+      expect(find.byKey(const Key('order-attention')), findsNothing);
+    });
+
+    testWidgets("updates addressed to the owner as a buyer are not the store's", (tester) async {
+      await openApp(tester);
+      updates = [update('b1', 'ob', 'seller_accepted', role: 'buyer')];
+      waiting = [];
+      waitingTotal = 0;
+      expect(await check(tester), isFalse);
+    });
+
+    testWidgets('nothing waiting, no store, or a failed read draws no popup', (tester) async {
+      await openApp(tester);
+      updates = [];
+      waiting = [];
+      waitingTotal = 0;
+      expect(await check(tester), isFalse);
+
+      NotificationService.instance.resetOrderAttention();
+      isStore = false;
+      final before = backend.requests.length;
+      expect(await check(tester), isFalse);
+      expect([for (final r in backend.requests.skip(before)) r.url.path], ['/stores/mine'],
+          reason: 'no store, no order reads');
+
+      NotificationService.instance.resetOrderAttention();
+      isStore = true;
+      updates = [update('u9', 'o9', 'submitted')];
+      waiting = [row('o9', 'submitted')];
+      waitingTotal = 1;
+      updatesFail = true;
+      expect(await check(tester), isFalse, reason: 'never from half of the picture');
+      // The failed look was not "seen": the next one shows it.
+      updatesFail = false;
+      NotificationService.instance.resetOrderAttention();
+      final shown = startCheck();
+      await tester.pumpAndSettle();
+      expect(title(tester), '1 order needs you');
+      await tester.tap(find.byKey(const Key('order-attention-dismiss')));
+      await tester.pumpAndSettle();
+      expect(await shown, isTrue);
+    });
+
+    testWidgets('never over a call, or over the order the owner is already looking at', (tester) async {
+      for (final route in ['/voip-call', '/store-order']) {
+        NotificationService.instance.resetOrderAttention();
+        await openApp(tester, route: route);
+        expect(await check(tester), isFalse, reason: route);
+        expect(find.byKey(const Key('order-attention')), findsNothing, reason: route);
+      }
+      // Not told, so told when they are back on a screen it may be drawn on.
+      NotificationService.instance.resetOrderAttention();
+      await openApp(tester);
+      final shown = startCheck();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('order-attention')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('order-attention-dismiss')));
+      await tester.pumpAndSettle();
+      await shown;
+    });
+
+    testWidgets('a resume right after another asks nothing: no second popup, no second round of requests', (tester) async {
+      await openApp(tester);
+      final first = startCheck();
+      await tester.pumpAndSettle();
+      final asked = backend.requests.length;
+      // While it is up, and soon after, further checks do nothing.
+      expect(await check(tester, at: t0.add(const Duration(seconds: 5))), isFalse);
+      expect(backend.requests.length, asked);
+      expect(find.byKey(const Key('order-attention')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('order-attention-dismiss')));
+      await tester.pumpAndSettle();
+      await first;
+      expect(await check(tester, at: t0.add(const Duration(seconds: 20))), isFalse);
+      expect(backend.requests.length, asked);
+    });
+
+    testWidgets('a signed-out phone is not asked anything', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await ApiService.loadSavedSession();
+      await openApp(tester);
+      expect(await check(tester), isFalse);
+      expect(backend.requests, isEmpty);
+    });
+
+    testWidgets('tapping an order push is the owner arriving for it: no popup over it', (tester) async {
+      final opened = await openApp(tester);
+      await NotificationService.instance.navigateFromPayload({'type': 'store_order', 'order_id': 'o2'});
+      await tester.pumpAndSettle();
+      expect(opened.map((s) => s.name).toList(), ['/store-order']);
+      expect(await check(tester, at: t0.add(const Duration(seconds: 3))), isFalse);
+    });
+
+    testWidgets('the ledger keeps one phone\'s accounts apart and stays short', (tester) async {
+      await OrderAttentionLedger.record('a', ['update:1', 'update:2']);
+      await OrderAttentionLedger.record('b', ['update:9']);
+      expect(await OrderAttentionLedger.shown('a'), {'update:1', 'update:2'});
+      expect(await OrderAttentionLedger.shown('b'), {'update:9'});
+      await OrderAttentionLedger.record('a', [for (var i = 0; i < 260; i++) 'update:x$i']);
+      final kept = await OrderAttentionLedger.shown('a');
+      expect(kept.length, 200);
+      expect(kept.contains('update:x259'), isTrue);
+      expect(kept.contains('update:1'), isFalse, reason: 'the oldest go first');
+    });
+  });
+
+  group('My Store opens where it is asked to', () {
+    testWidgets('on Orders, from the popup', (tester) async {
+      _tallPhone(tester);
+      final backend = _Backend({
+        'GET /stores/mine': (_) => _json(_storeJson()),
+        'GET /stores/s1/manage/listings': (_) => _json({
+              'items': [_product()],
+              'counts': {'all': 1, 'live': 1, 'hidden': 0, 'in_deal': 0, 'sold': 0},
+            }),
+        'GET /stores/s1/orders': (_) => _json({'items': [_summary()], 'total': 1}),
+        'GET /stores/s1/orders/summary': (_) => _json(_ordersSummary()),
+      });
+      await tester.pumpWidget(MaterialApp(
+          home: MyStoreScreen(
+              repository: backend.repo,
+              listings: ListingsRepository(client: backend.client),
+              animateBackground: false,
+              initialDestination: StoreDestination.orders)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('orders-list')), findsOneWidget);
+      expect(find.text('Every order, and whose move it is'), findsOneWidget);
+    });
+  });
+
+  group('The Orders dashboard', () {
+    // 10:00 on Thursday 3 December 2026, on the phone's clock.
+    final now = DateTime(2026, 12, 3, 10);
+
+    Map<String, dynamic> row(String id, String status, String label,
+            {String? waitingOn, bool needsAction = false}) =>
+        {
+          ..._summary(),
+          'id': id,
+          'reference': 'BK-$id',
+          'status': status,
+          'status_label': label,
+          'needs_action': needsAction,
+          if (waitingOn != null) 'waiting_on': waitingOn,
+          'expires_at': null,
+        };
+
+    Future<_Backend> openTab(WidgetTester tester,
+        {List<Map<String, dynamic>> Function(http.Request)? items}) async {
+      _tallPhone(tester);
+      final backend = _Backend({
+        'GET /stores/s1/orders': (r) {
+          final list = items?.call(r) ??
+              [
+                row('o1', 'submitted', 'New order request', waitingOn: 'seller', needsAction: true),
+                row('o2', 'awaiting_buyer_confirmation', 'Waiting for the buyer to confirm', waitingOn: 'buyer'),
+                row('o3', 'dispatched', 'On its way'),
+                row('o4', 'declined', 'Declined'),
+                row('o5', 'ready_for_pickup', 'Ready for collection'),
+              ];
+          return _json({'items': list, 'total': list.length, 'counts': _ordersSummary()['counts']});
+        },
+        'GET /stores/s1/orders/summary': (_) => _json(_ordersSummary()),
+      });
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: StoreOrdersTab(
+        store: Store.fromJson(_storeJson()),
+        repo: backend.repo,
+        onStoreChanged: (_) {},
+        clock: () => now,
+      ))));
+      await tester.pumpAndSettle();
+      return backend;
+    }
+
+    String text(WidgetTester tester, Key key) =>
+        (tester.widget<Text>(find.descendant(of: find.byKey(key), matching: find.byType(Text)).first)).data!;
+
+    testWidgets('opens on all orders, each saying where it is and whose move it is', (tester) async {
+      final backend = await openTab(tester);
+      expect(backend.calls('GET', '/stores/s1/orders').single.url.queryParameters['group'], 'all');
+      expect(tester.widget<CcChip>(find.byKey(const Key('orders-group-all'))).selected, isTrue);
+      expect(tester.widget<CcChip>(find.byKey(const Key('orders-when-any'))).selected, isTrue);
+      expect(text(tester, const Key('order-stage-o1')), 'New');
+      expect(text(tester, const Key('order-stage-o2')), 'Waiting for buyer');
+      expect(text(tester, const Key('order-stage-o3')), 'On the way');
+      expect(text(tester, const Key('order-stage-o4')), 'Cancelled');
+      expect(text(tester, const Key('order-stage-o5')), 'Ready for collection');
+      // The store's move, and the buyer's, apart - never both.
+      expect(find.byKey(const Key('order-your-move-o1')), findsOneWidget);
+      expect(find.byKey(const Key('order-your-move-o2')), findsNothing);
+      for (final id in ['o3', 'o4', 'o5']) {
+        expect(find.byKey(Key('order-your-move-$id')), findsNothing);
+      }
+      // The server's exact words stay beside the dashboard's.
+      expect(find.text('Waiting for the buyer to confirm'), findsOneWidget);
+    });
+
+    testWidgets('each date filter asks for its own days, with the counts for the same days', (tester) async {
+      final backend = await openTab(tester);
+      final expected = {
+        'today': (DateTime(2026, 12, 3), DateTime(2026, 12, 4)),
+        'yesterday': (DateTime(2026, 12, 2), DateTime(2026, 12, 3)),
+        'last7': (DateTime(2026, 11, 27), DateTime(2026, 12, 4)),
+        'last30': (DateTime(2026, 11, 4), DateTime(2026, 12, 4)),
+      };
+      for (final MapEntry(key: name, value: (from, to)) in expected.entries) {
+        await tester.ensureVisible(find.byKey(Key('orders-when-$name')));
+        await tester.tap(find.byKey(Key('orders-when-$name')));
+        await tester.pumpAndSettle();
+        final list = backend.calls('GET', '/stores/s1/orders').last.url.queryParameters;
+        final counts = backend.calls('GET', '/stores/s1/orders/summary').last.url.queryParameters;
+        expect(DateTime.parse(list['created_from']!), from.toUtc(), reason: name);
+        expect(DateTime.parse(list['created_to']!), to.toUtc(), reason: name);
+        expect(counts['created_from'], list['created_from'], reason: '$name: the counts are for the same days');
+        expect(counts['created_to'], list['created_to']);
+        expect(list['group'], 'all', reason: 'the group stays as it was');
+      }
+    });
+
+    testWidgets('dates, search, a group and the sort are asked for together', (tester) async {
+      final backend = await openTab(tester);
+      await tester.ensureVisible(find.byKey(const Key('orders-when-last7')));
+      await tester.tap(find.byKey(const Key('orders-when-last7')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('orders-group-needs_action')));
+      await tester.tap(find.byKey(const Key('orders-group-needs_action')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('orders-search')), 'amina');
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('orders-sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Highest total').last);
+      await tester.pumpAndSettle();
+      final asked = backend.calls('GET', '/stores/s1/orders').last.url.queryParameters;
+      expect(asked['group'], 'needs_action');
+      expect(asked['q'], 'amina');
+      expect(asked['sort'], 'value_high');
+      expect(DateTime.parse(asked['created_from']!), DateTime(2026, 11, 27).toUtc());
+    });
+
+    testWidgets('an empty list says which filters are on and where the other orders are', (tester) async {
+      await openTab(tester, items: (r) => const []);
+      expect(find.text('No orders yet'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('orders-when-yesterday')));
+      await tester.tap(find.byKey(const Key('orders-when-yesterday')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('orders-group-completed')));
+      await tester.tap(find.byKey(const Key('orders-group-completed')));
+      await tester.pumpAndSettle();
+      expect(find.text('No orders in Completed received yesterday'), findsOneWidget);
+      expect(find.textContaining('Orders at other stages are under All orders.'), findsOneWidget);
+      expect(find.textContaining('Orders from other days: choose Any time.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('orders-empty-any-time')));
+      await tester.pumpAndSettle();
+      expect(find.text('No orders in Completed'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('orders-empty-all')));
+      await tester.pumpAndSettle();
+      expect(find.text('No orders yet'), findsOneWidget);
     });
   });
 }

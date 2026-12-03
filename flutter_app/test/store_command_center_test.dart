@@ -242,7 +242,8 @@ void main() {
     await tester.pumpAndSettle();
     var asked = _asked(backend, '/stores/s1/orders', since: since).last.url.queryParameters;
     expect(asked['q'], 'amina');
-    expect(asked['group'], 'needs_action');
+    // Every order to begin with, whatever its stage.
+    expect(asked['group'], 'all');
     expect(find.byKey(const Key('store-order-o1')), findsOneWidget);
     expect(find.byKey(const Key('store-order-o2')), findsNothing);
 
@@ -256,10 +257,11 @@ void main() {
     expect(asked['q'], 'amina', reason: 'the search stays while the order changes');
 
     since = backend.requests.length;
-    await _tapVisible(tester, find.byKey(const Key('orders-group-all')));
+    await _tapVisible(tester, find.byKey(const Key('orders-group-needs_action')));
     asked = _asked(backend, '/stores/s1/orders', since: since).last.url.queryParameters;
-    expect(asked['group'], 'all');
+    expect(asked['group'], 'needs_action');
     expect(asked['sort'], 'expiring');
+    expect(asked['q'], 'amina');
   });
 
   testWidgets('Marketing: a promotion planned by channel opens the builder with them, and saves them',

@@ -232,7 +232,11 @@ the feed and the app's outbox, unchanged).
   cancellation by the store, ready for collection, dispatched, reported
   delivered, and a request that lapsed unanswered - 60 seconds later, unless
   they opened the update meanwhile, and only while the order is still there.
-  Never for preparing or payment events.
+  Never for preparing or payment events. "Opened" is the buyer opening the
+  order, coming back to its page or acting on it - not the page refreshing
+  itself every 30 seconds, which used to cancel the text for a buyer who left
+  the order page open after checking out (`NOTIFICATIONS.md`, "The buyer's
+  text after the store answers"). Only to a number proven with a code.
 - One text per event and recipient (a unique key), to the account's verified
   number only, signed "Zeno from BROKA", with the store, the reference and a
   link (`https://broka.co.ke/store/order/<reference>`, which opens only after
@@ -273,12 +277,25 @@ Shown only when the store payload has `orders_enabled: true`; otherwise every
 page keeps the app handoff (the production default).
 
 - **Sign-in by SMS code**, through `POST /auth/otp/sign-in/{request,verify,register}`.
-  An existing account is signed in; a new number gets a passwordless buyer
-  account after a name and the same legal declarations as the app
+  An existing account is signed in; a new number becomes a **guest** (§13)
+  after a name and the same legal declarations as the app
   (`OtpPurpose.sign_in` codes can't register or reset a password, and the
   other purposes' codes can't sign in). The Terms and Privacy text shown is
   the app's own (`web/src/lib/legal-text.ts`, checked against
   `flutter_app/assets/legal/` by `legal.test.ts`).
+- **The code is only ever texted** (2026-12-03). `debug_code` comes back only
+  when nothing sent the code anywhere - the log-only console stand-in of a
+  development machine or the test suite - and never in production
+  (`auth/service._code_may_be_returned`). It used to follow `ENV` alone, and
+  the live API on Railway runs with `ENV=development` and Texin configured:
+  it texted every code and returned it, so the page showed the code for any
+  number typed in. The storefront also drops a returned code on its
+  production deployment (`VERCEL_ENV=production`). A storefront code's text
+  ends with the WebOTP line `@broka.co.ke #123456` (the host comes from
+  `STORE_LINK_BASE`): Chrome on Android hands the code to the page, which
+  checks it with no typing; elsewhere `autocomplete="one-time-code"` lets the
+  keyboard suggest it. Expiry (`OTP_EXPIRY_SECONDS`), attempts
+  (`OTP_MAX_ATTEMPTS`) and the request limits are unchanged.
 - **Session**: the storefront's server keeps the tokens in httpOnly,
   SameSite=Lax cookies (`broka_at`, `broka_rt`, `broka_pv`), Path
   `/api/stores`, Secure in production. Page scripts never see a token. Calls
@@ -292,9 +309,13 @@ page keeps the app handoff (the production default).
   deadline, actions behind confirmations, payment choice (direct or a listed
   independent provider) and reports, history, and the store it is with -
   its page, its messages, each product's page. **Orders list**
-  (`/store/orders`), every store's orders, each naming its store. Both wear
-  the buyer's account header (`AccountHeader.tsx`), not a store's. Never
-  indexed.
+  (`/store/orders`), every store's orders, each naming its store, its first
+  products (`item_names`), the amount, the status, whose move it is
+  (`waiting_on`) and when it last changed, with a link back into the
+  conversation with that store beside the card. A guest is told that every
+  order placed with their number is there, on any device after a code, and
+  how to keep them in a BROKA account (§13). Both wear the buyer's account
+  header (`AccountHeader.tsx`), not a store's. Never indexed.
 - **Messages** (`/store/<name>/messages`, `?product=`): the same conversation
   the app shows, read from the existing negotiate history endpoints (no Zeno
   notes, no media addresses) and written through the rate-limited
@@ -350,8 +371,29 @@ page keeps the app handoff (the production default).
 ## 8. App
 
 - **My Store → Orders** (before Settings, so Products and Marketing keep their
-  indices): groups To do / Waiting on the buyer / Ready or on the way /
-  Completed / Declined, cancelled or expired, with counts.
+  indices): opens on **All orders** (2026-12-03; it opened on To do, where an
+  order seemed to vanish once it moved on), then the groups To do / Waiting
+  on the buyer / Ready or on the way / Completed / Declined, cancelled or
+  expired, with counts. A date filter - Any time, Today, Yesterday, Last 7
+  days, Last 30 days, a custom range - on the phone's own days, sent as
+  `created_from` / `created_to` (the end excluded) to both
+  `GET /stores/{id}/orders` and `/orders/summary`, so the counts are always
+  for the list's dates; it combines with the group, the search (reference,
+  buyer, product) and the sort. Every card names its stage in one of eight
+  words mapped onto the existing statuses (`StoreOrderStatus.dashboardLabel`:
+  New = submitted; Waiting for buyer = changes proposed, awaiting
+  confirmation, or reported delivered; Confirmed; Preparing; Ready for
+  collection = ready_for_pickup - a delivery has no "ready" step, it goes
+  from preparing to on the way; On the way = dispatched; Completed;
+  Cancelled = cancelled, declined or expired), with the server's exact label
+  beside it, and "Your move" when the store must act (`waiting_on`). An empty
+  list names the filters that are on and offers All orders and Any time.
+- **The orders popup** (2026-12-03): opening or resuming the app with orders
+  waiting on the store, or new unread updates, draws one consolidated card -
+  counts, the first few orders, View order and Go to Orders - once per update,
+  never over a call or an order already open. It reads only; it answers nothing
+  and does not stop the five-minute text. `NOTIFICATIONS.md`, "The orders popup
+  when a store's owner opens BROKA".
 - **Order screen** (`StoreOrderScreen`, also `/store-order` from a push): the
   actions in `allowed_actions`, each with a confirmation; accept with an
   optional delivery charge; a proposal editor; decline and cancel with a
@@ -462,9 +504,10 @@ On a development API (`STORE_ORDERS_ENABLED` on by default):
 1. In the app, open a store and add a product. Optionally, in My Store →
    Products → the product → Stock and availability, count its stock (e.g. 3).
 2. On another phone or a desktop browser, open `broka.co.ke/store/<name>`, add
-   it to the cart and open the cart. Sign in with an SMS code (a test API
-   shows the code on screen), create the buyer account, choose delivery or
-   collection, and send the order request.
+   it to the cart and open the cart. Sign in with an SMS code (an API with no
+   SMS provider shows the code on screen; one with a provider only texts it),
+   create the buyer account, choose delivery or collection, and send the
+   order request.
 3. The seller gets a push; My Store → Orders → To do shows it. Open it,
    accept with a delivery charge, or propose a change.
 4. The buyer's order page updates within 30 seconds. Confirm it (or reject the
@@ -507,3 +550,75 @@ On a development API (`STORE_ORDERS_ENABLED` on by default):
   `LEGAL_STORE_ORDERS_PROPOSAL.md` for legal review. The Terms are unchanged
   (revision `2026-10-12`) until it is approved; store orders should not go
   live in production before then.
+
+## 13. Guest buyers (2026-12-03)
+
+A buyer can discover a product, prove their number, message the store, order
+and follow the order without a BROKA account (`api/core/guest_scope.py`).
+
+| Step | What happens |
+|---|---|
+| Browse | No sign-in. Store pages and products are public reads. |
+| Message or check out | The storefront asks for the phone number and texts a code (§7). |
+| An existing BROKA number | Signed in to that account, as before - a full account's session. |
+| A new number | A name and the three declarations (`LEGAL_ACCEPTANCE.md`), then a **guest**: a `users` row with `is_guest`, the number verified, a random password nobody knows, no location. |
+| Afterwards | One session (httpOnly cookies, §7) serves the messages and the checkout alike - no second code. It renews itself for `REFRESH_TOKEN_EXPIRE_DAYS`; once it runs out, or on another device, the code is asked again. |
+
+**What a guest's session reaches.** Every access token issued to a guest
+carries `gst: 1`, from `users.is_guest` at sign-in and at every renewal.
+`GuestScopeMiddleware` refuses that token everywhere except `GUEST_ROUTES`:
+their orders (`/orders...`, each answered only to its buyer or its store's
+owner), questions to a store (`/stores/{id}/enquiries`), their own threads'
+history and read receipts and their inbox (`/negotiate/...`, scoped to the
+caller), `/notifications/...`, `/auth/me` and signing out. Anything else is
+`403 GUEST_ACCOUNT`, and every WebSocket is refused. A route added later is
+closed to guests until it is listed. A guest owns no store and makes no chat
+deal, listing, review or payment.
+
+**Keeping the history.** Registering in the app with the guest's number,
+proven with a registration code, makes the guest's own row the full account
+(`auth/service._claim_guest`): the same user id, so the orders, conversations,
+notification choices and browsers are the account's with nothing copied. The
+app's sign-up needs no change - `/auth/otp/request` no longer answers "already
+registered" for a guest's number, and `/auth/register` answers with
+`claimed_guest: true`. Declarations already on record are not written twice. A
+typed, unproven number claims nothing (409). Setting a password through
+"Forgot password" does the same. A guest's web session renews as the full
+account afterwards.
+
+**Never by reference alone.** A text's link (`/store/order/<reference>`) and
+an order's page open only for the signed-in buyer or the store's owner; on
+another device that means a new code first.
+
+**Schema revision 24** (`guest_buyers`): `users.is_guest BOOLEAN DEFAULT FALSE
+NOT NULL`. Every existing account stays a full account, including the
+passwordless buyers the storefront made before this; only sign-ups from now
+on are guests. No setting.
+
+## 14. The order's conversation (2026-12-03)
+
+An order is talked about in the buyer's existing conversation with the store
+(negotiate's store thread, one per store and buyer) - no second chat system.
+Its history, read receipts, unanswered-message texts and browser
+notifications are the thread's own, unchanged.
+
+- **From the order.** The buyer's order page has "Message <store> about this
+  order"; the store's order page (`/store/seller/orders/<id>`) always has
+  "Message <buyer>"; the app's order screen has "Message the buyer" or
+  "Message the store", which opens `/direct-chat` on that thread.
+- **The store may write first to a buyer who ordered from it.** Before this
+  a store could only answer someone who had written to it
+  (`negotiate._store_buyer_started_thread`: a buyer id is not a capability).
+  An order request with this store now counts as the buyer speaking to the
+  shop; an order with another store does not, and a stranger still gets 403.
+- **The order inside the conversation.** `GET /orders/timeline?store_id=`
+  (the buyer's own) or `&buyer_id=` (the store's owner) returns the steps of
+  that buyer's last 20 orders with the store - request, acceptance, changes,
+  confirmation, preparing, ready, dispatched, reported delivered, completed,
+  cancelled, declined, expired, problem reported - each with its reference,
+  time and a label in the viewer's words. No note, reason, address or
+  payment detail. Anyone else: 404. The website draws them between the
+  messages of the store thread, each opening the order on the viewer's side.
+- **Not in the app's chat yet.** The app's conversation screen shows the
+  messages only; the order's steps are on its order screen (History), one
+  tap from the conversation.

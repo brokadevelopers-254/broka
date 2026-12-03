@@ -13,6 +13,9 @@ function sessionUser(data: unknown) {
     id: typeof u.id === 'string' ? u.id : null,
     name: typeof u.name === 'string' ? u.name : null,
     phone: typeof u.phone === 'string' ? u.phone : null,
+    // A guest (backend api/core/guest_scope.py): orders and store messages,
+    // no BROKA account yet. The pages say how to keep them in one.
+    guest: u.is_guest === true,
   }
 }
 

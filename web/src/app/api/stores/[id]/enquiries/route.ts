@@ -4,8 +4,9 @@
 // thread endpoints and writes through the API's rate-limited enquiry route.
 import { type NextRequest } from 'next/server'
 
+import type { OrderStep } from '@/lib/messages'
 import { callApi, crossSite, readJson, respond, safeId } from '@/lib/session'
-import { isClientId, threadFrom } from '@/lib/thread-shape'
+import { isClientId, stepsFrom, threadFrom } from '@/lib/thread-shape'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,8 +23,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!storeId || (listing && !listingId)) {
     return respond({ status: 404, data: { detail: { code: 'NOT_FOUND', message: 'Not found' } }, cookies: [] })
   }
-  const path = listingId ? `/negotiate/${listingId}/history` : `/negotiate/store/${storeId}/history`
-  return respond(await callApi(req, path), thread)
+  if (listingId) return respond(await callApi(req, `/negotiate/${listingId}/history`), thread)
+  const history = await callApi(req, `/negotiate/store/${storeId}/history`)
+  // The store conversation is where the buyer's orders with the store are
+  // talked about: their steps go between the messages. Read after the
+  // history, and only with the cookies it used - a session renewed just now
+  // reads them on the next poll rather than renewing twice at once.
+  let steps: OrderStep[] = []
+  if (history.status === 200 && history.cookies.length === 0) {
+    const timeline = await callApi(req, `/orders/timeline?store_id=${storeId}`)
+    if (timeline.status === 200) steps = stepsFrom(timeline.data)
+  }
+  return respond(history, (data) => ({ ...thread(data), steps }))
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

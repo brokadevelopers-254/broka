@@ -1316,7 +1316,22 @@ async def view(db: AsyncSession, order: StoreOrder, role: str) -> dict:
     return out
 
 
-def _summary(order: StoreOrder, role: str, *, item_count: int, first_item: Optional[str],
+_SUMMARY_ITEMS = 3
+
+
+def waiting_on(status: str) -> Optional[str]:
+    """Whose move it is, by the store's own groups (lifecycle.SELLER_GROUPS):
+    "seller" for a new request or a confirmed order to prepare, "buyer" for an
+    offer to confirm or a reported delivery to confirm, None while it is on
+    its way, or once it has ended."""
+    if status in lc.SELLER_GROUPS["needs_action"]:
+        return lc.SELLER
+    if status in lc.SELLER_GROUPS["awaiting_buyer"]:
+        return lc.BUYER
+    return None
+
+
+def _summary(order: StoreOrder, role: str, *, item_count: int, item_names: list[str],
              store: Optional[Store], buyer_name: Optional[str]) -> dict:
     needs = set(lc.allowed_actions(order.status, role, order.fulfilment)) - {"cancel", "report_problem"}
     out = {
@@ -1326,8 +1341,10 @@ def _summary(order: StoreOrder, role: str, *, item_count: int, first_item: Optio
         "status_label": lc.status_label(order.status, role),
         "open": order.status in lc.OPEN,
         "needs_action": bool(needs),
+        "waiting_on": waiting_on(order.status),
         "item_count": item_count,
-        "first_item": first_item,
+        "first_item": item_names[0] if item_names else None,
+        "item_names": item_names[:_SUMMARY_ITEMS],
         "currency": order.currency,
         "total_minor": order.total_minor if order.total_minor is not None else order.requested_subtotal_minor,
         "final": order.buyer_confirmed_at is not None,
@@ -1352,12 +1369,15 @@ async def _summaries(db: AsyncSession, orders: list[StoreOrder], role: str) -> l
         select(StoreOrderItem.order_id, func.count(StoreOrderItem.id))
         .where(StoreOrderItem.order_id.in_(ids)).group_by(StoreOrderItem.order_id)
     )).all())
-    firsts: dict[str, str] = {}
+    # The first few products by position, so a list can say what each order
+    # is for without opening it.
+    names: dict[str, list[str]] = {}
     for order_id, name in (await db.execute(
         select(StoreOrderItem.order_id, StoreOrderItem.name)
-        .where(StoreOrderItem.order_id.in_(ids), StoreOrderItem.position == 0)
+        .where(StoreOrderItem.order_id.in_(ids), StoreOrderItem.position < _SUMMARY_ITEMS)
+        .order_by(StoreOrderItem.order_id, StoreOrderItem.position)
     )).all():
-        firsts[order_id] = name
+        names.setdefault(order_id, []).append(name)
     stores = {s.id: s for s in (await db.execute(
         select(Store).where(Store.id.in_(sorted({o.store_id for o in orders})))
     )).scalars().all()}
@@ -1367,7 +1387,7 @@ async def _summaries(db: AsyncSession, orders: list[StoreOrder], role: str) -> l
             select(User.id, User.name).where(User.id.in_(sorted({o.buyer_id for o in orders})))
         )).all())
     return [
-        _summary(o, role, item_count=int(counts.get(o.id, 0)), first_item=firsts.get(o.id),
+        _summary(o, role, item_count=int(counts.get(o.id, 0)), item_names=names.get(o.id, []),
                  store=stores.get(o.store_id), buyer_name=buyers.get(o.buyer_id))
         for o in orders
     ]
@@ -1388,6 +1408,66 @@ async def list_for_buyer(db: AsyncSession, buyer_id: str, *, scope: str = "all",
     return {"items": await _summaries(db, list(rows), lc.BUYER), "total": int(total or 0)}
 
 
+_TIMELINE_ORDERS = 20
+_TIMELINE_EVENTS = 100
+
+
+async def conversation_timeline(db: AsyncSession, *, store_id: str, caller_id: str,
+                                buyer_id: Optional[str] = None) -> dict:
+    """The steps of a buyer's orders with a store, for their conversation.
+
+    The store conversation is the order's conversation: one thread per store
+    and buyer (negotiate's store threads), and these are its orders' events
+    to show between the messages - acceptance, changes, dispatch,
+    completion. For the buyer themselves (`buyer_id` omitted or their own)
+    or the store's owner naming the buyer; anyone else gets 404, as for an
+    order. Labels, references and times only: what anyone typed stays on the
+    order page."""
+    store = await db.get(Store, store_id)
+    if store is None or store.deleted_at is not None:
+        raise order_error(404, "STORE_NOT_FOUND", "Store not found")
+    if buyer_id is None or buyer_id == caller_id:
+        role, buyer = lc.BUYER, caller_id
+    elif store.owner_id == caller_id:
+        role, buyer = lc.SELLER, buyer_id
+    else:
+        raise order_error(404, "ORDER_NOT_FOUND", "Order not found")
+    if role == lc.BUYER and store.owner_id == caller_id:
+        # The owner looking at their own store without naming a customer.
+        return {"items": [], "orders": []}
+    orders = (await db.execute(
+        select(StoreOrder).where(StoreOrder.store_id == store.id, StoreOrder.buyer_id == buyer)
+        .order_by(StoreOrder.created_at.desc()).limit(_TIMELINE_ORDERS)
+        .execution_options(populate_existing=True)
+    )).scalars().all()
+    if not orders:
+        return {"items": [], "orders": []}
+    by_id = {o.id: o for o in orders}
+    events = (await db.execute(
+        select(StoreOrderEvent).where(StoreOrderEvent.order_id.in_(list(by_id)),
+                                      StoreOrderEvent.kind.in_(list(msg.TIMELINE_LABELS)))
+        .order_by(StoreOrderEvent.created_at.desc(), StoreOrderEvent.id).limit(_TIMELINE_EVENTS)
+    )).scalars().all()
+    items = []
+    for e in reversed(events):
+        order = by_id[e.order_id]
+        items.append({
+            "id": e.id,
+            "order_id": order.id,
+            "reference": order.reference,
+            "kind": e.kind,
+            "label": msg.timeline_label(e.kind, role),
+            "to_status": e.to_status,
+            "created_at": _iso(e.created_at),
+        })
+    return {
+        "items": items,
+        "orders": [{"id": o.id, "reference": o.reference, "status": o.status,
+                    "status_label": lc.status_label(o.status, role), "open": o.status in lc.OPEN}
+                   for o in orders],
+    }
+
+
 _SORTS = {
     "newest": (StoreOrder.created_at.desc(), StoreOrder.id),
     "oldest": (StoreOrder.created_at.asc(), StoreOrder.id),
@@ -1399,9 +1479,32 @@ _SORTS = {
 }
 
 
-async def group_counts(db: AsyncSession, store_id: str) -> dict:
+def received_between(created_from: Optional[datetime], created_to: Optional[datetime]) -> list:
+    """The orders received in [created_from, created_to): the dashboard's date
+    filter (today, yesterday, the last 7 or 30 days, a range). The bounds come
+    from the phone as instants with its own offset - "today" is the owner's
+    day - and are compared as naive UTC, as every DateTime here is stored."""
+    from api.core.timeutil import to_naive_utc
+
+    start = to_naive_utc(created_from) if created_from is not None else None
+    end = to_naive_utc(created_to) if created_to is not None else None
+    if start is not None and end is not None and end <= start:
+        raise order_error(400, "ORDER_DATES_INVALID", "The end of the range must come after its start.")
+    conditions = []
+    if start is not None:
+        conditions.append(StoreOrder.created_at >= start)
+    if end is not None:
+        conditions.append(StoreOrder.created_at < end)
+    return conditions
+
+
+async def group_counts(db: AsyncSession, store_id: str, *, created_from: Optional[datetime] = None,
+                       created_to: Optional[datetime] = None) -> dict:
+    """Orders per group and per status - within the date filter when there is
+    one, so every count matches the list it labels."""
     rows = dict((await db.execute(
-        select(StoreOrder.status, func.count()).where(StoreOrder.store_id == store_id)
+        select(StoreOrder.status, func.count())
+        .where(StoreOrder.store_id == store_id, *received_between(created_from, created_to))
         .group_by(StoreOrder.status)
     )).all())
     counts = {group: sum(int(rows.get(s, 0)) for s in statuses)
@@ -1412,11 +1515,16 @@ async def group_counts(db: AsyncSession, store_id: str) -> dict:
 
 async def list_for_store(db: AsyncSession, store: Store, *, group: str = "open",
                          status: Optional[str] = None, search: Optional[str] = None,
-                         sort: str = "newest", limit: int = 20, offset: int = 0) -> dict:
+                         sort: str = "newest", limit: int = 20, offset: int = 0,
+                         created_from: Optional[datetime] = None,
+                         created_to: Optional[datetime] = None) -> dict:
     """The store's orders for its owner (the caller has been checked as the
-    owner by the router), filtered by group or exact status and searched by
-    reference, buyer name or product."""
-    q = select(StoreOrder).where(StoreOrder.store_id == store.id)
+    owner by the router), filtered by group or exact status and by when they
+    were received, and searched by reference, buyer name or product. The
+    filters, the search and the sort combine; the counts are within the date
+    filter, like the list."""
+    dates = received_between(created_from, created_to)
+    q = select(StoreOrder).where(StoreOrder.store_id == store.id, *dates)
     if status:
         if status not in lc.STATUSES:
             raise order_error(400, "ORDER_STATUS_UNKNOWN", "Unknown order status.")
@@ -1445,7 +1553,7 @@ async def list_for_store(db: AsyncSession, store: Store, *, group: str = "open",
     return {
         "items": await _summaries(db, list(rows), lc.SELLER),
         "total": int(total or 0),
-        "counts": await group_counts(db, store.id),
+        "counts": await group_counts(db, store.id, created_from=created_from, created_to=created_to),
     }
 
 

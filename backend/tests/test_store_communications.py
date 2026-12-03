@@ -183,11 +183,26 @@ async def _reply(client, seller, buyer, content="Yes, KES 300 to Thika.", listin
 
 
 async def _buyer_says(client, buyer, seller, content, listing_id=None):
-    body = {"sender_role": "buyer", "sender_id": buyer["id"], "content": content}
-    body.update({"listing_id": listing_id} if listing_id else {"store_id": seller["store_id"]})
-    resp = await client.post("/negotiate/direct-message", json=body, headers=_auth(buyer["token"]))
-    assert resp.status_code == 200, resp.text
-    return resp.json()["message"]
+    """The buyer writes again in the store's conversation, as the website
+    sends it: through the store's enquiries (the same chat engine). A web
+    buyer is a guest (api/core/guest_scope.py), whose token reaches no other
+    way of writing."""
+    return await _ask(client, buyer, seller, content, listing_id=listing_id)
+
+
+async def _app_buyer(client, name: str = "Brian Otieno") -> dict:
+    """A buyer who signed up in the app (a password, a location): chats about
+    listings outside stores and unsending a message are the app's."""
+    phone = f"0700{next(_phones):06d}"
+    req = await client.post("/auth/otp/request", json={"phone": phone})
+    verify = await client.post("/auth/otp/verify", json={"phone": phone, "code": req.json()["debug_code"]})
+    reg = await client.post("/auth/register", json={
+        "phone_verify_token": verify.json()["phone_verify_token"], "name": name,
+        "password": "BuyerPass123!", "lat": -1.286, "lng": 36.817, "legal_acceptance": legal_payload(),
+    })
+    assert reg.status_code == 201, reg.text
+    return {"id": reg.json()["user_id"], "token": reg.json()["access_token"],
+            "refresh": reg.json()["refresh_token"], "phone": reg.json()["phone"]}
 
 
 # ── The clock ───────────────────────────────────────────────────────────────
@@ -542,6 +557,76 @@ class TestOrderTexts:
         assert len(sms.to(seller["phone"])) == 1
 
 
+# ── The buyer's side of an acceptance, channel by channel ───────────────────
+
+class TestTheBuyerHearsTheStoresAnswer:
+    @pytest.mark.asyncio
+    async def test_the_acceptance_reaches_the_buyer_by_browser_at_once_and_by_text_a_minute_later(
+            self, client, sms, push):
+        seller = await _seller(client)
+        lid = await _listing(client, seller)
+        buyer = await _buyer(client)
+        browser = Browser()
+        await _subscribe(client, buyer, browser)
+        order = await _order(client, buyer, seller, lid)
+        accepted = await _act(client, seller, order["id"], "accept")
+        assert accepted["status"] == "awaiting_buyer_confirmation"
+        # The browser at once, by its own row; the text waits its minute.
+        [web] = await _deliveries(order_id=order["id"], recipient_id=buyer["id"], channel="web_push")
+        assert web.status == "accepted" and web.provider == "web_push:fcm"
+        [shown] = push.to(browser)
+        assert shown["url"] == f"/store/orders/{order['id']}" and order["reference"] in shown["body"]
+        [text_row] = await _deliveries(order_id=order["id"], recipient_id=buyer["id"], channel="sms")
+        assert text_row.status == "pending" and text_row.expect_status == "awaiting_buyer_confirmation"
+        await sweep_after(2)
+        [message] = sms.to(buyer["phone"])
+        assert "accepted order" in message and order["reference"] in message
+        [text_row] = await _deliveries(order_id=order["id"], recipient_id=buyer["id"], channel="sms")
+        assert text_row.status == "accepted" and text_row.provider_ref.startswith("tx-")
+
+    @pytest.mark.asyncio
+    async def test_one_channel_failing_stops_neither_the_other_nor_the_order(self, client, sms, push, monkeypatch):
+        seller = await _seller(client)
+        lid = await _listing(client, seller)
+        buyer = await _buyer(client)
+        browser = Browser()
+        await _subscribe(client, buyer, browser)
+        order = await _order(client, buyer, seller, lid)
+
+        async def fcm_down(*args, **kwargs):
+            raise RuntimeError("FCM unreachable")
+
+        from api.core import push_devices
+        monkeypatch.setattr(push_devices, "push_user", fcm_down)
+        push.status[browser.endpoint] = 503
+        accepted = await _act(client, seller, order["id"], "accept")
+        assert accepted["status"] == "awaiting_buyer_confirmation"
+        [web] = await _deliveries(order_id=order["id"], recipient_id=buyer["id"], channel="web_push")
+        assert (web.status, web.failure_category) == ("pending", "unavailable")
+        await sweep_after(2)
+        # The text went though FCM raised and the push service refused.
+        assert len(sms.to(buyer["phone"])) == 1
+        mine = (await client.get(f"/orders/{order['id']}", headers=_auth(buyer["token"]))).json()
+        assert mine["status"] == "awaiting_buyer_confirmation"
+
+    @pytest.mark.asyncio
+    async def test_a_buyer_is_texted_only_on_a_number_they_proved(self, client, sms):
+        seller = await _seller(client)
+        lid = await _listing(client, seller)
+        buyer = await _buyer(client)
+        order = await _order(client, buyer, seller, lid)
+        # An app account that skipped verifying its number at signup.
+        async with db_module.AsyncSessionLocal() as db:
+            await db.execute(text("UPDATE users SET phone_verified = :f WHERE id = :i"),
+                             {"f": False, "i": buyer["id"]})
+            await db.commit()
+        await _act(client, seller, order["id"], "accept")
+        await sweep_after(2)
+        assert sms.to(buyer["phone"]) == []
+        [row] = await _deliveries(order_id=order["id"], recipient_id=buyer["id"], channel="sms")
+        assert (row.status, row.failure_category) == ("skipped", "phone_unverified")
+
+
 # ── 9-10: failures and duplicate sweeps ─────────────────────────────────────
 
 class TestSmsFailures:
@@ -742,14 +827,17 @@ class TestConversationReminders:
     async def test_chats_outside_stores_keep_the_availability_nudge_only(self, client, sms):
         seller = await _seller(client)
         lid = await _listing(client, seller, store=False, name="Old bicycle")
-        buyer = await _buyer(client)
-        await _buyer_says(client, buyer, seller, "Is the bicycle available?", listing_id=lid)
+        buyer = await _app_buyer(client)
+        resp = await client.post("/negotiate/direct-message", json={
+            "sender_role": "buyer", "sender_id": buyer["id"], "content": "Is the bicycle available?",
+            "listing_id": lid}, headers=_auth(buyer["token"]))
+        assert resp.status_code == 200, resp.text
         assert await _reminders(conversation_reminders.conversation_key(lid, None, buyer["id"])) == []
 
     @pytest.mark.asyncio
     async def test_an_unsent_message_is_no_longer_waiting(self, client, sms):
         seller = await _seller(client)
-        buyer = await _buyer(client)
+        buyer = await _app_buyer(client)
         asked = await _ask(client, buyer, seller, "Wrong shop, sorry")
         gone = await client.delete(f"/negotiate/message/{asked['id']}", headers=_auth(buyer["token"]))
         assert gone.status_code == 200, gone.text

@@ -429,7 +429,7 @@ async def _prepare(db, row: NotificationDelivery, now: datetime) -> _Plan:
     if row.created_at and row.created_at < now - MAX_AGE[row.channel]:
         return _Plan(Outcome(EXPIRED, "too_old"))
     user = (await db.execute(
-        select(User.id, User.name, User.nickname, User.phone, User.account_status)
+        select(User.id, User.name, User.nickname, User.phone, User.phone_verified, User.account_status)
         .where(User.id == row.recipient_id)
     )).first()
     if user is None:
@@ -548,6 +548,13 @@ def _sms_plan(row: NotificationDelivery, user, content: dict, preferences, now: 
     hint = prefs.masked_phone(phone)
     if not phone or normalize_ke_phone(phone) is None:
         return _Plan(Outcome(SKIPPED, "no_phone"))
+    # A buyer is texted only on a number proven theirs with a code - every
+    # storefront buyer and guest signs in with one. An app account that skipped
+    # verifying its number may have typed someone else's, and that person must
+    # not be told about this buyer's order or conversation. A store's texts
+    # are unchanged: its number is the business account's own.
+    if content.get("role") == "buyer" and not user.phone_verified:
+        return _Plan(Outcome(SKIPPED, "phone_unverified", destination_hint=hint))
     wake = quiet_hours_until(now)
     if wake is not None:
         # Nobody is woken: the text goes at 07:00 Kenya time, if it is still

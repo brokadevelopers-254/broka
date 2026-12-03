@@ -19,6 +19,7 @@ import '../../domain/models/store_campaign.dart';
 import '../../domain/models/store_order.dart';
 import '../../domain/models/store_product.dart';
 import '../../domain/models/store_reviews.dart';
+import '../../domain/order_attention.dart';
 import '../../../../core/errors/user_facing_error.dart';
 
 /// Store catalogue sort orders the backend accepts.
@@ -719,11 +720,15 @@ class StoresRepository {
   /// [sort] is one the backend knows (newest, updated, expiring,
   /// value_high...); omitted, it is the server's default, newest. Owner
   /// only.
+  /// The store's orders: one group, received within [received] (the
+  /// owner's own day boundaries, sent as instants), searched and sorted -
+  /// all applied together by the server, with counts for the same dates.
   Future<Result<StoreOrdersPage>> getStoreOrders(
     String storeId, {
     String group = 'needs_action',
     String? search,
     String? sort,
+    OrderDates? received,
     int limit = 20,
     int offset = 0,
   }) =>
@@ -736,8 +741,18 @@ class StoresRepository {
               if (search != null && search.trim().isNotEmpty)
                 'q': search.trim(),
               if (sort != null && sort != 'newest') 'sort': sort,
+              ...?_receivedParams(received),
             },
           ) as Map<String, dynamic>));
+
+  /// [received] as the API's half-open range: its start and its end, as UTC
+  /// instants - the phone decides where the owner's day begins.
+  static Map<String, String>? _receivedParams(OrderDates? received) => received == null
+      ? null
+      : {
+          'created_from': received.start.toUtc().toIso8601String(),
+          'created_to': received.end.toUtc().toIso8601String(),
+        };
 
   CacheKey _activityKey(String storeId, bool withOrders) => CacheKey.forUser(
       CacheFeature.storeActivity,
@@ -799,10 +814,52 @@ class StoresRepository {
     }
   }
 
-  /// The counts behind the Orders tab, and the owner's unread updates.
-  Future<Result<StoreOrdersOverview>> getStoreOrdersOverview(String storeId) =>
-      _guard(() async => StoreOrdersOverview.fromJson(await _client
-          .get('/stores/$storeId/orders/summary') as Map<String, dynamic>));
+  /// The counts behind the Orders tab - within [received], when given - and
+  /// the owner's unread updates.
+  Future<Result<StoreOrdersOverview>> getStoreOrdersOverview(String storeId,
+          {OrderDates? received}) =>
+      _guard(() async => StoreOrdersOverview.fromJson(await _client.get(
+          '/stores/$storeId/orders/summary',
+          queryParams: _receivedParams(received)) as Map<String, dynamic>));
+
+  /// The caller's order updates, newest first (GET /orders/notifications).
+  /// Only a read: nothing here marks an update read - opening an order does.
+  Future<Result<StoreOrderUpdates>> getOrderUpdates({bool unreadOnly = true, int limit = 50}) =>
+      _guard(() async => StoreOrderUpdates.fromJson(await _client.get(
+            '/orders/notifications',
+            queryParams: {'unread_only': unreadOnly.toString(), 'limit': limit.toString()},
+          ) as Map<String, dynamic>));
+
+  /// What waits on this store now and what is new to its owner
+  /// ([OrderAttention]): three reads, none of which changes anything - the
+  /// orders waiting on the store (soonest deadline first), the server's
+  /// counts, and the store's unread updates. A failure of any one is a
+  /// failure: a popup is never drawn from half of the picture.
+  Future<Result<OrderAttention>> getOrderAttention(String storeId) async {
+    final results = await Future.wait<Object?>([
+      getStoreOrders(storeId, group: 'needs_action', sort: 'expiring', limit: 3),
+      getStoreOrdersOverview(storeId),
+      getOrderUpdates(),
+    ]);
+    final page = results[0] as Result<StoreOrdersPage>;
+    final overview = results[1] as Result<StoreOrdersOverview>;
+    final updates = results[2] as Result<StoreOrderUpdates>;
+    if (page is Failure<StoreOrdersPage>) return Failure(page.message);
+    if (overview is Failure<StoreOrdersOverview>) return Failure(overview.message);
+    if (updates is Failure<StoreOrderUpdates>) return Failure(updates.message);
+    final p = (page as Success<StoreOrdersPage>).data;
+    final o = (overview as Success<StoreOrdersOverview>).data;
+    final u = (updates as Success<StoreOrderUpdates>).data;
+    return Success(OrderAttention(
+      storeId: storeId,
+      waiting: p.total,
+      newRequests: o.counts['new'] ?? 0,
+      toPrepare: o.counts['to_fulfil'] ?? 0,
+      orders: p.items,
+      // The store's own: this account's updates as a buyer are another matter.
+      updates: [for (final x in u.items) if (x.forStore && !x.read) x],
+    ));
+  }
 
   /// One order, as the caller (its store or its buyer) may see it.
   Future<Result<StoreOrder>> getOrder(String orderId) =>

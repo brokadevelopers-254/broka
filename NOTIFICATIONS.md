@@ -1319,3 +1319,104 @@ workspace shows the loop as `notification_outbox`.
 - Text delivery reports come only from Texin; Africa's Talking texts stay
   `accepted`.
 - The website's store pages assume one store per owner (the account's first).
+
+## The buyer's text after the store answers (2026-12-03)
+
+Reported: a store accepts a web order and the buyer is never texted.
+
+### What was wrong
+
+Traced end to end on the real code paths (the store's acceptance, the order
+row, the buyer's `StoreOrderNotification`, the outbox rows, the sweep, the
+TexinSMS class against a stand-in Texin endpoint, `web_push` against a
+stand-in push service), with the live API's own settings (`ENV=development`,
+Texin and VAPID configured):
+
+1. The store accepts: the order is `awaiting_buyer_confirmation`, revision 1.
+2. In the same transaction: the buyer's update (`seller_accepted`), a
+   `web_push` row per browser, and an `sms` row due 60 seconds later, guarded
+   on that status and revision.
+3. After the commit: FCM finds no phone (`no_device`), the browser row is
+   `accepted` by the push service.
+4. The text, when nobody has the order open: `accepted` by Texin 60-90
+   seconds later, to the account's own number.
+5. The text, when the buyer's order page is still open: **`cancelled / seen`**.
+
+After checking out, the storefront takes the buyer straight to the order page,
+and the page re-reads the order every 30 seconds while it is on screen. Its
+server route (`/api/stores/orders/[orderId]`) marked the order's updates read
+on **every** read, the refreshes included. A read update is one the buyer
+has seen, and the buyer's text about it is cancelled
+(`messages.SmsRule.unless_seen`). So whenever the store answered within the
+buyer's minute while that page was open - on a computer, or on a phone whose
+screen had not yet gone off - the refresh marked the acceptance read with
+nobody looking, and the text never went. The same refresh on the store's own
+order page cancelled its texts about a cancelled confirmed order and a
+reported problem.
+
+### What changed
+
+- Only a read the person prompted marks an order's updates seen: opening the
+  page, coming back to the tab or the window, or acting on the order
+  (`web/src/lib/order-reads.ts`, `?seen=1` on the route). The 30-second
+  refresh still shows the answer without a reload; it no longer stands in for
+  the person. Both the buyer's and the store's order pages.
+- A buyer's order and conversation texts go only to a phone number proven
+  with a code (`skipped / phone_unverified` otherwise). Every storefront buyer
+  and guest signs in with one; an app account that skipped verifying its
+  number may have typed someone else's. A store's texts are unchanged.
+- Nothing else in the outbox changed: retries, the idempotency keys, the
+  send-time checks, quiet hours and each channel's own rows (a refused
+  browser push or FCM raising stops neither the text nor the order -
+  `tests/test_store_communications.py`, `TestTheBuyerHearsTheStoresAnswer`).
+
+### Checking it on Railway
+
+Each buyer text ends in one line: `NOTIFY_DELIVERY status=accepted ...
+channel=sms source=store_order_notification:<id> ... provider=texin`. Before
+this change the lost ones read `status=cancelled ... category=seen`. A text
+that came due between 21:00 and 07:00 reads `status=pending
+category=quiet_hours` and goes at 07:00, by design. `GET
+/notifications/deliveries?order_id=` shows a person their own rows with the
+same statuses.
+
+## The orders popup when a store's owner opens BROKA (2026-12-03)
+
+A store's owner who opens or resumes the app with orders waiting on them gets
+one card, not a trail of notifications to dig through: how many orders need
+them, of what kind, the first few, and the unread updates, with **View order**
+(the most urgent one: the new request with the soonest deadline) and **Go to
+Orders** (My Store, on its Orders tab). "Not now" closes it.
+(`NotificationService.checkOrderAttention`, `features/stores/domain/order_attention.dart`,
+`features/stores/presentation/order_attention_dialog.dart`.)
+
+- **What it reads** - three reads, none of which changes anything, all the
+  server's own counts: the orders waiting on the store (`GET /stores/{id}/orders
+  ?group=needs_action&sort=expiring`), `GET /stores/{id}/orders/summary`, and the
+  owner's unread updates (`GET /orders/notifications?unread_only=true`, the ones
+  addressed to the store, not to the owner as a buyer). A failure of any one
+  draws nothing.
+- **When it is shown** - only for something new: an unread update whose id the
+  phone has not shown yet. Updates the owner read (here or on the website) never
+  count, and an order that is still waiting but was opened is not news. When it
+  is shown it is the whole picture at once, for every order, never one popup per
+  order.
+- **Once** - the ids shown are kept on the phone per account
+  (`OrderAttentionLedger`, 200 kept), written *before* the card is drawn: closing
+  it, tapping through, a crash, a restart, or opening the app again later never
+  brings the same updates back. A resume within 30 seconds of the last check asks
+  nothing (permission dialogs, calls and the share sheet all resume the app).
+- **Where it is not drawn** - over a call, over the order or the dashboard the
+  owner is already on, and over an order opened from a push (tapping a
+  notification is the owner arriving for it). It waits out the splash and sign-in
+  on a cold start, and skips a signed-out phone, an account without a store, and a
+  store with orders off - the last two without a request beyond the store itself.
+- **Looking is not answering.** Nothing here marks anything read and nothing
+  answers an order: View order opens the order screen, which reads that order's
+  updates exactly as before, and the store's five-minute text for a new order is
+  not cancelled by an order being opened (`SMS_RULES`, `unless_seen=False`) - only
+  the store accepting, changing or declining it cancels the text
+  (`test_a_store_that_looked_at_a_new_order_and_left_it_is_still_texted`,
+  `test_the_store_answering_in_time_cancels_its_text`).
+- **Unchanged** - FCM, the foreground notification, the five-minute text, the
+  Web Push and the outbox are not touched.

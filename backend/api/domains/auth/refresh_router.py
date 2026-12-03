@@ -22,6 +22,7 @@ from sqlalchemy import select, update
 
 from api.core import activity as activity_sessions
 from api.core.account_status import ensure_not_suspended
+from api.core.guest_scope import access_claims
 from api.database import User, get_db, RefreshToken
 from api.security import (
     create_access_token,
@@ -130,10 +131,14 @@ async def refresh_access_token(body: RefreshRequest, db: AsyncSession = Depends(
     # A suspended account keeps no session: refreshing it is refused, and the
     # tokens stay revoked (the suspension revoked them when it was applied).
     account = (await db.execute(
-        select(User.account_status, User.suspended_until).where(User.id == user_id)
+        select(User.account_status, User.suspended_until, User.is_guest).where(User.id == user_id)
     )).first()
     if account is not None:
         ensure_not_suspended(account[0], account[1])
+    # Read at every renewal, not carried over from the old token: a guest who
+    # registered since is a full account at their next renewal, and a guest
+    # stays a guest however the session is renewed.
+    is_guest = bool(account is not None and account[2])
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if _naive_utc(stored.expires_at) < now:
@@ -148,7 +153,7 @@ async def refresh_access_token(body: RefreshRequest, db: AsyncSession = Depends(
         stored.session_id = session_id
 
     response = {
-        "access_token":  create_access_token({"sub": user_id, "sid": session_id}),
+        "access_token":  create_access_token(access_claims(user_id, session_id, is_guest=is_guest)),
         "token_type":    "bearer",
         "expires_in":    15 * 60,  # 15 minutes in seconds
     }

@@ -515,6 +515,40 @@
   letter-spacing: 0.02em;
 }
 
+/* One step of an order between the messages: centred, quieter than a
+   message, and a way into the order. */
+.orderStep {
+  display: flex;
+  justify-content: center;
+}
+
+.orderStepLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px dashed var(--border-accent, var(--border));
+  border-radius: var(--radius-pill);
+  color: var(--text-low);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.orderStepLink strong {
+  color: var(--text-high, inherit);
+}
+
+.orderStepLink time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+a.orderStepLink:hover {
+  color: var(--violet-text);
+  border-style: solid;
+}
+
 .turn {
   display: flex;
   align-items: flex-end;

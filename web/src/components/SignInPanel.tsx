@@ -3,10 +3,13 @@
 // Signing in on the website with an SMS code - no app, no password. An
 // existing BROKA account is signed in once the code checks out; a new
 // number gives a name and accepts the Terms (the same declarations the
-// app's sign-up records). The session is kept by this site's server in
-// httpOnly cookies (lib/session.ts); this component never sees a token.
+// app's sign-up records) and continues as a guest: their own orders and
+// store messages, no BROKA account (backend api/core/guest_scope.py). The
+// session is kept by this site's server in httpOnly cookies
+// (lib/session.ts); this component never sees a token, and one session
+// serves the checkout and the messages alike - no second code.
 import Link from 'next/link'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 import { privacyPath, termsPath } from '@/lib/legal'
 import { setSignedIn, type SessionUser } from '@/lib/session-client'
@@ -15,6 +18,32 @@ import { webFetch } from '@/lib/web-api'
 import styles from './orders.module.css'
 
 type Step = 'phone' | 'code' | 'account'
+
+/** What the WebOTP API resolves with (not yet in TypeScript's DOM types). */
+interface OtpCredentialLike {
+  code?: string
+}
+
+/**
+ * The code from the text itself, where the browser can read it: Chrome on
+ * Android matches the text's last line ("@broka.co.ke #123456", added by the
+ * API to storefront codes) to this site and offers it with one tap. Anywhere
+ * else this resolves to nothing and the field's autocomplete="one-time-code"
+ * lets the keyboard suggest the code instead.
+ */
+function readTextedCode(signal: AbortSignal): Promise<string | null> {
+  if (typeof window === 'undefined' || !('OTPCredential' in window) || !navigator.credentials?.get) {
+    return Promise.resolve(null)
+  }
+  return navigator.credentials
+    .get({ otp: { transport: ['sms'] }, signal } as CredentialRequestOptions)
+    .then((credential) => {
+      const code = (credential as OtpCredentialLike | null)?.code ?? ''
+      return /^\d{4,8}$/.test(code) ? code : null
+    })
+    // Dismissed, timed out, aborted, or the text never came: typed by hand.
+    .catch(() => null)
+}
 
 export function SignInPanel({
   title = 'Sign in to continue',
@@ -59,14 +88,13 @@ export function SignInPanel({
     setStep('code')
   }
 
-  const verify = async (e: FormEvent) => {
-    e.preventDefault()
+  const checkCode = async (value: string) => {
     if (busy) return
     setBusy(true)
     setError(null)
     const r = await webFetch<{ signed_in: boolean; needs_account?: boolean; user?: SessionUser }>(
       '/api/stores/session/verify',
-      { method: 'POST', body: { phone, code } },
+      { method: 'POST', body: { phone, code: value } },
     )
     setBusy(false)
     if (!r.ok) return setError(r.error.message)
@@ -74,10 +102,35 @@ export function SignInPanel({
     if (r.data.needs_account) setStep('account')
   }
 
-  const createAccount = async (e: FormEvent) => {
+  const verify = async (e: FormEvent) => {
+    e.preventDefault()
+    await checkCode(code)
+  }
+
+  // The latest checkCode, for the browser's answer below, which can arrive
+  // long after the render that asked for it.
+  const checkLatest = useRef(checkCode)
+  useEffect(() => {
+    checkLatest.current = checkCode
+  })
+
+  // While the code step is open, ask the browser for the texted code; when
+  // it has one, fill it in and check it - the buyer taps nothing else.
+  useEffect(() => {
+    if (step !== 'code') return
+    const ac = new AbortController()
+    void readTextedCode(ac.signal).then((texted) => {
+      if (!texted || ac.signal.aborted) return
+      setCode(texted)
+      void checkLatest.current(texted)
+    })
+    return () => ac.abort()
+  }, [step])
+
+  const continueAsGuest = async (e: FormEvent) => {
     e.preventDefault()
     if (busy) return
-    if (!adult || !terms || !privacy) return setError('Tick all three boxes to create your account.')
+    if (!adult || !terms || !privacy) return setError('Tick all three boxes to continue.')
     setBusy(true)
     setError(null)
     const r = await webFetch<{ signed_in: boolean; user?: SessionUser }>('/api/stores/session/account', {
@@ -95,7 +148,7 @@ export function SignInPanel({
   return (
     <section className={styles.panel} aria-labelledby="sign-in-title" data-testid="sign-in">
       <h2 id="sign-in-title" className={styles.panelTitle}>
-        {step === 'account' ? 'Create your BROKA account' : title}
+        {step === 'account' ? 'Continue as a guest' : title}
       </h2>
       {step === 'phone' && (
         <form onSubmit={sendCode} className={styles.field} noValidate>
@@ -155,8 +208,12 @@ export function SignInPanel({
         </form>
       )}
       {step === 'account' && (
-        <form onSubmit={createAccount} className={styles.field} noValidate>
-          <p className={styles.muted}>Your number is verified. What should stores call you?</p>
+        <form onSubmit={continueAsGuest} className={styles.field} noValidate>
+          <p className={styles.muted}>
+            Your number is verified. What should stores call you? No password or BROKA account needed: you can order,
+            message stores and follow your orders with this number. Sign up in the BROKA app with it later and your
+            orders come with you.
+          </p>
           <label htmlFor="sign-in-name">Your name</label>
           <input
             id="sign-in-name"
@@ -192,7 +249,7 @@ export function SignInPanel({
             </span>
           </label>
           <button type="submit" className={styles.primary} disabled={busy || name.trim().length < 2}>
-            {busy ? 'Creating…' : 'Create account and continue'}
+            {busy ? 'Continuing…' : 'Continue'}
           </button>
         </form>
       )}

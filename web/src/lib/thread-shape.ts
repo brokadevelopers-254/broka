@@ -5,7 +5,7 @@
 // voice notes), never a media address. The viewer's own messages keep the
 // id their browser sent them with, so a page can tell the stored copy of a
 // message it is still showing as "Sending…" from a second one.
-import type { Side, ThreadMessage } from './messages'
+import type { OrderStep, Side, ThreadMessage } from './messages'
 
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/
 
@@ -33,3 +33,24 @@ export function threadFrom(data: unknown, me: Side): { messages: ThreadMessage[]
 }
 
 export const isClientId = (value: unknown): value is string => typeof value === 'string' && CLIENT_ID.test(value)
+
+/** The buyer's orders with the store, step by step (GET /orders/timeline),
+ *  as a conversation shows them: labels, references and times only. */
+export function stepsFrom(data: unknown): OrderStep[] {
+  const items = (data as { items?: unknown } | null)?.items
+  if (!Array.isArray(items)) return []
+  const steps: OrderStep[] = []
+  for (const raw of items) {
+    const s = (raw ?? {}) as Record<string, unknown>
+    if (typeof s.id !== 'string' || typeof s.order_id !== 'string' || typeof s.label !== 'string') continue
+    steps.push({
+      id: s.id,
+      order_id: s.order_id,
+      reference: typeof s.reference === 'string' ? s.reference : '',
+      kind: typeof s.kind === 'string' ? s.kind : '',
+      label: s.label,
+      created_at: typeof s.created_at === 'string' ? s.created_at : null,
+    })
+  }
+  return steps
+}

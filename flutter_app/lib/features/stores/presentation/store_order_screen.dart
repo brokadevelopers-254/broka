@@ -362,6 +362,10 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
                     const SizedBox(height: 12),
                     _actions(o),
                   ],
+                  if (_canMessage(o)) ...[
+                    const SizedBox(height: 10),
+                    _messageButton(o),
+                  ],
                   const SizedBox(height: 16),
                   _section('What was ordered', _items(o)),
                   _section(o.isDelivery ? 'Delivery' : 'Collection', _handover(o)),
@@ -370,6 +374,34 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
                 ],
               ),
             ),
+    );
+  }
+
+  // The order's conversation is the store's own thread with this buyer - the
+  // one the website shows with the order's steps between the messages. An
+  // order is the buyer speaking to the store, so the store may write first.
+  bool _canMessage(StoreOrder o) =>
+      o.storeId.isNotEmpty && (!o.isSeller || (o.buyerId?.isNotEmpty ?? false));
+
+  void _openConversation(StoreOrder o) {
+    Navigator.of(context).pushNamed('/direct-chat', arguments: {
+      'storeId': o.storeId,
+      'storeName': o.storeName,
+      'role': o.isSeller ? 'seller' : 'buyer',
+      if (o.isSeller) 'buyer_id': o.buyerId,
+      if (o.isSeller) 'counterpartName': o.buyerName,
+    });
+  }
+
+  Widget _messageButton(StoreOrder o) {
+    final who = o.isSeller ? (o.buyerName ?? 'the buyer') : (o.storeName ?? 'the store');
+    return CcButton(
+      key: const Key('order-message'),
+      label: 'Message $who',
+      icon: Icons.chat_bubble_outline_rounded,
+      kind: CcButtonKind.secondary,
+      expand: true,
+      onPressed: () => _openConversation(o),
     );
   }
 

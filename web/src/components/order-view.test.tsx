@@ -45,6 +45,32 @@ function openOrder(current: Order, after?: Order) {
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 
+describe('OrderView reading the order again', () => {
+  it("marks the updates seen when the buyer opens or comes back to the page, never on the page's own refresh", async () => {
+    // A seen update cancels the buyer's text about it. After checking out the
+    // buyer lands here; the 30-second refresh used to mark the store's answer
+    // seen with nobody looking, so its text never went.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const stub = openOrder(order())
+      await screen.findByTestId('order-view')
+      const reads = () => stub.to('/api/stores/orders/o1', 'GET').map((c) => new URL(c.url, 'https://broka.co.ke').search)
+      expect(reads()).toEqual(['?seen=1'])
+
+      await vi.advanceTimersByTimeAsync(30_000)
+      await waitFor(() => expect(reads()).toHaveLength(2))
+      expect(reads()[1]).toBe('')
+
+      // Back to the tab: the buyer is looking at what it shows now.
+      window.dispatchEvent(new Event('focus'))
+      await waitFor(() => expect(reads()).toHaveLength(3))
+      expect(reads()[2]).toBe('?seen=1')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('OrderView', () => {
   it('shows where the order is, what the store said, and the total the API worked out', async () => {
     openOrder(order())

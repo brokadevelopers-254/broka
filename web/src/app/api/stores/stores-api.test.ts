@@ -62,8 +62,20 @@ describe('who is signed in', () => {
       [api('/auth/me')]: json({ id: 'u1', name: 'Amina', phone: '+254712345678', email: 'a@b.co', password_hash: 'x' }),
     })
     const res = await readSession(request('/api/stores/session', { cookies: { broka_at: 'tok' } }))
-    expect(await res.json()).toEqual({ signed_in: true, user: { id: 'u1', name: 'Amina', phone: '+254712345678' } })
+    expect(await res.json()).toEqual({
+      signed_in: true,
+      user: { id: 'u1', name: 'Amina', phone: '+254712345678', guest: false },
+    })
     expect(to(api('/auth/me'))[0]!.headers.authorization).toBe('Bearer tok')
+  })
+
+  it('says when the buyer is a guest, so the pages can say how to keep their orders', async () => {
+    stubFetch({ [api('/auth/me')]: json({ id: 'u2', name: 'Achieng', phone: '+254733000111', is_guest: true }) })
+    const res = await readSession(request('/api/stores/session', { cookies: { broka_at: 'tok' } }))
+    expect(await res.json()).toEqual({
+      signed_in: true,
+      user: { id: 'u2', name: 'Achieng', phone: '+254733000111', guest: true },
+    })
   })
 
   it('renews an expired access token once with the refresh cookie, and passes the new cookies on', async () => {
@@ -184,6 +196,23 @@ describe('signing in with a code', () => {
     expect(await res.json()).not.toHaveProperty('debug_code')
   })
 
+  it('never shows a code on the live site, whatever the API sends', async () => {
+    // The API the live site talks to ran as "development" and returned the
+    // code it had just texted: the page showed it for any number typed in.
+    vi.stubEnv('VERCEL_ENV', 'production')
+    try {
+      stubFetch({
+        [api('/auth/otp/sign-in/request')]: json({ ok: true, phone: '+254712345678', account_exists: true, debug_code: '908172' }),
+      })
+      const res = await sendCode(request('/api/stores/session/code', { body: { phone: '0712345678' }, headers: FROM_PAGE }))
+      const body = await res.json()
+      expect(body).not.toHaveProperty('debug_code')
+      expect(JSON.stringify(body)).not.toContain('908172')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('needs a phone number, and tells the buyer when they have asked too often', async () => {
     const { fn } = stubFetch({ [api('/auth/otp/sign-in/request')]: json({}, 429) })
     const none = await sendCode(request('/api/stores/session/code', { body: { phone: '  ' }, headers: FROM_PAGE }))
@@ -279,7 +308,10 @@ describe('creating the account for a verified number', () => {
         privacy_version: PRIVACY_VERSION,
       },
     })
-    expect(await res.json()).toEqual({ signed_in: true, user: { id: 'u9', name: 'Amina Wanjiru', phone: '+254722000111' } })
+    expect(await res.json()).toEqual({
+      signed_in: true,
+      user: { id: 'u9', name: 'Amina Wanjiru', phone: '+254722000111', guest: false },
+    })
     expect(cookie(res, 'broka_at')).toContain('broka_at=A')
     // The proof of the phone has done its job.
     expect(cookie(res, 'broka_pv')).toMatch(/Max-Age=0/i)
@@ -473,21 +505,39 @@ describe('reading orders', () => {
     ])
   })
 
-  it('opens one order, and marks its updates read', async () => {
+  it('opens one order, and marks its updates read when the buyer is looking', async () => {
     const { to } = stubFetch({
       [api('/orders/o1')]: json({ id: 'o1', status: 'confirmed' }),
       [api('/orders/notifications/read')]: json({ marked: 1 }),
     })
-    const res = await readOrder(request('/api/stores/orders/o1', { cookies: { broka_at: 'tok' } }), ctx({ orderId: 'o1' }))
+    const res = await readOrder(
+      request('/api/stores/orders/o1?seen=1', { cookies: { broka_at: 'tok' } }),
+      ctx({ orderId: 'o1' }),
+    )
     expect(await res.json()).toEqual({ id: 'o1', status: 'confirmed' })
     expect(to(api('/orders/notifications/read'))[0]!.body).toEqual({ order_id: 'o1' })
+  })
+
+  it("the page's own refresh reads the order without marking its updates seen", async () => {
+    // A read update cancels the buyer's text about it: the refresh of a page
+    // left open after checking out cancelled the store's acceptance text.
+    const { to } = stubFetch({
+      [api('/orders/o1')]: json({ id: 'o1', status: 'awaiting_buyer_confirmation' }),
+      [api('/orders/notifications/read')]: json({ marked: 1 }),
+    })
+    const res = await readOrder(request('/api/stores/orders/o1', { cookies: { broka_at: 'tok' } }), ctx({ orderId: 'o1' }))
+    expect(res.status).toBe(200)
+    expect(to(api('/orders/notifications/read'))).toHaveLength(0)
   })
 
   it("does not mark anything read for an order that isn't the buyer's", async () => {
     const { to } = stubFetch({
       [api('/orders/o2')]: json({ detail: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } }, 404),
     })
-    const res = await readOrder(request('/api/stores/orders/o2', { cookies: { broka_at: 'tok' } }), ctx({ orderId: 'o2' }))
+    const res = await readOrder(
+      request('/api/stores/orders/o2?seen=1', { cookies: { broka_at: 'tok' } }),
+      ctx({ orderId: 'o2' }),
+    )
     expect(res.status).toBe(404)
     expect(to(api('/orders/notifications/read'))).toHaveLength(0)
   })
@@ -505,10 +555,43 @@ describe('asking a store a question', () => {
   ]
 
   it("reads the store's thread, or the product's, from the conversations the app already has", async () => {
-    const { calls } = stubFetch({ [api('/negotiate/')]: json(messages) })
+    const { calls } = stubFetch({ [api('/negotiate/')]: json(messages), [api('/orders/timeline')]: json({ items: [] }) })
     await readThread(request('/api/stores/s1/enquiries', { cookies: { broka_at: 't' } }), ctx({ id: 's1' }))
     await readThread(request('/api/stores/s1/enquiries?listing=l1', { cookies: { broka_at: 't' } }), ctx({ id: 's1' }))
-    expect(calls.map((c) => c.url)).toEqual([api('/negotiate/store/s1/history'), api('/negotiate/l1/history')])
+    // The store's thread is the orders' conversation: their steps are read with it.
+    expect(calls.map((c) => c.url)).toEqual([
+      api('/negotiate/store/s1/history'),
+      api('/orders/timeline?store_id=s1'),
+      api('/negotiate/l1/history'),
+    ])
+  })
+
+  it("puts the buyer's order steps in the store thread, as labels, references and times only", async () => {
+    stubFetch({
+      [api('/negotiate/')]: json(messages),
+      [api('/orders/timeline')]: json({
+        items: [{ id: 'e1', order_id: 'o1', reference: 'BK-1001', kind: 'seller_accepted',
+                  label: 'The store accepted your order', to_status: 'awaiting_buyer_confirmation',
+                  created_at: '2026-11-17T08:03:00Z', note: 'never passed on' }],
+        orders: [],
+      }),
+    })
+    const res = await readThread(request('/api/stores/s1/enquiries', { cookies: { broka_at: 't' } }), ctx({ id: 's1' }))
+    const body = (await res.json()) as { steps: unknown[] }
+    expect(body.steps).toEqual([{ id: 'e1', order_id: 'o1', reference: 'BK-1001', kind: 'seller_accepted',
+                                  label: 'The store accepted your order', created_at: '2026-11-17T08:03:00Z' }])
+  })
+
+  it('reads no steps on a session it just renewed - they come with the next read', async () => {
+    const { calls } = stubFetch({
+      [api('/negotiate/')]: json(messages),
+      [api('/auth/token/refresh')]: json({ access_token: 'new' }),
+      [api('/orders/timeline')]: json({ items: [] }),
+    })
+    const res = await readThread(request('/api/stores/s1/enquiries', { cookies: { broka_rt: 'r1' } }), ctx({ id: 's1' }))
+    expect(res.status).toBe(200)
+    expect((await res.json()).steps).toEqual([])
+    expect(calls.some((c) => c.url.startsWith(api('/orders/timeline')))).toBe(false)
   })
 
   it('shows the buyer the human conversation only: no Zeno, no deleted or call rows, no media addresses', async () => {

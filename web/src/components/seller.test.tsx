@@ -216,8 +216,21 @@ describe('a store answering an order on the website', () => {
     expect(await screen.findByRole('button', { name: 'Start preparing' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Accept the order' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Report delivered' })).toBeNull()
-    const link = await screen.findByRole('link', { name: /Store conversation · waiting for your reply/ })
+    const link = await screen.findByRole('link', { name: /Message Amina.* · waiting for your reply/ })
     expect(link.getAttribute('href')).toBe('/store/seller/messages?store=s1&buyer=b1')
+  })
+
+  it('offers to message the buyer from the order even before they have written', async () => {
+    const stub = stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/orders/o1': json(toStore({ status: 'submitted', allowed_actions: ['accept', 'propose', 'decline'] })),
+      '/api/stores/seller/conversations': json({ items: [], awaiting_reply: 0, unread: 0 }),
+    })
+    render(<SellerOrderView orderId="o1" />)
+    const link = await screen.findByRole('link', { name: /^Message Amina/ })
+    expect(link.getAttribute('href')).toBe('/store/seller/messages?store=s1&buyer=b1')
+    expect(within(screen.getByTestId('order-conversation')).getAllByRole('link')).toHaveLength(1)
+    expect(stub.to('/api/stores/seller/conversations')).toHaveLength(1)
   })
 
   it("an order the account placed opens on the buyer's page instead", async () => {

@@ -280,6 +280,32 @@ describe('reading a conversation', () => {
       'CYes, both.Clanix · 08:30',
     ])
   })
+
+  it("shows the buyer's order with the store step by step between the messages, each opening the order", async () => {
+    const at = (minute: number) => `2026-11-18T05:${String(minute).padStart(2, '0')}:00Z`
+    stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      [THREAD]: json({
+        messages: [message('m1', 'buyer', 'Do you have it in black?', 0), message('m2', 'seller', 'Yes, sent the offer.', 20)],
+        steps: [
+          { id: 'e1', order_id: 'o1', reference: 'BK-1001', kind: 'submitted', label: 'You sent an order request', created_at: at(5) },
+          { id: 'e2', order_id: 'o1', reference: 'BK-1001', kind: 'seller_accepted', label: 'The store accepted your order', created_at: at(19) },
+        ],
+      }),
+    })
+    render(<EnquiryThread storeId="s1" storeName="Clanix" />)
+    await screen.findByText('Yes, sent the offer.')
+    const log = screen.getByRole('log', { name: 'Messages with Clanix' })
+    const rows = [...log.querySelectorAll('li > ol > li')].map((li) => li.textContent)
+    expect(rows).toEqual([
+      'Do you have it in black?You · 08:00',
+      'Order BK-1001 · You sent an order request08:05',
+      'Order BK-1001 · The store accepted your order08:19',
+      'CYes, sent the offer.Clanix · 08:20',
+    ])
+    const steps = screen.getAllByTestId('order-step')
+    expect(steps.map((s) => s.querySelector('a')!.getAttribute('href'))).toEqual(['/store/orders/o1', '/store/orders/o1'])
+  })
 })
 
 describe("the buyer's messages from every store", () => {

@@ -12,7 +12,9 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
-import { formatMinor, formatWhen, orderPath, orderTone, type OrderSummary } from '@/lib/orders'
+import { APP_DOWNLOAD_URL } from '@/lib/config'
+import { storeMessagesPath } from '@/lib/links'
+import { formatMinor, formatWhen, orderPath, orderTone, type OrderSummary, productsLine } from '@/lib/orders'
 import { refreshSession, signOut, useSession } from '@/lib/session-client'
 import { webFetch } from '@/lib/web-api'
 
@@ -98,6 +100,16 @@ export function OrdersList() {
           </button>
         </p>
       </header>
+      {session.user.guest && (
+        <p className={styles.notice} data-testid="guest-note">
+          You&apos;re ordering as a guest with {session.user.phone ?? 'your number'}. Every order you place with it is here,
+          on any device once you sign in with a code. To keep them in a BROKA account,{' '}
+          <a href={APP_DOWNLOAD_URL} className={styles.linkish}>
+            get the BROKA app
+          </a>{' '}
+          and sign up with the same number - your orders and messages come with you.
+        </p>
+      )}
       <div className={styles.tabs} role="tablist" aria-label="Which orders">
         {SCOPES.map((s) => (
           <button
@@ -150,7 +162,7 @@ export function OrdersList() {
       {orders && orders.length > 0 && (
         <ul className={styles.orderList}>
           {orders.map((o) => (
-            <li key={o.id}>
+            <li key={o.id} className={styles.orderEntry} data-testid="order-entry">
               <Link href={orderPath(o.id)} className={`${styles.orderCard} ${o.needs_action ? styles.needsAction : ''}`}>
                 <StoreAvatar name={o.store.name ?? 'Store'} logo={null} size={44} />
                 <span className={styles.orderCardBody}>
@@ -160,15 +172,24 @@ export function OrdersList() {
                   </span>
                   <span className={styles.orderCardStatus}>
                     <OrderStatusBadge tone={orderTone(o.status, o.needs_action)}>{o.status_label}</OrderStatusBadge>
-                    {o.needs_action && <small className={styles.changed}>Waiting for you</small>}
+                    {o.needs_action ? (
+                      <small className={styles.changed}>Waiting for you</small>
+                    ) : (
+                      o.waiting_on === 'seller' && <small className={styles.hint}>With the store</small>
+                    )}
                   </span>
+                  <small className={styles.hint}>{productsLine(o)}</small>
                   <small className={styles.hint}>
-                    {o.reference} · {o.first_item}
-                    {o.item_count > 1 ? ` and ${o.item_count - 1} more` : ''} · {formatWhen(o.updated_at)}
+                    {o.reference} · Updated <time dateTime={o.updated_at ?? undefined}>{formatWhen(o.updated_at)}</time>
                   </small>
                 </span>
                 <Icon name="chevron" size={18} className={styles.orderCardGo} />
               </Link>
+              {o.store.slug && (
+                <Link href={storeMessagesPath(o.store.slug)} className={styles.orderEntryLink}>
+                  <Icon name="chat" size={15} /> Message {o.store.name ?? 'the store'}
+                </Link>
+              )}
             </li>
           ))}
         </ul>

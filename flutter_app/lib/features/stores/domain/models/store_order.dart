@@ -38,6 +38,11 @@ String formatOrderWhen(DateTime? utc) {
   return '${d.day} ${_months[d.month - 1]}, $hh:$mm';
 }
 
+/// When orders were received, for the dashboard's date filter: [start]
+/// included, [end] not, both on the phone's clock (GET /stores/{id}/orders
+/// created_from / created_to).
+typedef OrderDates = ({DateTime start, DateTime end});
+
 /// Where an order is (backend lifecycle.STATUSES).
 enum StoreOrderStatus {
   submitted('submitted'),
@@ -74,6 +79,37 @@ enum StoreOrderStatus {
       this == StoreOrderStatus.declined ||
       this == StoreOrderStatus.cancelled ||
       this == StoreOrderStatus.expired;
+
+  /// The dashboard's word for where an order is, one of eight - each the
+  /// name of existing backend statuses, never a status of its own:
+  ///
+  ///   New                   submitted
+  ///   Waiting for buyer     seller_proposed_changes, awaiting_buyer_confirmation,
+  ///                         delivered (the store reported it; the buyer confirms)
+  ///   Confirmed             confirmed
+  ///   Preparing             preparing
+  ///   Ready for collection  ready_for_pickup (the "ready" step exists for
+  ///                         collection only: a delivery goes from preparing
+  ///                         straight to on the way)
+  ///   On the way            dispatched
+  ///   Completed             completed
+  ///   Cancelled             cancelled, declined, expired
+  ///
+  /// The server's own label for the exact status stays beside it.
+  String get dashboardLabel => switch (this) {
+        StoreOrderStatus.submitted => 'New',
+        StoreOrderStatus.sellerProposedChanges ||
+        StoreOrderStatus.awaitingBuyerConfirmation ||
+        StoreOrderStatus.delivered =>
+          'Waiting for buyer',
+        StoreOrderStatus.confirmed => 'Confirmed',
+        StoreOrderStatus.preparing => 'Preparing',
+        StoreOrderStatus.readyForPickup => 'Ready for collection',
+        StoreOrderStatus.dispatched => 'On the way',
+        StoreOrderStatus.completed => 'Completed',
+        StoreOrderStatus.declined || StoreOrderStatus.cancelled || StoreOrderStatus.expired => 'Cancelled',
+        StoreOrderStatus.unknown => 'Order',
+      };
 }
 
 /// Something a person can do to an order, as the API names it in
@@ -379,6 +415,7 @@ class StoreOrder {
     this.events = const [],
     this.createdAt,
     this.updatedAt,
+    this.buyerId,
     this.buyerName,
     this.source,
     this.campaignTitle,
@@ -440,7 +477,9 @@ class StoreOrder {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
-  // The store's view only.
+  // The store's view only. [buyerId] names the store's conversation with
+  // the buyer - the order's conversation.
+  final String? buyerId;
   final String? buyerName;
 
   /// Where the buyer came from ("whatsapp", "tiktok"...), when known.
@@ -508,6 +547,7 @@ class StoreOrder {
       ],
       createdAt: parseBackendUtc(j['created_at'] as String?),
       updatedAt: parseBackendUtc(j['updated_at'] as String?),
+      buyerId: _text(buyer?['id']),
       buyerName: _text(buyer?['name']),
       source: _text(attribution?['source']),
       campaignTitle: _text(campaign?['title']),
@@ -524,8 +564,10 @@ class StoreOrderSummary {
     required this.statusLabel,
     this.open = true,
     this.needsAction = false,
+    this.waitingOn,
     this.itemCount = 0,
     this.firstItem,
+    this.itemNames = const [],
     this.currency = 'KES',
     this.totalMinor = 0,
     this.isFinal = false,
@@ -545,8 +587,18 @@ class StoreOrderSummary {
 
   /// The store has something to do on it now.
   final bool needsAction;
+
+  /// Whose move it is: "seller", "buyer", or null (on its way, or ended).
+  /// From an older API, worked out from [needsAction] alone.
+  final String? waitingOn;
   final int itemCount;
   final String? firstItem;
+
+  /// The first few products, in order.
+  final List<String> itemNames;
+
+  bool get waitingOnStore => waitingOn == 'seller' || (waitingOn == null && needsAction);
+  bool get waitingOnBuyer => waitingOn == 'buyer';
   final String currency;
   final int totalMinor;
   final bool isFinal;
@@ -570,8 +622,13 @@ class StoreOrderSummary {
         statusLabel: _text(j['status_label']) ?? (j['status'] as String? ?? ''),
         open: j['open'] != false,
         needsAction: j['needs_action'] == true,
+        waitingOn: switch (j['waiting_on']) { 'seller' => 'seller', 'buyer' => 'buyer', _ => null },
         itemCount: _int(j['item_count']),
         firstItem: _text(j['first_item']),
+        itemNames: [
+          for (final n in j['item_names'] as List? ?? const [])
+            if (_text(n) case final String name) name,
+        ],
         currency: _text(j['currency']) ?? 'KES',
         totalMinor: _int(j['total_minor']),
         isFinal: j['final'] == true,
@@ -622,6 +679,65 @@ class StoreOrdersOverview {
       acceptingOrders: j['accepting_orders'] != false,
     );
   }
+}
+
+/// One update in the order feed (GET /orders/notifications): something that
+/// happened to an order, addressed to this account as the store ("seller")
+/// or as a buyer.
+class StoreOrderUpdate {
+  const StoreOrderUpdate({
+    required this.id,
+    required this.orderId,
+    required this.kind,
+    required this.role,
+    required this.title,
+    this.body,
+    this.createdAt,
+    this.read = false,
+  });
+
+  final String id;
+  final String orderId;
+
+  /// The event it announces (backend store_orders/messages.py): "submitted",
+  /// "buyer_confirmed", "buyer_cancelled"...
+  final String kind;
+
+  /// Whose update it is: "seller" (this account's store) or "buyer".
+  final String role;
+  final String title;
+  final String? body;
+  final DateTime? createdAt;
+  final bool read;
+
+  bool get forStore => role == 'seller';
+
+  factory StoreOrderUpdate.fromJson(Map<String, dynamic> j) => StoreOrderUpdate(
+        id: j['id'] as String? ?? '',
+        orderId: j['order_id'] as String? ?? '',
+        kind: _text(j['kind']) ?? '',
+        role: _text(j['role']) ?? 'buyer',
+        title: _text(j['title']) ?? 'Order update',
+        body: _text(j['body']),
+        createdAt: parseBackendUtc(j['created_at'] as String?),
+        read: j['read'] == true,
+      );
+}
+
+/// The account's order updates, newest first, and how many are unread.
+class StoreOrderUpdates {
+  const StoreOrderUpdates({this.items = const [], this.unread = 0});
+  final List<StoreOrderUpdate> items;
+  final int unread;
+
+  factory StoreOrderUpdates.fromJson(Map<String, dynamic> j) => StoreOrderUpdates(
+        items: [
+          for (final u in j['items'] as List? ?? const [])
+            if (u is Map && (u['id'] as String?)?.isNotEmpty == true && (u['order_id'] as String?)?.isNotEmpty == true)
+              StoreOrderUpdate.fromJson(u.cast<String, dynamic>()),
+        ],
+        unread: _int(j['unread']),
+      );
 }
 
 /// A product's stock, as the owner set it

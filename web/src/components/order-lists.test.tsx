@@ -41,9 +41,52 @@ describe('OrdersList', () => {
     expect(card.getAttribute('href')).toBe('/store/orders/o1')
     expect(card.textContent).toContain('KES 15,300')
     expect(card.textContent).toContain('Waiting for your confirmation')
-    expect(card.textContent).toContain('BK-1001 · Samsung A15 and 1 more')
+    expect(card.textContent).toContain('Samsung A15 and 1 more')
+    expect(card.textContent).toMatch(/BK-1001 · Updated /)
     expect(card.textContent).toContain('Waiting for you')
     expect(screen.getByRole('tab', { name: 'In progress' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it("names each order's products and last update, and leads back to its conversation", async () => {
+    stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/orders?scope=open': json({
+        items: [summary({ item_count: 4, item_names: ['Samsung A15', 'Charger', 'Case'], needs_action: false,
+                          waiting_on: 'seller', status: 'submitted', status_label: 'Waiting for the store to reply' })],
+        total: 1,
+      }),
+    })
+    render(<OrdersList />)
+    const [entry] = await screen.findAllByTestId('order-entry')
+    const card = entry!.querySelector('a')!
+    expect(card.textContent).toContain('Samsung A15, Charger, Case and 1 more')
+    expect(card.textContent).toContain('With the store')
+    expect(card.querySelector('time')!.getAttribute('dateTime')).toBe('2026-11-17T08:05:00+00:00')
+    // The conversation is a link of its own, beside the card - never inside it.
+    const message = screen.getByRole('link', { name: /Message Clanix/ })
+    expect(message.getAttribute('href')).toBe('/store/clanix/messages')
+    expect(card.contains(message)).toBe(false)
+  })
+
+  it('tells a guest that every order with their number is here, and how to keep them in an account', async () => {
+    stubFetch({
+      '/api/stores/session': json({ signed_in: true, user: { ...SIGNED_IN.user, guest: true } }),
+      '/api/stores/orders?scope=open': json({ items: [summary()], total: 1 }),
+    })
+    render(<OrdersList />)
+    const note = await screen.findByTestId('guest-note')
+    expect(note.textContent).toContain('as a guest with +254712345678')
+    expect(note.textContent).toContain('sign up with the same number')
+  })
+
+  it('shows no guest note to a full account', async () => {
+    stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/orders?scope=open': json({ items: [summary()], total: 1 }),
+    })
+    render(<OrdersList />)
+    await screen.findByText('Clanix')
+    expect(screen.queryByTestId('guest-note')).toBeNull()
   })
 
   it('switching tabs reads that list, and never shows the last tab\'s orders under the new one', async () => {

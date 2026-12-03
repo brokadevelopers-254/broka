@@ -89,7 +89,32 @@ describe('SignInPanel', () => {
     expect(onSignedIn).not.toHaveBeenCalled()
   })
 
-  it('a new number gives a name and accepts the Terms before an account exists - nothing ticked for them', async () => {
+  it('takes the texted code from the browser where it can read it, and keeps one-time-code autofill', async () => {
+    // Chrome on Android (WebOTP): the text ends "@broka.co.ke #654321".
+    const get = vi.fn().mockResolvedValue({ type: 'otp', code: '654321' })
+    vi.stubGlobal('OTPCredential', function OTPCredential() {})
+    Object.defineProperty(window.navigator, 'credentials', { value: { get }, configurable: true })
+    try {
+      const stub = stubFetch({
+        '/api/stores/session/code': json({ account_exists: true }),
+        '/api/stores/session/verify': json(SIGNED_IN),
+      })
+      const onSignedIn = vi.fn()
+      render(<SignInPanel onSignedIn={onSignedIn} />)
+      type('Phone number', '0712345678')
+      click('Send me a code')
+      const field = (await screen.findByLabelText('Code')) as HTMLInputElement
+      expect(field.getAttribute('autocomplete')).toBe('one-time-code')
+      await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(SIGNED_IN.user))
+      expect(get.mock.calls[0]![0]).toMatchObject({ otp: { transport: ['sms'] } })
+      expect(stub.to('/api/stores/session/verify')[0]!.body).toEqual({ phone: '0712345678', code: '654321' })
+    } finally {
+      vi.unstubAllGlobals()
+      Reflect.deleteProperty(window.navigator, 'credentials')
+    }
+  })
+
+  it('a new number gives a name and accepts the Terms, and continues as a guest - nothing ticked for them', async () => {
     const stub = stubFetch({
       '/api/stores/session/code': json({ account_exists: false }),
       '/api/stores/session/verify': json({ signed_in: false, needs_account: true }),
@@ -102,7 +127,10 @@ describe('SignInPanel', () => {
     await screen.findByLabelText('Code')
     type('Code', '123456')
     click('Continue')
-    expect(await screen.findByRole('heading', { name: 'Create your BROKA account' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Continue as a guest' })).toBeTruthy()
+    // No password, no registration: a name and the declarations.
+    expect(screen.queryByLabelText(/password/i)).toBeNull()
+    expect(screen.getByText(/No password or BROKA account needed/)).toBeTruthy()
 
     // The documents are linked, and open in their own tab so the form stays.
     const terms = screen.getByRole('link', { name: 'Terms of Use and Service' })
@@ -113,14 +141,14 @@ describe('SignInPanel', () => {
 
     // A name alone is not enough.
     type('Your name', 'Amina Wanjiru')
-    click('Create account and continue')
-    expect((await screen.findByRole('alert')).textContent).toBe('Tick all three boxes to create your account.')
+    click('Continue')
+    expect((await screen.findByRole('alert')).textContent).toBe('Tick all three boxes to continue.')
     expect(stub.to('/api/stores/session/account')).toHaveLength(0)
 
     fireEvent.click(screen.getByLabelText('I am at least 18 years old.'))
     fireEvent.click(screen.getByLabelText(/I agree to BROKA/))
     fireEvent.click(screen.getByLabelText(/I have read BROKA/))
-    click('Create account and continue')
+    click('Continue')
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(SIGNED_IN.user))
     expect(stub.to('/api/stores/session/account')[0]!.body).toEqual({
       name: 'Amina Wanjiru',
@@ -150,7 +178,7 @@ describe('SignInPanel', () => {
     fireEvent.click(screen.getByLabelText('I am at least 18 years old.'))
     fireEvent.click(screen.getByLabelText(/I agree to BROKA/))
     fireEvent.click(screen.getByLabelText(/I have read BROKA/))
-    click('Create account and continue')
+    click('Continue')
     expect((await screen.findByRole('alert')).textContent).toBe('Verify your phone number again to continue.')
     expect(screen.getByLabelText('Phone number')).toBeTruthy()
   })

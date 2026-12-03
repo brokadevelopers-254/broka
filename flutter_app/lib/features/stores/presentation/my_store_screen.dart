@@ -85,11 +85,17 @@ class MyStoreScreen extends StatefulWidget {
     this.listings,
     this.share,
     this.animateBackground = true,
+    this.initialDestination,
   });
 
   final StoresRepository? repository;
   final ListingsRepository? listings;
   final StoreShare? share;
+
+  /// The destination to open on - Orders, from the "orders need you" popup.
+  /// Overview when null, or when this store does not have it (Orders exists
+  /// only while store orders are on).
+  final StoreDestination? initialDestination;
 
   /// False in tests: no moving background, no self-refreshing numbers and
   /// no ambient motion (CcMotionScope).
@@ -259,6 +265,9 @@ class _MyStoreScreenState extends State<MyStoreScreen> {
         hub: _zeno,
         child: DefaultTabController(
           length: destinations.length,
+          initialIndex: widget.initialDestination == null
+              ? 0
+              : destinations.indexOf(widget.initialDestination!).clamp(0, destinations.length - 1),
           child: Builder(builder: (context) {
             final tabs = DefaultTabController.of(context);
             return Scaffold(
