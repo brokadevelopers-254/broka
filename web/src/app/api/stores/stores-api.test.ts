@@ -184,6 +184,23 @@ describe('signing in with a code', () => {
     expect(await res.json()).not.toHaveProperty('debug_code')
   })
 
+  it('never shows a code on the live site, whatever the API sends', async () => {
+    // The API the live site talks to ran as "development" and returned the
+    // code it had just texted: the page showed it for any number typed in.
+    vi.stubEnv('VERCEL_ENV', 'production')
+    try {
+      stubFetch({
+        [api('/auth/otp/sign-in/request')]: json({ ok: true, phone: '+254712345678', account_exists: true, debug_code: '908172' }),
+      })
+      const res = await sendCode(request('/api/stores/session/code', { body: { phone: '0712345678' }, headers: FROM_PAGE }))
+      const body = await res.json()
+      expect(body).not.toHaveProperty('debug_code')
+      expect(JSON.stringify(body)).not.toContain('908172')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('needs a phone number, and tells the buyer when they have asked too often', async () => {
     const { fn } = stubFetch({ [api('/auth/otp/sign-in/request')]: json({}, 429) })
     const none = await sendCode(request('/api/stores/session/code', { body: { phone: '  ' }, headers: FROM_PAGE }))

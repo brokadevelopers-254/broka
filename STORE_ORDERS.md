@@ -279,6 +279,19 @@ page keeps the app handoff (the production default).
   other purposes' codes can't sign in). The Terms and Privacy text shown is
   the app's own (`web/src/lib/legal-text.ts`, checked against
   `flutter_app/assets/legal/` by `legal.test.ts`).
+- **The code is only ever texted** (2026-12-03). `debug_code` comes back only
+  when nothing sent the code anywhere - the log-only console stand-in of a
+  development machine or the test suite - and never in production
+  (`auth/service._code_may_be_returned`). It used to follow `ENV` alone, and
+  the live API on Railway runs with `ENV=development` and Texin configured:
+  it texted every code and returned it, so the page showed the code for any
+  number typed in. The storefront also drops a returned code on its
+  production deployment (`VERCEL_ENV=production`). A storefront code's text
+  ends with the WebOTP line `@broka.co.ke #123456` (the host comes from
+  `STORE_LINK_BASE`): Chrome on Android hands the code to the page, which
+  checks it with no typing; elsewhere `autocomplete="one-time-code"` lets the
+  keyboard suggest it. Expiry (`OTP_EXPIRY_SECONDS`), attempts
+  (`OTP_MAX_ATTEMPTS`) and the request limits are unchanged.
 - **Session**: the storefront's server keeps the tokens in httpOnly,
   SameSite=Lax cookies (`broka_at`, `broka_rt`, `broka_pv`), Path
   `/api/stores`, Secure in production. Page scripts never see a token. Calls
@@ -462,9 +475,10 @@ On a development API (`STORE_ORDERS_ENABLED` on by default):
 1. In the app, open a store and add a product. Optionally, in My Store →
    Products → the product → Stock and availability, count its stock (e.g. 3).
 2. On another phone or a desktop browser, open `broka.co.ke/store/<name>`, add
-   it to the cart and open the cart. Sign in with an SMS code (a test API
-   shows the code on screen), create the buyer account, choose delivery or
-   collection, and send the order request.
+   it to the cart and open the cart. Sign in with an SMS code (an API with no
+   SMS provider shows the code on screen; one with a provider only texts it),
+   create the buyer account, choose delivery or collection, and send the
+   order request.
 3. The seller gets a push; My Store → Orders → To do shows it. Open it,
    accept with a delivery charge, or propose a change.
 4. The buyer's order page updates within 30 seconds. Confirm it (or reject the

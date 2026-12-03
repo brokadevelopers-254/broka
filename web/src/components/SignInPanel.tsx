@@ -6,7 +6,7 @@
 // app's sign-up records). The session is kept by this site's server in
 // httpOnly cookies (lib/session.ts); this component never sees a token.
 import Link from 'next/link'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 import { privacyPath, termsPath } from '@/lib/legal'
 import { setSignedIn, type SessionUser } from '@/lib/session-client'
@@ -15,6 +15,32 @@ import { webFetch } from '@/lib/web-api'
 import styles from './orders.module.css'
 
 type Step = 'phone' | 'code' | 'account'
+
+/** What the WebOTP API resolves with (not yet in TypeScript's DOM types). */
+interface OtpCredentialLike {
+  code?: string
+}
+
+/**
+ * The code from the text itself, where the browser can read it: Chrome on
+ * Android matches the text's last line ("@broka.co.ke #123456", added by the
+ * API to storefront codes) to this site and offers it with one tap. Anywhere
+ * else this resolves to nothing and the field's autocomplete="one-time-code"
+ * lets the keyboard suggest the code instead.
+ */
+function readTextedCode(signal: AbortSignal): Promise<string | null> {
+  if (typeof window === 'undefined' || !('OTPCredential' in window) || !navigator.credentials?.get) {
+    return Promise.resolve(null)
+  }
+  return navigator.credentials
+    .get({ otp: { transport: ['sms'] }, signal } as CredentialRequestOptions)
+    .then((credential) => {
+      const code = (credential as OtpCredentialLike | null)?.code ?? ''
+      return /^\d{4,8}$/.test(code) ? code : null
+    })
+    // Dismissed, timed out, aborted, or the text never came: typed by hand.
+    .catch(() => null)
+}
 
 export function SignInPanel({
   title = 'Sign in to continue',
@@ -59,20 +85,44 @@ export function SignInPanel({
     setStep('code')
   }
 
-  const verify = async (e: FormEvent) => {
-    e.preventDefault()
+  const checkCode = async (value: string) => {
     if (busy) return
     setBusy(true)
     setError(null)
     const r = await webFetch<{ signed_in: boolean; needs_account?: boolean; user?: SessionUser }>(
       '/api/stores/session/verify',
-      { method: 'POST', body: { phone, code } },
+      { method: 'POST', body: { phone, code: value } },
     )
     setBusy(false)
     if (!r.ok) return setError(r.error.message)
     if (r.data.signed_in && r.data.user) return done(r.data.user)
     if (r.data.needs_account) setStep('account')
   }
+
+  const verify = async (e: FormEvent) => {
+    e.preventDefault()
+    await checkCode(code)
+  }
+
+  // The latest checkCode, for the browser's answer below, which can arrive
+  // long after the render that asked for it.
+  const checkLatest = useRef(checkCode)
+  useEffect(() => {
+    checkLatest.current = checkCode
+  })
+
+  // While the code step is open, ask the browser for the texted code; when
+  // it has one, fill it in and check it - the buyer taps nothing else.
+  useEffect(() => {
+    if (step !== 'code') return
+    const ac = new AbortController()
+    void readTextedCode(ac.signal).then((texted) => {
+      if (!texted || ac.signal.aborted) return
+      setCode(texted)
+      void checkLatest.current(texted)
+    })
+    return () => ac.abort()
+  }, [step])
 
   const createAccount = async (e: FormEvent) => {
     e.preventDefault()

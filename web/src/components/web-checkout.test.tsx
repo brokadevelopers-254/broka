@@ -89,6 +89,31 @@ describe('SignInPanel', () => {
     expect(onSignedIn).not.toHaveBeenCalled()
   })
 
+  it('takes the texted code from the browser where it can read it, and keeps one-time-code autofill', async () => {
+    // Chrome on Android (WebOTP): the text ends "@broka.co.ke #654321".
+    const get = vi.fn().mockResolvedValue({ type: 'otp', code: '654321' })
+    vi.stubGlobal('OTPCredential', function OTPCredential() {})
+    Object.defineProperty(window.navigator, 'credentials', { value: { get }, configurable: true })
+    try {
+      const stub = stubFetch({
+        '/api/stores/session/code': json({ account_exists: true }),
+        '/api/stores/session/verify': json(SIGNED_IN),
+      })
+      const onSignedIn = vi.fn()
+      render(<SignInPanel onSignedIn={onSignedIn} />)
+      type('Phone number', '0712345678')
+      click('Send me a code')
+      const field = (await screen.findByLabelText('Code')) as HTMLInputElement
+      expect(field.getAttribute('autocomplete')).toBe('one-time-code')
+      await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(SIGNED_IN.user))
+      expect(get.mock.calls[0]![0]).toMatchObject({ otp: { transport: ['sms'] } })
+      expect(stub.to('/api/stores/session/verify')[0]!.body).toEqual({ phone: '0712345678', code: '654321' })
+    } finally {
+      vi.unstubAllGlobals()
+      Reflect.deleteProperty(window.navigator, 'credentials')
+    }
+  })
+
   it('a new number gives a name and accepts the Terms before an account exists - nothing ticked for them', async () => {
     const stub = stubFetch({
       '/api/stores/session/code': json({ account_exists: false }),

@@ -39,8 +39,8 @@ from api.core.account_status import ensure_not_suspended
 from api.core.events import publish, UserRegistered, UserLoggedIn
 from api.core.config import settings
 from api.core.geo import haversine_km, round_distance_km
-from api.core.sms import get_sms_provider
-from api.core.email import get_email_provider, build_otp_email
+from api.core.sms import ConsoleSMS, get_sms_provider
+from api.core.email import ConsoleEmail, get_email_provider, build_otp_email
 from api.database import AccountType, OtpPurpose, SellerMetrics, SellerTier
 from .repository import UserRepository
 
@@ -135,13 +135,33 @@ _APP_SIGNATURE_RE = re.compile(r"^[A-Za-z0-9+/=]{11}$")
 _OTP_TEXT = "{code} is your BROKA verification code. It expires in 5 minutes. Don't share it with anyone."
 
 
-def _build_otp_message(code: str, app_signature: Optional[str]) -> str:
+def _web_otp_host() -> Optional[str]:
+    """The storefront's host (broka.co.ke), for the origin-bound line a
+    browser reads a code from. From the API's own STORE_LINK_BASE, never
+    from the request: a caller must not choose the domain in a text we send."""
+    from urllib.parse import urlparse
+
+    host = (urlparse(settings.store_link_base).hostname or "").strip().lower()
+    return host if re.fullmatch(r"[a-z0-9.-]{3,253}", host) else None
+
+
+def _build_otp_message(code: str, app_signature: Optional[str], *, web: bool = False) -> str:
     """Compose the OTP SMS, in SMS-Retriever form when we have a valid hash.
 
     Without a hash (iOS, or a client predating this) the message is exactly
     what it has always been, so nothing regresses for those callers.
+
+    `web`: a code for the storefront's sign-in. It ends with the WebOTP
+    origin-bound line ("@broka.co.ke #123456",
+    https://wicg.github.io/sms-one-time-codes/), which lets Chrome on Android
+    offer the code to the page and Safari's keyboard suggest it for that
+    domain only - a code sent for broka.co.ke is never offered to a
+    look-alike site.
     """
     body = _OTP_TEXT.format(code=code)
+    if web:
+        host = _web_otp_host()
+        return f"{body}\n\n@{host} #{code}" if host else body
     if not app_signature:
         return body
     sig = app_signature.strip()
@@ -161,6 +181,21 @@ def _build_otp_message(code: str, app_signature: Optional[str]) -> str:
     return retriever
 
 
+def _code_may_be_returned(provider, console_cls) -> bool:
+    """Whether a one-time code may come back in the response (`debug_code`).
+
+    Only where nothing sent it anywhere: the log-only console stand-in of a
+    development machine or the test suite, which keeps the flow testable
+    without a provider account. Never in production, and never once a real
+    provider has the code - whatever ENV says. The live API on Railway runs
+    with ENV=development (the Render-to-Railway sync writes that) and with
+    Texin configured, and it used to text the code AND return it: anyone could
+    type someone else's number on the storefront, read the code off the page
+    and be signed in to their account.
+    """
+    return not settings.is_production and isinstance(provider, console_cls)
+
+
 class AuthService:
     def __init__(self, db: AsyncSession):
         self.repo = UserRepository(db)
@@ -173,6 +208,8 @@ class AuthService:
         phone: str,
         purpose: OtpPurpose = OtpPurpose.registration,
         app_signature: Optional[str] = None,
+        *,
+        web: bool = False,
     ) -> dict:
         phone = _normalize_phone(phone)
         if purpose == OtpPurpose.registration:
@@ -185,15 +222,12 @@ class AuthService:
         await self.repo.create_otp(phone, _hash_otp(code), expires_at, purpose=purpose)
 
         provider = get_sms_provider()
-        message = _build_otp_message(code, app_signature)
+        message = _build_otp_message(code, app_signature, web=web)
         sent = await provider.send(phone, message)
         if not sent:
             raise HTTPException(status_code=503, detail="Couldn't send the verification code. Please try again.")
         result = {"ok": True, "phone": phone, "expires_in_seconds": settings.otp_expiry_seconds}
-        if not settings.is_production:
-            # Dev/CI convenience only — never included when settings.is_production
-            # is True. Lets tests and local development verify a phone number
-            # without a live Africa's Talking account.
+        if _code_may_be_returned(provider, ConsoleSMS):
             result["debug_code"] = code
         return result
 
@@ -233,7 +267,7 @@ class AuthService:
             raise HTTPException(status_code=400, detail="Enter your phone number, like 0712 345 678.")
         existing = await self.repo.get_by_phone(phone)
         result = await self.request_otp(
-            phone, purpose=OtpPurpose.sign_in if existing else OtpPurpose.registration,
+            phone, purpose=OtpPurpose.sign_in if existing else OtpPurpose.registration, web=True,
         )
         result["account_exists"] = existing is not None
         return result
@@ -428,7 +462,8 @@ class AuthService:
 
         minutes = max(1, settings.otp_expiry_seconds // 60)
         subject, html, text = build_otp_email(code, minutes)
-        sent = await get_email_provider().send(email, subject, html, text)
+        provider = get_email_provider()
+        sent = await provider.send(email, subject, html, text)
         if not sent:
             raise HTTPException(
                 status_code=503,
@@ -436,8 +471,7 @@ class AuthService:
             )
 
         result = {"ok": True, "email": email, "expires_in_seconds": settings.otp_expiry_seconds}
-        if not settings.is_production:
-            # Dev/CI only, exactly as the phone flow does it.
+        if _code_may_be_returned(provider, ConsoleEmail):
             result["debug_code"] = code
         return result
 
