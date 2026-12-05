@@ -847,6 +847,17 @@
   margin-top: clamp(36px, 5vw, 56px);
 }
 
+/* The escrow explainer, one folded row under the perks
+   (EscrowExplainerVideo.tsx sizes the player; this is its place in the page). */
+.escrowEntry {
+  margin-top: 14px;
+}
+
+.escrowMore {
+  margin: 12px 0 0;
+  text-align: center;
+}
+
 .discovery {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

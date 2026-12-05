@@ -14,9 +14,19 @@
 // which fetches it. It used to be a copy typed into lib/safety.ts. When the
 // list could not be loaded, the box shows no providers and says so: a stale
 // list of "where to send your money" is worse than none.
+//
+// THE EXPLAINER (EscrowExplainerVideo.tsx), 2026-12-05: BROKA's 1:15 video on
+// how escrow works, above the list - someone who has never used escrow
+// should see how it goes before they are asked to pick a service. It is not
+// part of the list and needs nothing from the API, so it shows when the list
+// could not load too. In the full box (the store's details) it is the open
+// player; in the compact one (the cart, a product page), where the buyer is
+// a tap from paying and the warning below must stay in view, it is one row
+// that opens it.
 import { OPEN_IT_YOURSELF, ZENO_ESCROW } from '@/lib/safety'
 import { UNAVAILABLE, type EscrowDirectory } from '@/lib/escrow-providers'
 
+import { EscrowExplainerVideo } from './EscrowExplainerVideo'
 import { Icon } from './Icon'
 import styles from './shop.module.css'
 
@@ -41,6 +51,7 @@ export function EscrowBox({
         <Icon name="shield" size={20} /> Pay with escrow
       </h2>
       <p className={styles.escrowLead}>{LEAD}</p>
+      <EscrowExplainerVideo fold={compact} className={styles.escrowExplainer} />
       {providers.length > 0 ? (
         <ul className={styles.escrowList}>
           {providers.map((p) => (

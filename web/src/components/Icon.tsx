@@ -39,7 +39,7 @@ const PATHS = {
   down: 'M12 5v14M5.5 12.5 12 19l6.5-6.5',
 } as const
 
-export type IconName = keyof typeof PATHS | 'star' | 'verified'
+export type IconName = keyof typeof PATHS | 'star' | 'verified' | 'play'
 
 export function Icon({ name, size = 20, ...rest }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
   const common = {
@@ -54,6 +54,15 @@ export function Icon({ name, size = 20, ...rest }: { name: IconName; size?: numb
     return (
       <svg {...common} fill="currentColor">
         <path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z" />
+      </svg>
+    )
+  }
+  if (name === 'play') {
+    // Filled, with a rounded edge: an outlined triangle reads as a warning
+    // sign, not as "play".
+    return (
+      <svg {...common} fill="currentColor" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+        <path d="M8 5.2v13.6L19 12z" />
       </svg>
     )
   }
