@@ -2154,6 +2154,12 @@
   line-height: 1.55;
 }
 
+/* The explainer video, between the lead and the list (EscrowExplainerVideo.tsx
+   sizes itself: this is only the gap above it). */
+.escrowExplainer {
+  margin-top: 14px;
+}
+
 .escrowList {
   display: grid;
   gap: 8px;

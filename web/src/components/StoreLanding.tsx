@@ -17,11 +17,13 @@ import { categoryArtPath } from '@/lib/category-art'
 import { plural } from '@/lib/format'
 import { storeDetailsPath, storeMessagesPath, storeShopPath } from '@/lib/links'
 import { buyerStars, replyTimeLabel, reviewCountLabel, reviewDate } from '@/lib/ratings'
+import { ESCROW_EXPLAINER } from '@/lib/safety'
 import type { StoreCategory, StoreReviews } from '@/lib/types'
 import type { StoreView } from '@/lib/storefront'
 
 import { AddToCart } from './AddToCart'
 import { AppButton } from './AppButton'
+import { EscrowExplainerVideo } from './EscrowExplainerVideo'
 import { Icon } from './Icon'
 import { Perks } from './Perks'
 import { Price } from './Price'
@@ -317,6 +319,28 @@ export function StoreLanding({
         {store.is_active && (
           <div className={`${styles.perks} reveal`}>
             <Perks verified={Boolean(owner?.verified)} />
+          </div>
+        )}
+
+        {/* Escrow, before the shopping (2026-12-05): a visitor who has never
+            used it can watch how it goes here, not only on the page that asks
+            them to pay. One folded row - nothing is fetched until it is
+            opened - and it needs nothing from this page's loader: the
+            escrow services themselves are the store details page's, one link
+            away, not a second copy of the list here. */}
+        {store.is_active && (
+          <div className={`${styles.escrowEntry} reveal`}>
+            <EscrowExplainerVideo
+              fold
+              title="New to escrow? Watch how it works"
+              note={`${ESCROW_EXPLAINER.length} video, before you shop`}
+            >
+              <p className={styles.escrowMore}>
+                <Link href={`${storeDetailsPath(store.slug)}#safety-title`} className={styles.textLink}>
+                  Escrow services and safety advice <Icon name="arrow" size={15} />
+                </Link>
+              </p>
+            </EscrowExplainerVideo>
           </div>
         )}
 

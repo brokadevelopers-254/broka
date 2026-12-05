@@ -20,7 +20,12 @@
 // While payments are hidden (payments_shown.dart, 2026-10-09) it says what
 // is true then: BROKA takes no payments and sells nothing, a buyer pays the
 // seller directly once they have checked the item, and nothing on the
-// screen leads to escrow or a badge.
+// screen leads to a payment, to the escrow services or to a badge.
+//
+// One thing about escrow stays in view then, since 2026-12-05: "Watch escrow
+// explainer" (escrow_explainer.dart), in the paying-safely card in both
+// builds. It is a 1:15 video opened in the phone's browser, not a payment or
+// a way to one, and it says what this screen says: BROKA holds no money.
 //
 // 2026-10-09: it opens with Zeno offering to show the user around - the
 // same tour a new account is offered (zeno_tour.dart), for anyone who
@@ -31,6 +36,7 @@
 import 'package:flutter/material.dart';
 
 import '../features/safe_payment/escrow_callout.dart';
+import '../features/safe_payment/escrow_explainer.dart';
 import '../features/safe_payment/payments_shown.dart';
 import '../features/safe_payment/safe_payment.dart';
 import '../features/zeno_assistant/zeno_session.dart';
@@ -546,6 +552,8 @@ class _TopicCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
+        // Each topic's own key, so a test can say which card something is in.
+        key: ValueKey('topic-${t.title}'),
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -586,6 +594,14 @@ class _TopicCard extends StatelessWidget {
                       color: BrokaColors.textMid,
                       fontSize: 12.5, height: 1.55)),
               if (para != t.body.last) const SizedBox(height: 10),
+            ],
+            // The paying-safely card, in either build: while payments are
+            // hidden it is "Paying safely", otherwise "Pay safely with
+            // escrow". The explainer is first among the card's actions, and
+            // is the same in both - a video opened in the browser.
+            if (identical(t, _payingSafely) || identical(t, _payWithEscrow)) ...[
+              const SizedBox(height: 12),
+              const EscrowExplainerAction(),
             ],
             if (identical(t, _payWithEscrow)) ...[
               const SizedBox(height: 12),

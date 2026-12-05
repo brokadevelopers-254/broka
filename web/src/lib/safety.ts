@@ -68,6 +68,24 @@ export const OPEN_IT_YOURSELF =
 
 export const ZENO_ESCROW = 'Never used escrow? Zeno, in the BROKA app, walks you through it one step at a time.'
 
+/**
+ * BROKA's escrow explainer: a short video, played from BROKA's own video host
+ * and never copied into this site or the app (EscrowExplainerVideo.tsx plays
+ * it above the escrow services; the app opens the same address from
+ * flutter_app/lib/features/safe_payment/escrow_explainer.dart).
+ *
+ * It is in step with the rest of this file: independent services hold the
+ * payment, BROKA does not (the video says so on screen). When payments come
+ * back and the advice above is rewritten, the video no longer says what BROKA
+ * does: re-cut it, or remove it from EscrowBox, StoreLanding and the app's
+ * How BROKA works, in the same change.
+ */
+export const ESCROW_EXPLAINER = {
+  url: 'https://videos.broka.co.ke/education/escrow-explainer.mp4',
+  length: '1:15',
+  lengthSpoken: '1 minute 15 seconds',
+} as const
+
 /** The perks strip's lines about paying (a title, and the line under it);
  *  the first title is the store footer's tag too. */
 export const PERK_SEE_FIRST = { title: 'See it, then pay', sub: 'Check the item before any money moves' }
