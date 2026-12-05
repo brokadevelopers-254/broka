@@ -13,16 +13,19 @@
 // It never starts by itself. A phone on a data plan, a visitor on a bus, the
 // buyer who only wanted the cart: sound and a 20 MB file are theirs to ask
 // for. `preload="metadata"` asks the browser for the file's length and first
-// frame, not the video. How much that takes is the browser's call: Chrome
-// fetched 0.5-0.75 MB (2-4% of the file) and then stopped, on a fast link and
-// on a throttled 3G one, measured on the built site. That is what an open
-// player costs every time its page is viewed.
+// frame, not the video, but how much that takes is the browser's call, and it
+// is more than the head of the file. Measured in Chrome on the built site,
+// never pressing play, of the file's 19.8 MB:
+//   - the open player (store details), on every view of that page: 0.5-0.75
+//     MB, then it stops - on a fast link and on a throttled 3G one;
+//   - a folded row, once someone opens it: about 1.3 MB on a fast link, then
+//     it stops; on the throttled link it was still climbing at 2 MB after 30 s.
+// A folded row costs nothing until it is opened.
 //
 // Where there is room (the store details page) the player sits open. Where
 // there isn't (the cart, a product page, a store's home), `fold` shows one
-// row that opens it: the video is not even requested until it is opened, so
-// those pages cost nothing, and closing the row removes the player, so it
-// cannot keep playing out of sight.
+// row that opens it: the video is not even requested until it is opened, and
+// closing the row removes the player, so it cannot keep playing out of sight.
 //
 // No link lives in here, on purpose: the escrow box's only links are the
 // services' own sites (components.test.tsx, "Pay with escrow"), and a link to
