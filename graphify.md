@@ -53,10 +53,10 @@ Where things usually are:
 
 ## Backend endpoints
 
-456 endpoints served by `backend/main.py`. **Auth** is read from each
+457 endpoints served by `backend/main.py`. **Auth** is read from each
 handler's dependencies: `public` (none), `optional` (a token is used if sent),
 `user` (sign-in required), `admin`, `token` (WebSocket, checks its own token).
-Counts: admin 132, optional 7, public 74, token 6, user 237.
+Counts: admin 132, optional 7, public 75, token 6, user 237.
 
 | Method | Path | Auth | Handler |
 |---|---|---|---|
@@ -506,17 +506,18 @@ Counts: admin 132, optional 7, public 74, token 6, user 237.
 | POST | `/verify/purchase` | user | `purchase_verification` (backend/api/routers/verify.py:156) |
 | GET | `/verify/status` | user | `check_status` (backend/api/routers/verify.py:564) |
 | GET | `/verify/tiers` | public | `list_tiers` (backend/api/routers/verify.py:150) |
-| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:220) |
-| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:281) |
-| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:254) |
-| POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:95) |
-| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:475) |
-| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:538) |
-| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:516) |
-| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:355) |
-| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:404) |
-| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:445) |
-| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:197) |
+| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:260) |
+| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:321) |
+| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:294) |
+| POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:99) |
+| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:219) |
+| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:515) |
+| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:578) |
+| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:556) |
+| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:395) |
+| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:444) |
+| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:485) |
+| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:237) |
 
 ## Backend modules
 
@@ -1097,7 +1098,7 @@ of a change.
 - **trust** — domains: listings, reviews; core: config; database
 - **users** — nothing outside itself
 - **verification** — nothing outside itself
-- **zeno_assistant** — domains: ai_broker, buy_agent, categories, escrow_directory, listings, media, premium, reviews, trust; core: config, image_processing, rate_limit, vision; database, security
+- **zeno_assistant** — domains: ai_broker, buy_agent, categories, escrow_directory, listings, media, premium, reviews, trust; core: client_ip, config, image_processing, rate_limit, vision; database, security
 
 ## Background jobs
 
@@ -1978,6 +1979,7 @@ Routes under `web/src/app/` (`:name` is a dynamic segment):
 | `/api/stores/session/code` | route | Send a sign-in code to a phone number (POST {phone}). |
 | `/api/stores/session` | route | Who is signed in on this browser (GET), and signing out (DELETE). |
 | `/api/stores/session/verify` | route | Check a sign-in code (POST {phone, code}). |
+| `/api/stores/zeno/escrow` | route | One turn of Zeno's escrow walkthrough on the website (POST {message, history}): the API's public guide, POST /zeno/escrow-guide/turn - the… |
 | `/download` | page |  |
 | `/og/:file` | route | Link-preview images: https://broka.co.ke/og/<image id>.jpg |
 | `/` | page |  |
@@ -2038,6 +2040,7 @@ Modules:
 - `web/src/lib/visitor.ts` — This browser's anonymous visitor id, and the campaign link that brought it to a store - for the owner's counts (visits, cart additions) and…
 - `web/src/lib/web-api.ts` — The browser's calls to this site's own /api/stores routes - the only API the pages talk to.
 - `web/src/lib/web-app.ts` — BROKA as an installed web app (the manifest at /store/manifest.webmanifest).
+- `web/src/lib/zeno-guide.ts` — Zeno walking a visitor through paying with an escrow service, one step at a time, on the website (ZenoGuide.tsx) - the walkthrough the app'…
 - `web/src/components/AccountHeader.tsx` — The top of the buyer's own BROKA pages - their orders and their messages, from every store.
 - `web/src/components/AccountTabs.tsx` — The account's sections as tabs, each with what is waiting in it: order updates not yet read, store conversations with a reply not yet read,…
 - `web/src/components/AddToCart.tsx` — Add to cart on a product card, and the − n + stepper it becomes once the product is in the cart - the way shops show it.
@@ -2098,6 +2101,7 @@ Modules:
 - `web/src/components/TrustChips.tsx` — The seller's real record: verified, completed deals, rating, deal time, since.
 - `web/src/components/VisitBeacon.tsx` — Counts this page view as a store visit, for the owner's stats, from the visitor's own browser (so crawlers that don't run scripts aren't co…
 - `web/src/components/WebCheckout.tsx` — Sending a store an order request from the website - on any phone, tablet or computer, with no app.
+- `web/src/components/ZenoGuide.tsx` — "Let Zeno guide me, step by step" on the website: Zeno walking a buyer - or a store - through paying with an escrow service, one step at a…
 
 ## CI
 
