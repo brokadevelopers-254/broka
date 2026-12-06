@@ -102,6 +102,13 @@ Future<void> _scrollTo(WidgetTester tester, Finder f) async {
   await tester.pump();
 }
 
+/// Types [amount] into the calculator, which sits below the required notice
+/// and the escrow explainer's card (2026-12-06), so is scrolled to first.
+Future<void> _typeAmount(WidgetTester tester, String amount) async {
+  await _scrollTo(tester, find.byKey(const Key('amount-field')));
+  await tester.enterText(find.byKey(const Key('amount-field')), amount);
+}
+
 void main() {
   setUpAll(() => paymentsShown = true);
   tearDownAll(() => paymentsShown = false);
@@ -166,7 +173,7 @@ void main() {
     testWidgets('typing an amount asks the server and shows its figures: Kenya Escrow 5,000 -> 5,316', (tester) async {
       final repo = _FakeRepo((q) => Success(_dir(q.amount == null ? 'directory_plain.json' : 'directory_calc_5000.json')));
       await _open(tester, repo);
-      await tester.enterText(find.byKey(const Key('amount-field')), '5000');
+      await _typeAmount(tester, '5000');
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pump(const Duration(seconds: 1));
       expect(repo.asked.last.amount, 5000);
@@ -179,7 +186,7 @@ void main() {
 
     testWidgets('eConfirm shows its commission, not a total, and says what is missing', (tester) async {
       await _open(tester, _FakeRepo((q) => Success(_dir('directory_calc_5000.json'))));
-      await tester.enterText(find.byKey(const Key('amount-field')), '5000');
+      await _typeAmount(tester, '5000');
       await tester.pump(const Duration(seconds: 1));
       await _scrollTo(tester, find.byKey(const ValueKey('card-econfirm')));
       final card = find.byKey(const ValueKey('card-econfirm'));
@@ -191,7 +198,7 @@ void main() {
 
     testWidgets('Lipasafe and Shikilia get no estimate figures', (tester) async {
       await _open(tester, _FakeRepo((q) => Success(_dir('directory_calc_5000.json'))));
-      await tester.enterText(find.byKey(const Key('amount-field')), '5000');
+      await _typeAmount(tester, '5000');
       await tester.pump(const Duration(seconds: 1));
       for (final id in ['lipasafe', 'shikilia']) {
         await _scrollTo(tester, find.byKey(ValueKey('card-$id')));
@@ -203,7 +210,7 @@ void main() {
 
     testWidgets('it does not claim anything is cheapest when the server withholds the ranking', (tester) async {
       await _open(tester, _FakeRepo((q) => Success(_dir('directory_calc_5000.json'))));
-      await tester.enterText(find.byKey(const Key('amount-field')), '5000');
+      await _typeAmount(tester, '5000');
       await tester.pump(const Duration(seconds: 1));
       await _scrollTo(tester, find.byKey(const Key('ranking-withheld')));
       expect(find.byKey(const Key('ranking-withheld')), findsOneWidget);
@@ -215,7 +222,7 @@ void main() {
 
     testWidgets('when the server allows a ranking, its sentence is shown as written', (tester) async {
       await _open(tester, _FakeRepo((q) => Success(_dir('directory_ranked_5000.json'))));
-      await tester.enterText(find.byKey(const Key('amount-field')), '5000');
+      await _typeAmount(tester, '5000');
       await tester.pump(const Duration(seconds: 1));
       await _scrollTo(tester, find.byKey(const Key('ranking-claim')));
       expect(find.byKey(const Key('ranking-claim')), findsOneWidget);
@@ -249,7 +256,7 @@ void main() {
     testWidgets('choosing where the seller is paid is sent along with the amount', (tester) async {
       final repo = _repoOf('directory_calc_5000.json');
       await _open(tester, repo);
-      await tester.enterText(find.byKey(const Key('amount-field')), '5000');
+      await _typeAmount(tester, '5000');
       await _scrollTo(tester, find.byKey(const Key('payout-till')));
       await tester.tap(find.byKey(const Key('payout-till')));
       await tester.pump(const Duration(seconds: 1));

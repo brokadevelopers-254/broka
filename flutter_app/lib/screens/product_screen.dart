@@ -383,7 +383,7 @@ class _ProductScreenState extends State<ProductScreen> {
           onZeno: () => _openZeno(ZenoScreen.escrowOpener),
         ),
       // The escrow explainer (2026-12-05), for a buyer about to decide how to
-      // pay: a large preview of a 1:15 video that plays in the app. In both
+      // pay: a large preview of a 1:15 video that plays in place. In both
       // builds - it is a lesson, not a payment, so it does not wait for
       // paymentsShown - and not for the seller looking at their own listing.
       if (!_isMine)

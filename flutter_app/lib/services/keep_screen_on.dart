@@ -4,7 +4,8 @@
 // phone, and most phones turn the screen off after 30 (video_player does not
 // ask them not to: the plugin sets no keep-screen-on flag). Android's way is
 // one window flag, set over `com.broka.app/keep_screen_on` (MainActivity.kt)
-// for as long as the player is on screen and cleared when it closes.
+// while the video plays in its card, and cleared when it pauses, ends or
+// leaves the screen.
 //
 // A plain channel rather than a package (wakelock_plus): that would be one
 // more plugin in an APK that has no R8, for one line of native code - the

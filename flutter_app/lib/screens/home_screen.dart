@@ -59,7 +59,6 @@ import '../features/stores/presentation/storefront_launcher.dart';
 import '../features/trending/presentation/trending_screen.dart';
 import '../features/auctions/domain/auctions_enabled.dart';
 import '../features/safe_payment/payments_shown.dart';
-import '../features/safe_payment/escrow_explainer_card.dart';
 import '../features/safe_payment/safe_payment.dart' show openEscrowServices;
 import '../features/auctions/presentation/auction_house_screen.dart';
 import 'zeno_screen.dart';
@@ -1840,16 +1839,10 @@ class _HomeScreenState extends State<HomeScreen>
       // Home lining its feed up with its own header, not a new default.
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
       controller: _feedController,
-      // The escrow explainer (2026-12-05): a large preview of a 1:15 video on
-      // paying safely, after the feed's first row. Not above the feed: the
-      // header, rail, Zeno and the heading already use the half of the screen
-      // Home's layout rule allows them (the first product row starts in the
-      // top half - home_collapsing_scroll_test.dart), so on the first screen
-      // it is the first thing the feed shows after two listings. In both
-      // builds: it is a lesson, not a payment, so it does not wait for
-      // paymentsShown (Home's escrow pill does, and stays as it was). It costs
-      // a picture; the video is fetched on a tap.
-      interstitial: (_) => const EscrowExplainerCard(),
+      // No escrow explainer in the feed (2026-12-06): it moved to the escrow
+      // screens, where it plays in place (escrow_explainer_card.dart). The
+      // feed is listings again. With payments shown, the escrow pill beside
+      // the heading opens Pay with escrow, which starts with the video.
       fetchPage: _fetchListingsPage,
       // The feed for these filters, saved on the phone: shown at once the
       // next time Home is built (cold start, offline, back after a long

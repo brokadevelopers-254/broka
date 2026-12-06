@@ -71,8 +71,8 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
 
         // The escrow explainer plays for 75 seconds untouched and the phone's
-        // screen timeout is often 30: the player asks for the screen to stay on
-        // while it is open and lets go when it closes (lib/services/keep_screen_on.dart).
+        // screen timeout is often 30: its card asks for the screen to stay on
+        // while the video plays and lets go when it stops (lib/services/keep_screen_on.dart).
         // One window flag, set and cleared on the main thread, where a method
         // channel's handler already runs.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, KEEP_SCREEN_ON_CHANNEL)

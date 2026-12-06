@@ -86,7 +86,9 @@ export const ZENO_ESCROW = 'Never used escrow? Zeno, in the BROKA app, walks you
  * payment, BROKA does not (the video says so on screen). When payments come
  * back and the advice above is rewritten, the video no longer says what BROKA
  * does: re-cut it, or remove it from EscrowBox, StoreLanding and the app's
- * Home, product, cart and How BROKA works screens, in the same change.
+ * escrow screens (Pay with escrow, the comparison, a provider's details, the
+ * paying-safely sheet), product, cart and How BROKA works screens, in the
+ * same change.
  */
 export const ESCROW_EXPLAINER = {
   url: 'https://videos.broka.co.ke/education/escrow-explainer.mp4',

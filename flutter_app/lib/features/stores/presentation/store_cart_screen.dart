@@ -208,9 +208,11 @@ class _CartList extends StatelessWidget {
         const _PayingNote(),
         // The escrow explainer (2026-12-05), where the buyer is about to
         // check out: in both builds, and after the note, which stays beside
-        // the summary it explains.
+        // the summary it explains. Keyed: it plays in place (2026-12-06), and
+        // an unkeyed child of this list is matched by position - taking a line
+        // out of the cart would throw a playing video away.
         const SizedBox(height: 14),
-        const EscrowExplainerCard(),
+        const EscrowExplainerCard(key: ValueKey('escrow-explainer')),
       ],
     );
   }
