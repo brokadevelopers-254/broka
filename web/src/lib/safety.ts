@@ -16,11 +16,12 @@
 // For launch (2026-10-08) escrow comes first: a store's buyer is often in
 // another town and can't see the item before paying, so every page that
 // takes a buyer towards paying shows the escrow services BROKA lists
-// (EscrowBox.tsx), and that Zeno, in the app, walks them through one step by
-// step. THE LIST ITSELF IS NOT HERE (2026-11): it is the API's, fetched by
-// each page (lib/escrow-providers.ts). A copy typed in here could not be
-// corrected without a deploy, could not say a provider was suspended, and
-// still named escrowkenya.com as an active service.
+// (EscrowBox.tsx), and Zeno to walk them through one step by step: on the
+// page itself since 2026-12-06 (ZenoGuide.tsx), as in the app - it used to
+// send them to the app for that. THE LIST ITSELF IS NOT HERE (2026-11): it is
+// the API's, fetched by each page (lib/escrow-providers.ts). A copy typed in
+// here could not be corrected without a deploy, could not say a provider was
+// suspended, and still named escrowkenya.com as an active service.
 //
 // What is still true is still said where it was: delivery or pickup is
 // agreed with the store, and Zeno carries questions and offers between buyer
@@ -66,7 +67,7 @@ export const PAYING_SAFELY: readonly Advice[] = [PAY_DIRECT, ESCROW_SERVICES, SE
 export const OPEN_IT_YOURSELF =
   "Open the escrow service yourself from this list. Never use an escrow link, paybill or 'agent' the store sends you - fake escrow sites are a common scam."
 
-export const ZENO_ESCROW = 'Never used escrow? Zeno, in the BROKA app, walks you through it one step at a time.'
+export const ZENO_ESCROW = 'Never used escrow? Zeno walks you through it right here, one step at a time - no app needed.'
 
 /**
  * BROKA's escrow explainer: a short video and its preview picture, both on

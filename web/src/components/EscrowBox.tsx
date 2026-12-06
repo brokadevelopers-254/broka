@@ -25,12 +25,23 @@
 // It is not part of the list and needs nothing from the API, so it shows when
 // the list could not load too. It sits below the heading and above the
 // providers, so their warnings, links and notices all still follow it.
+//
+// ZENO (ZenoGuide.tsx), 2026-12-06: under the video, "Let Zeno guide me, step
+// by step" opens Zeno's walkthrough on the page, the one the app's Pay with
+// escrow screen opens - this box used to say it was in the app. The full box
+// also has "Zeno, guide me" on each service, as the app's cards do. Both are
+// buttons: the services' own sites stay the only links in the box.
 import { OPEN_IT_YOURSELF, ZENO_ESCROW } from '@/lib/safety'
 import { UNAVAILABLE, type EscrowDirectory } from '@/lib/escrow-providers'
+import { payingWith } from '@/lib/zeno-guide'
 
 import { EscrowExplainerVideo } from './EscrowExplainerVideo'
 import { Icon } from './Icon'
 import styles from './shop.module.css'
+import { ZenoGuide } from './ZenoGuide'
+
+/** Where the walkthrough's "See escrow services" goes: this box's own list. */
+const SERVICES = '#escrow-title'
 
 function site(url: string): string {
   return url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
@@ -54,6 +65,10 @@ export function EscrowBox({
       </h2>
       <p className={styles.escrowLead}>{LEAD}</p>
       <EscrowExplainerVideo className={styles.escrowExplainer} />
+      <div className={styles.escrowZeno}>
+        <p>{ZENO_ESCROW}</p>
+        <ZenoGuide servicesHref={SERVICES} />
+      </div>
       {providers.length > 0 ? (
         <ul className={styles.escrowList}>
           {providers.map((p) => (
@@ -68,6 +83,9 @@ export function EscrowBox({
                 </small>
               )}
               {p.warning && <small data-testid="escrow-warning">{p.warning}</small>}
+              {!compact && (
+                <ZenoGuide variant="inline" label="Zeno, guide me" prompt={payingWith(p.name)} servicesHref={SERVICES} />
+              )}
             </li>
           ))}
         </ul>
@@ -85,7 +103,6 @@ export function EscrowBox({
       <p className={styles.escrowRule}>
         <Icon name="info" size={16} /> {OPEN_IT_YOURSELF}
       </p>
-      <p className={styles.escrowZeno}>{ZENO_ESCROW}</p>
       <p className={styles.escrowDisclaimer}>{disclaimer}</p>
     </section>
   )

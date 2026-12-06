@@ -378,6 +378,43 @@ def turn(text: str, history: list[dict]) -> Optional[dict]:
     return None
 
 
+def off_script(history: list[dict]) -> dict:
+    """The answer to a message the walkthrough can't place, for a guide with
+    no model to pass it to - the web storefront's (service.escrow_guide_turn).
+    It says what the guide does there and puts the user back where they
+    were: the question it asked, again; or, in the middle of the steps, what
+    the service publishes about itself - a question there is nearly always
+    its fee, its limits or releasing the money - with the way back to the
+    step. Only the catalogue's facts, as in the steps: the service's own
+    site has the rest, and a guess is how a fake paybill gets repeated."""
+    where = _where(history)
+    if where is None:
+        walk = _ask_role()
+        return {**walk, "reply": ("Here I can only help you pay through an escrow service - for anything "
+                                  "else, ask me in the BROKA app.\n\n" + walk["reply"])}
+    if where["kind"] == "role":
+        return {"reply": "Sorry, I didn't catch that - " + _ASK_ROLE, "suggestions": ["I'm buying", "I'm selling"]}
+    if where["kind"] == "provider":
+        walk = _ask_provider(where["role"])
+        return {**walk, "reply": "Sorry, I didn't catch which one. " + walk["reply"]}
+    p = where["provider"]
+    site = p["url"].removeprefix("https://").removeprefix("www.").rstrip("/")
+    facts = "\n".join(f"• {label}: {value}" for label, value in (
+        ("You pay with", p["pay"]),
+        ("Fees", p["fees"]),
+        ("Limits", p["limits"]),
+        ("Releasing the money", p["release"]),
+        ("If something goes wrong", p["dispute"]),
+    ) if value)
+    return {
+        "reply": (f"I can only answer from what {p['name']} publishes about itself:\n{facts}\n\n"
+                  f"For anything else, check on {site} itself or contact {p['name']} - or ask me in the "
+                  "BROKA app. Say \"next\" when you're ready."),
+        "suggestions": ["Done - what's next?", "Repeat this step"],
+        "link": {"label": f"Open {p['name']}", "url": p["url"]},
+    }
+
+
 def mentions_escrow(message: str) -> bool:
     """Whether [message] is about escrow, or paying a seller safely - for
     offering the walkthrough under a reply that didn't start it."""

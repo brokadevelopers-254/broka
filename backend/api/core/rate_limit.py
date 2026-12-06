@@ -322,6 +322,15 @@ call_ws_preauth_limiter    = _make_limiter("call_ws_preauth",    limit=30, windo
 escrow_directory_limiter = _make_limiter(
     "escrow_directory", limit=2000 if _settings.is_test else 120, window_seconds=60)
 
+# Zeno's escrow walkthrough on the web storefront (POST /zeno/escrow-guide/turn),
+# keyed by the caller's address (client_ip) for the same reason: it needs no
+# sign-in - a store's visitor is shown how escrow goes before deciding to buy.
+# A turn is BROKA's own written steps, never a model call, so the cap only
+# stops one address hammering it; generous, as the directory's is, because a
+# carrier-grade NAT puts many real people behind one address.
+zeno_escrow_guide_limiter = _make_limiter(
+    "zeno_escrow_guide", limit=2000 if _settings.is_test else 120, window_seconds=60)
+
 # Scam reports, their evidence uploads and restriction appeals, keyed by the
 # signed-in user. A person who has been defrauded files a report and a few
 # screenshots; ten an hour is plenty, and the cap stops a script filling the

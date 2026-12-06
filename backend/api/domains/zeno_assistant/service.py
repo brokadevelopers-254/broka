@@ -258,6 +258,31 @@ def _walkthrough_turn(walk: dict) -> dict:
     return out
 
 
+async def escrow_guide_turn(db: AsyncSession, message: str, history: list[dict]) -> dict:
+    """One turn of the escrow walkthrough for someone who need not be signed
+    in: the web storefront's "Let Zeno guide me" (POST /zeno/escrow-guide/turn).
+
+    The app's walkthrough and its written answers to known scams, word for
+    word (the first step of assistant_turn) - and nothing else. No model is
+    asked, because the caller may have no account: a turn here can't spend a
+    model call, read anyone's data or propose an action. What the walkthrough
+    can't place gets escrow_walkthrough.off_script: what the guide does here,
+    and the user put back where they were.
+    """
+    # The listed providers as of the last 30 seconds, as in assistant_turn.
+    from api.domains.escrow_directory import repository as directory
+    await catalogue.refresh(lambda: directory.load_stored(db))
+
+    text = intents.normalise(message)
+    walk = escrow_walkthrough.turn(text, history)
+    if walk is not None:
+        return _walkthrough_turn(walk)
+    found = fraud_guidance.reply_for(text)
+    if found is not None:
+        return _scam_turn(found)
+    return _walkthrough_turn(escrow_walkthrough.off_script(history))
+
+
 async def _resolve(db: AsyncSession, user_id: str, action: dict) -> tuple[dict, Optional[str]]:
     """Fill in who a CALL / OPEN_CHAT is for, or build a GUIDE for this
     user. Returns the action and, when it cannot be done as asked, what

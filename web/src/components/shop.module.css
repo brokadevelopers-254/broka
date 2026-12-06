@@ -2223,11 +2223,24 @@
   color: #f87171;
 }
 
+/* Zeno's walkthrough, under the video: a line and the button that opens it
+   on the page (ZenoGuide.tsx), lit violet - Zeno's colour, not escrow's. */
 .escrowZeno {
-  margin: 12px 0 0;
+  margin: 16px 0 0;
+  padding: 14px;
+  border: 1px solid rgb(139 117 255 / 0.32);
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 120% at 0% 0%, rgb(139 117 255 / 0.16), transparent 62%),
+    rgb(255 255 255 / 0.02);
+}
+
+.escrowZeno p {
+  margin: 0;
   color: var(--violet-text);
   font-size: 13px;
   font-weight: 650;
+  line-height: 1.45;
 }
 
 .escrowDisclaimer {

@@ -3,6 +3,9 @@
 The one endpoint behind the Zeno tab, typed or spoken. See service.py for
 the turn and intents.py for what Zeno may do.
 
+The escrow walkthrough on its own, with no account, for the web storefront:
+POST /zeno/escrow-guide/turn (service.escrow_guide_turn).
+
 And Zeno helping a seller write a listing (selling.py):
 POST /zeno/listing-draft/describe, POST /zeno/listing-draft/describe/turn
 and POST /zeno/listing-draft/price/turn - and listing it for them from the
@@ -13,13 +16,14 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fastapi import Query
 
-from api.core.rate_limit import zeno_chat_limiter
+from api.core.client_ip import client_ip
+from api.core.rate_limit import zeno_chat_limiter, zeno_escrow_guide_limiter
 from api.core.vision import ImageRejected, prepare_for_model
 from api.database import get_db
 from api.security import get_current_user
@@ -191,6 +195,42 @@ async def assistant_turn(
         await _persistence.append_turn(db, uid, sticky_mode, listing_id, "assistant", reply_text,
                                        None)
     return turn
+
+
+class EscrowGuideTurnIn(BaseModel):
+    """What the visitor said, and the conversation so far: the page keeps
+    the transcript and sends it each turn, as the app does."""
+    message: str = Field(max_length=1000)
+    history: list[dict] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _something_to_answer(self):
+        if not self.message.strip():
+            raise ValueError("Say something to Zeno.")
+        return self
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def _recent_history_only(cls, v):
+        return _recent_history(v)
+
+
+@router.post("/escrow-guide/turn")
+async def escrow_guide_turn(
+    body: EscrowGuideTurnIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Zeno walking someone through paying with an escrow service, one step
+    at a time, with no account needed: the web storefront's "Let Zeno guide
+    me" (web/src/components/ZenoGuide.tsx). {reply, suggestions, link?,
+    action: null, source: "rules"} - the app's walkthrough word for word,
+    never a model's words (service.escrow_guide_turn).
+
+    Public, so it is limited on the caller's address (client_ip), never on
+    anything the body says."""
+    await zeno_escrow_guide_limiter.check_and_record(f"ip:{client_ip(request)}")
+    return await service.escrow_guide_turn(db, body.message, body.history)
 
 
 @router.get("/sessions/today")

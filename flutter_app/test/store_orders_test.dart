@@ -746,7 +746,8 @@ void main() {
         'POST /orders/notifications/read': (_) => _json({'marked': 0, 'unread': 0}),
         ...more,
       });
-      await tester.pumpWidget(MaterialApp(home: StoreOrderScreen(orderId: 'o1', repo: backend.repo)));
+      await tester.pumpWidget(MaterialApp(
+          home: StoreOrderScreen(orderId: 'o1', repo: backend.repo, animateBackground: false)));
       await tester.pumpAndSettle();
       return backend;
     }
@@ -759,7 +760,7 @@ void main() {
       });
       Object? pushed;
       await tester.pumpWidget(MaterialApp(
-        home: StoreOrderScreen(orderId: 'o1', repo: backend.repo),
+        home: StoreOrderScreen(orderId: 'o1', repo: backend.repo, animateBackground: false),
         onGenerateRoute: (settings) {
           if (settings.name == '/direct-chat') pushed = settings.arguments;
           return MaterialPageRoute(builder: (_) => const Scaffold(body: Text('the conversation')));

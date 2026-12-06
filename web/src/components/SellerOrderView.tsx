@@ -33,6 +33,7 @@ import { orderReadPath, useOrderReads } from '@/lib/order-reads'
 import { parseShillings, shillingsText, type StoreThread, type StoreThreads } from '@/lib/seller'
 import { refreshSession, useSession } from '@/lib/session-client'
 import { webFetch } from '@/lib/web-api'
+import { GUIDE_OPENERS, paidThrough } from '@/lib/zeno-guide'
 
 import { Icon } from './Icon'
 import { NotificationOptIn } from './NotificationOptIn'
@@ -40,6 +41,7 @@ import notifications from './notifications.module.css'
 import { OrderStatusBadge } from './OrderStatusBadge'
 import styles from './orders.module.css'
 import { SignInPanel } from './SignInPanel'
+import { ZenoGuide } from './ZenoGuide'
 
 const POLL_MS = 30_000
 
@@ -752,6 +754,20 @@ export function SellerOrderView({ orderId }: { orderId: string }) {
               <strong>{order.payment.arrangement_label}</strong>
               {order.payment.provider?.name ? ` - ${order.payment.provider.name}` : ''}
             </p>
+          )}
+          {/* Paid through escrow: Zeno walks the store through being paid
+              by that service - when to hand over, and what not to trust - as
+              the app's "I'm selling - show me how to get paid" does. */}
+          {order.payment.arrangement === 'independent_escrow' && (
+            <ZenoGuide
+              variant="inline"
+              label={
+                order.payment.provider?.name
+                  ? `Zeno, show me how to get paid through ${order.payment.provider.name}`
+                  : 'Zeno, show me how to get paid through escrow'
+              }
+              prompt={order.payment.provider?.name ? paidThrough(order.payment.provider.name) : GUIDE_OPENERS.selling}
+            />
           )}
           <p data-testid="payment-summary">
             {order.payment.summary.label}

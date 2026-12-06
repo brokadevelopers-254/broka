@@ -215,8 +215,11 @@ class _StoreOrdersTabState extends State<StoreOrdersTab> {
   }
 
   Future<void> _open(StoreOrderSummary order) async {
+    // The order is a route of its own, outside My Store's CcMotionScope:
+    // the setting is passed on, so its sky moves when My Store's does.
+    final animate = CcMotionScope.ambientOf(context);
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => StoreOrderScreen(orderId: order.id, repo: widget.repo)));
+        builder: (_) => StoreOrderScreen(orderId: order.id, repo: widget.repo, animateBackground: animate)));
     if (mounted) await _load();
   }
 
