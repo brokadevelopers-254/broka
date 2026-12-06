@@ -184,6 +184,24 @@ class ProductGridView extends StatefulWidget {
   /// Ignored unless [adaptToItemCount] is true.
   final int maxCrossAxisCount;
 
+  /// One full-width tile between rows of the feed, `sliver: true` only: Home's
+  /// escrow explainer (2026-12-05). It goes after the first [interstitialAfter]
+  /// items - or after the last one, in a feed that is shorter - and the tiles
+  /// after it carry on as if it were not there: their indexes, the page that
+  /// loads when the last few are near, and the footer are unchanged. Null
+  /// (every other caller, and Home's own empty and loading states): the grid
+  /// is exactly what it was.
+  ///
+  /// Between rows, not above the feed, because Home's layout rule is that the
+  /// first product row starts in the top half of the screen - the listings,
+  /// not the chrome, are what Home is (home_collapsing_scroll_test.dart) - and
+  /// a 16:9 card above them would take that half.
+  final Widget Function(BuildContext context)? interstitial;
+
+  /// How many items come before [interstitial]: one row of Home's two columns.
+  /// Ignored when there is no [interstitial].
+  final int interstitialAfter;
+
   const ProductGridView({
     super.key,
     required this.fetchPage,
@@ -198,6 +216,8 @@ class ProductGridView extends StatefulWidget {
     this.itemImageShare,
     this.adaptToItemCount = false,
     this.maxCrossAxisCount = 4,
+    this.interstitial,
+    this.interstitialAfter = 2,
     this.cache,
     this.itemId,
     this.onRefreshFailed,
@@ -625,17 +645,41 @@ class _ProductGridViewState extends State<ProductGridView> {
       );
     }
     final columns = _crossAxisCount(context, _items.length);
+    final gridDelegate = _gridDelegate(context, columns);
+    final interstitial = widget.interstitial;
+    // Without an interstitial `before` is every item and the one grid below is
+    // the grid this always was. With one, the items split in two grids around
+    // it; both ask _card for the item's own index, so pagination and the
+    // footer cannot tell.
+    final before = interstitial == null
+        ? _items.length
+        : widget.interstitialAfter.clamp(0, _items.length);
     return SliverPadding(
       padding: widget.padding,
       sliver: SliverMainAxisGroup(
         slivers: [
           SliverGrid(
-            gridDelegate: _gridDelegate(context, columns),
+            gridDelegate: gridDelegate,
             delegate: SliverChildBuilderDelegate(
               (context, index) => _card(index),
-              childCount: _items.length,
+              childCount: before,
             ),
           ),
+          if (interstitial != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: _mainAxisSpacing),
+                child: interstitial(context),
+              ),
+            ),
+          if (interstitial != null && before < _items.length)
+            SliverGrid(
+              gridDelegate: gridDelegate,
+              delegate: SliverChildBuilderDelegate(
+                (context, index) => _card(before + index),
+                childCount: _items.length - before,
+              ),
+            ),
           // Built through a builder delegate, not a SliverToBoxAdapter: an
           // adapter's child is constructed as soon as this widget builds,
           // which put a forever-ticking CircularProgressIndicator in the tree

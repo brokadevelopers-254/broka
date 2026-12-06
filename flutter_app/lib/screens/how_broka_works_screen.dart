@@ -22,10 +22,11 @@
 // seller directly once they have checked the item, and nothing on the
 // screen leads to a payment, to the escrow services or to a badge.
 //
-// One thing about escrow stays in view then, since 2026-12-05: "Watch escrow
-// explainer" (escrow_explainer.dart), in the paying-safely card in both
-// builds. It is a 1:15 video opened in the phone's browser, not a payment or
-// a way to one, and it says what this screen says: BROKA holds no money.
+// One thing about escrow stays in view then, since 2026-12-05: the escrow
+// explainer (escrow_explainer_card.dart), a large preview of a 1:15 video that
+// plays in the app, at the top of the paying-safely card in both builds. It is
+// not a payment or a way to one, and it says what this screen says: BROKA
+// holds no money. It is also on Home, the product screen and the store cart.
 //
 // 2026-10-09: it opens with Zeno offering to show the user around - the
 // same tour a new account is offered (zeno_tour.dart), for anyone who
@@ -36,7 +37,7 @@
 import 'package:flutter/material.dart';
 
 import '../features/safe_payment/escrow_callout.dart';
-import '../features/safe_payment/escrow_explainer.dart';
+import '../features/safe_payment/escrow_explainer_card.dart';
 import '../features/safe_payment/payments_shown.dart';
 import '../features/safe_payment/safe_payment.dart';
 import '../features/zeno_assistant/zeno_session.dart';
@@ -588,20 +589,20 @@ class _TopicCard extends StatelessWidget {
                     fontSize: 12.5, height: 1.35,
                     fontWeight: FontWeight.w600)),
             const SizedBox(height: 11),
+            // The paying-safely card, in either build: while payments are
+            // hidden it is "Paying safely", otherwise "Pay safely with
+            // escrow". The explainer opens it - before the words, where it is
+            // seen - and is the same in both: a video that plays in the app.
+            if (identical(t, _payingSafely) || identical(t, _payWithEscrow)) ...[
+              const EscrowExplainerCard(),
+              const SizedBox(height: 14),
+            ],
             for (final para in t.body) ...[
               Text(para,
                   style: const TextStyle(
                       color: BrokaColors.textMid,
                       fontSize: 12.5, height: 1.55)),
               if (para != t.body.last) const SizedBox(height: 10),
-            ],
-            // The paying-safely card, in either build: while payments are
-            // hidden it is "Paying safely", otherwise "Pay safely with
-            // escrow". The explainer is first among the card's actions, and
-            // is the same in both - a video opened in the browser.
-            if (identical(t, _payingSafely) || identical(t, _payWithEscrow)) ...[
-              const SizedBox(height: 12),
-              const EscrowExplainerAction(),
             ],
             if (identical(t, _payWithEscrow)) ...[
               const SizedBox(height: 12),

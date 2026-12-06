@@ -49,6 +49,7 @@ import '../core/network/data_saver.dart';
 import '../features/stores/presentation/storefront_launcher.dart';
 import '../core/utils/result.dart';
 import '../features/safe_payment/escrow_callout.dart';
+import '../features/safe_payment/escrow_explainer_card.dart';
 import '../features/safe_payment/payments_shown.dart';
 import '../features/zeno_assistant/data/zeno_sessions_repository.dart';
 import '../features/zeno_assistant/domain/zeno_about_listing.dart';
@@ -381,6 +382,12 @@ class _ProductScreenState extends State<ProductScreen> {
           margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
           onZeno: () => _openZeno(ZenoScreen.escrowOpener),
         ),
+      // The escrow explainer (2026-12-05), for a buyer about to decide how to
+      // pay: a large preview of a 1:15 video that plays in the app. In both
+      // builds - it is a lesson, not a payment, so it does not wait for
+      // paymentsShown - and not for the seller looking at their own listing.
+      if (!_isMine)
+        const EscrowExplainerCard(margin: EdgeInsets.fromLTRB(16, 4, 16, 14)),
       _buildSellerSection(l),
       if (_hasMapData) _buildMapPreview(l),
       _buildDescSection(l),

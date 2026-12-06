@@ -69,19 +69,30 @@ export const OPEN_IT_YOURSELF =
 export const ZENO_ESCROW = 'Never used escrow? Zeno, in the BROKA app, walks you through it one step at a time.'
 
 /**
- * BROKA's escrow explainer: a short video, played from BROKA's own video host
- * and never copied into this site or the app (EscrowExplainerVideo.tsx plays
- * it above the escrow services; the app opens the same address from
- * flutter_app/lib/features/safe_payment/escrow_explainer.dart).
+ * BROKA's escrow explainer: a short video and its preview picture, both on
+ * BROKA's own video host (Cloudflare R2, videos.broka.co.ke) and never copied
+ * into this site or the app. EscrowExplainerVideo.tsx shows the picture and
+ * loads the video only when someone presses play; the app does the same from
+ * flutter_app/lib/features/safe_payment/escrow_explainer_media.dart, and a
+ * test (escrow_explainer_test.dart) fails if the two files ever name
+ * different addresses - both platforms must play the same video.
+ *
+ * `thumbnailUrl` is the video's frame at 9.6 s ("Here's where escrow comes
+ * in"), 1112x624 like the video, as WebP. It is a separate object next to the
+ * MP4, so it has to be uploaded there; until it is, the card shows its own
+ * gradient and the play button, and nothing else changes.
  *
  * It is in step with the rest of this file: independent services hold the
  * payment, BROKA does not (the video says so on screen). When payments come
  * back and the advice above is rewritten, the video no longer says what BROKA
  * does: re-cut it, or remove it from EscrowBox, StoreLanding and the app's
- * How BROKA works, in the same change.
+ * Home, product, cart and How BROKA works screens, in the same change.
  */
 export const ESCROW_EXPLAINER = {
   url: 'https://videos.broka.co.ke/education/escrow-explainer.mp4',
+  thumbnailUrl: 'https://videos.broka.co.ke/education/escrow-explainer-thumbnail.webp',
+  thumbnailWidth: 1112,
+  thumbnailHeight: 624,
   length: '1:15',
   lengthSpoken: '1 minute 15 seconds',
 } as const

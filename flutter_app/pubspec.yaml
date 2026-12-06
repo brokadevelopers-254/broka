@@ -55,6 +55,15 @@ dependencies:
   # same as getting the image out.
   share_plus: ^10.1.4
   image: ^4.12.0
+  # The escrow explainer plays INSIDE the app (2026-12-05): the platform's own
+  # player (ExoPlayer on Android, AVPlayer on iOS), not a web view and not a
+  # hand-off to the browser. The video itself is never in the app - it is
+  # streamed from videos.broka.co.ke when someone presses play
+  # (lib/features/safe_payment/escrow_explainer_media.dart). This is the one
+  # package the feature adds: ExoPlayer is Java and there is no R8 here
+  # (minifyEnabled false), so it comes to the APK whole. 2.9.x is what
+  # resolves under Flutter 3.24.5, which CI pins; newer ones need a newer SDK.
+  video_player: ^2.9.5
 
 dev_dependencies:
   flutter_test:
@@ -63,6 +72,11 @@ dev_dependencies:
   # Already in the lockfile through image_picker; direct so a test can
   # stand in for the platform and hand back a "lost" pick after a kill.
   image_picker_platform_interface: ^2.10.1
+  # The same for the player (test/support/fake_video_player.dart): a fake
+  # platform records what the app asks of it - which address it opens, that
+  # nothing is created before a tap, that the player is disposed on close.
+  video_player_platform_interface: ^6.2.3
+  plugin_platform_interface: ^2.1.8
 
 flutter:
   uses-material-design: true

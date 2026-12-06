@@ -37,6 +37,10 @@ class FakeImageNetwork {
   /// Every URL a widget started loading, in order.
   final List<String> requested = [];
 
+  /// The BoxFit each URL was asked for: `contain` shows all of a picture, and
+  /// `cover` crops it to fill - which would cut the words off a caption.
+  final Map<String, BoxFit> fits = {};
+
   NetworkImageBuilder? _original;
 
   Finder loaded(String url) => find.byKey(ValueKey('loaded:$url'));
@@ -57,7 +61,7 @@ class FakeImageNetwork {
       required Widget Function(BuildContext, String) placeholder,
       required Widget Function(BuildContext, String, Object) errorWidget,
     }) =>
-        _FakeImage(network: this, url: url, errorWidget: errorWidget);
+        _FakeImage(network: this, url: url, errorWidget: errorWidget, fit: fit);
   }
 
   void uninstall() {
@@ -69,10 +73,11 @@ class FakeImageNetwork {
 }
 
 class _FakeImage extends StatefulWidget {
-  const _FakeImage({required this.network, required this.url, required this.errorWidget});
+  const _FakeImage({required this.network, required this.url, required this.errorWidget, required this.fit});
 
   final FakeImageNetwork network;
   final String url;
+  final BoxFit fit;
   final Widget Function(BuildContext, String, Object) errorWidget;
 
   @override
@@ -84,6 +89,7 @@ class _FakeImageState extends State<_FakeImage> {
   void initState() {
     super.initState();
     widget.network.requested.add(widget.url);
+    widget.network.fits[widget.url] = widget.fit;
   }
 
   @override

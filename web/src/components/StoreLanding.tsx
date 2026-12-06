@@ -324,24 +324,25 @@ export function StoreLanding({
 
         {/* Escrow, before the shopping (2026-12-05): a visitor who has never
             used it can watch how it goes here, not only on the page that asks
-            them to pay. One folded row - nothing is fetched until it is
-            opened - and it needs nothing from this page's loader: the
-            escrow services themselves are the store details page's, one link
-            away, not a second copy of the list here. */}
+            them to pay. The card is the picture and a play button, full
+            width - the video is fetched only when it is pressed - and it
+            needs nothing from this page's loader: the escrow services
+            themselves are the store details page's, one link away, not a
+            second copy of the list here. Un-numbered, so the sections after
+            it keep the numbers they had. */}
         {store.is_active && (
-          <div className={`${styles.escrowEntry} reveal`}>
-            <EscrowExplainerVideo
-              fold
-              title="New to escrow? Watch how it works"
-              note={`${ESCROW_EXPLAINER.length} video, before you shop`}
-            >
-              <p className={styles.escrowMore}>
-                <Link href={`${storeDetailsPath(store.slug)}#safety-title`} className={styles.textLink}>
-                  Escrow services and safety advice <Icon name="arrow" size={15} />
-                </Link>
-              </p>
-            </EscrowExplainerVideo>
-          </div>
+          <section className={`${styles.escrowEntry} reveal`} aria-labelledby="escrow-explainer-title">
+            <div className={styles.sectionHead}>
+              <div>
+                <p className={styles.sectionEyebrow}>Before you shop</p>
+                <h2 id="escrow-explainer-title">New to escrow?</h2>
+              </div>
+              <Link href={`${storeDetailsPath(store.slug)}#safety-title`} className={styles.textLink}>
+                Escrow services <Icon name="arrow" size={15} />
+              </Link>
+            </div>
+            <EscrowExplainerVideo note={`A ${ESCROW_EXPLAINER.length} video from BROKA. Watch it before you pay anyone.`} />
+          </section>
         )}
 
         <div className={styles.discovery} data-empty={emptyStore || undefined} data-tile-count={shownTiles.length}>

@@ -17,6 +17,7 @@ import '../../../widgets/broka_image.dart';
 import '../../../widgets/constellation_background.dart';
 import '../../categories/domain/category_visual.dart';
 import '../../safe_payment/escrow_callout.dart';
+import '../../safe_payment/escrow_explainer_card.dart';
 import '../../safe_payment/payments_shown.dart';
 import '../data/store_cart.dart';
 
@@ -205,6 +206,11 @@ class _CartList extends StatelessWidget {
         _Summary(cart: cart),
         const SizedBox(height: 12),
         const _PayingNote(),
+        // The escrow explainer (2026-12-05), where the buyer is about to
+        // check out: in both builds, and after the note, which stays beside
+        // the summary it explains.
+        const SizedBox(height: 14),
+        const EscrowExplainerCard(),
       ],
     );
   }

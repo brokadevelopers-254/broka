@@ -17,12 +17,14 @@
 //
 // THE EXPLAINER (EscrowExplainerVideo.tsx), 2026-12-05: BROKA's 1:15 video on
 // how escrow works, above the list - someone who has never used escrow
-// should see how it goes before they are asked to pick a service. It is not
-// part of the list and needs nothing from the API, so it shows when the list
-// could not load too. In the full box (the store's details) it is the open
-// player; in the compact one (the cart, a product page), where the buyer is
-// a tap from paying and the warning below must stay in view, it is one row
-// that opens it.
+// should see how it goes before they are asked to pick a service. It is a
+// large preview card with a play button in every box, the compact ones (the
+// cart, a product page) included: it first sat in those as one small folded
+// row, and a row nobody noticed taught nobody anything. The card costs the
+// page a picture, not the video - that is fetched when someone presses play.
+// It is not part of the list and needs nothing from the API, so it shows when
+// the list could not load too. It sits below the heading and above the
+// providers, so their warnings, links and notices all still follow it.
 import { OPEN_IT_YOURSELF, ZENO_ESCROW } from '@/lib/safety'
 import { UNAVAILABLE, type EscrowDirectory } from '@/lib/escrow-providers'
 
@@ -51,7 +53,7 @@ export function EscrowBox({
         <Icon name="shield" size={20} /> Pay with escrow
       </h2>
       <p className={styles.escrowLead}>{LEAD}</p>
-      <EscrowExplainerVideo fold={compact} className={styles.escrowExplainer} />
+      <EscrowExplainerVideo className={styles.escrowExplainer} />
       {providers.length > 0 ? (
         <ul className={styles.escrowList}>
           {providers.map((p) => (

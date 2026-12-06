@@ -2154,10 +2154,11 @@
   line-height: 1.55;
 }
 
-/* The explainer video, between the lead and the list (EscrowExplainerVideo.tsx
-   sizes itself: this is only the gap above it). */
+/* The explainer card, between the lead and the list (EscrowExplainerVideo.tsx
+   sizes itself - the box's width, 16:9 - so this is only the space around it). */
 .escrowExplainer {
-  margin-top: 14px;
+  margin-top: 16px;
+  margin-bottom: 4px;
 }
 
 .escrowList {
