@@ -24,9 +24,10 @@
 //
 // One thing about escrow stays in view then, since 2026-12-05: the escrow
 // explainer (escrow_explainer_card.dart), a large preview of a 1:15 video that
-// plays in the app, at the top of the paying-safely card in both builds. It is
+// plays in place, at the top of the paying-safely card in both builds. It is
 // not a payment or a way to one, and it says what this screen says: BROKA
-// holds no money. It is also on Home, the product screen and the store cart.
+// holds no money. It is also on the escrow screens, the product screen and
+// the store cart (not on Home since 2026-12-06).
 //
 // 2026-10-09: it opens with Zeno offering to show the user around - the
 // same tour a new account is offered (zeno_tour.dart), for anyone who
@@ -592,7 +593,7 @@ class _TopicCard extends StatelessWidget {
             // The paying-safely card, in either build: while payments are
             // hidden it is "Paying safely", otherwise "Pay safely with
             // escrow". The explainer opens it - before the words, where it is
-            // seen - and is the same in both: a video that plays in the app.
+            // seen - and is the same in both: a video that plays in its card.
             if (identical(t, _payingSafely) || identical(t, _payWithEscrow)) ...[
               const EscrowExplainerCard(),
               const SizedBox(height: 14),

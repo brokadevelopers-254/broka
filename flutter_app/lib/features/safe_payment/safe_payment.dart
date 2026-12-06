@@ -19,6 +19,7 @@ import '../../core/network/api_client.dart';
 import '../../main.dart';
 import '../../screens/zeno_screen.dart';
 import '../../utils/auth_gate.dart';
+import 'escrow_explainer_card.dart';
 import 'escrow_services_screen.dart';
 
 /// The `code` a payment route answers with while payments are paused.
@@ -293,6 +294,10 @@ class SafePaymentView extends StatelessWidget {
               'and pays the seller only once the buyer has the item.',
               style: body,
             ),
+            // The explainer (escrow_explainer_card.dart), where a pay button
+            // has just landed the buyer: it plays here, in the sheet.
+            const SizedBox(height: 14),
+            const EscrowExplainerCard(),
             const SizedBox(height: 14),
             ZenoGuideButton(onTap: onZeno ?? () => openZenoEscrowGuide(context)),
             const SizedBox(height: 16),

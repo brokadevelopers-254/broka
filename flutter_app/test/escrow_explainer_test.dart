@@ -1,20 +1,25 @@
-// The escrow explainer in the app (2026-12-05): a large 16:9 preview card - the
-// video's picture, a play button and its length - on Home, the product screen,
-// the store cart and How BROKA works, which plays the 1:15 video INSIDE the
-// app when tapped.
+// The escrow explainer in the app: a large 16:9 preview card - the video's
+// picture, a play button and its length - that plays the 1:15 video in its own
+// frame when tapped (2026-12-06: no screen of its own).
 //
-// What these pin: the card is on all four screens, in both builds (the
-// default one hides payments - payments_shown.dart - and the screens take
-// their escrow topics out, so "also when payments are hidden" is the case that
-// could silently go missing); it is as wide as its column and 16:9; it creates
-// NO player until it is tapped (the card costs a picture, not a decoder, and
-// not a byte of the 19.8 MB video); a tap plays the exact video in the app and
-// opens no browser; the picture is the one the website uses; neither file is
-// in the app; and the two platforms name the same addresses.
+// Where it is: the escrow screens - Pay with escrow (first, all of it on the
+// first screen), the comparison and a provider's details (after the required
+// notice) and the paying-safely sheet - and the product screen, the store cart
+// and How BROKA works. NOT Home: it moved off the feed to the escrow screens.
 //
-// How the player itself behaves - controls, failure, closing - is in
+// What these pin: the card is on each of those, in both builds where the screen
+// is (the default build hides payments - payments_shown.dart - and the screens
+// take their escrow topics out, so "also when payments are hidden" is the case
+// that could silently go missing); it is as wide as its column and 16:9; it
+// creates NO player until it is tapped (the card costs a picture, not a decoder,
+// and not a byte of the 19.8 MB video); a tap plays the exact video in the card
+// and opens no browser and no screen; the picture is the one the website uses;
+// neither file is in the app; and the two platforms name the same addresses.
+//
+// How the player itself behaves - controls, failure, leaving - is in
 // escrow_explainer_player_test.dart. What neither can say is whether ExoPlayer
 // plays the file: the platform is a fake (support/fake_video_player.dart).
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show SemanticsAction, SemanticsFlag;
 
@@ -24,11 +29,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart' show DataSourceType;
 
+import 'package:broka/core/utils/result.dart';
 import 'package:broka/features/safe_payment/escrow_callout.dart';
 import 'package:broka/features/safe_payment/escrow_explainer_card.dart';
 import 'package:broka/features/safe_payment/escrow_explainer_media.dart';
-import 'package:broka/features/safe_payment/escrow_explainer_player.dart';
+import 'package:broka/features/safe_payment/escrow_services_screen.dart';
 import 'package:broka/features/safe_payment/payments_shown.dart';
+import 'package:broka/features/safe_payment/provider_comparison_screen.dart';
+import 'package:broka/features/safe_payment/provider_detail_screen.dart';
+import 'package:broka/features/safe_payment/provider_directory.dart';
+import 'package:broka/features/safe_payment/provider_directory_repository.dart';
 import 'package:broka/features/safe_payment/safe_payment.dart';
 import 'package:broka/features/stores/data/store_cart.dart';
 import 'package:broka/features/stores/presentation/store_cart_screen.dart';
@@ -61,6 +71,31 @@ const _info = SafePaymentInfo(
 class _FakeSafePayment extends SafePaymentRepository {
   @override
   Future<SafePaymentInfo?> fetch() async => _info;
+}
+
+/// The comparison's list, from the fixture its own tests use.
+ProviderDirectory _directory() => ProviderDirectory.tryParse(
+      jsonDecode(File('test/fixtures/directory_plain.json').readAsStringSync()) as Map<String, dynamic>,
+      fetchedAt: DateTime.utc(2026, 11, 16, 9),
+    )!;
+
+class _FakeDirectory extends ProviderDirectoryRepository {
+  /// Answers in turn, the last one again once they run out.
+  _FakeDirectory([List<Result<ProviderDirectory>>? answers]) : _answers = answers ?? [Success(_directory())];
+  final List<Result<ProviderDirectory>> _answers;
+  int _asked = 0;
+
+  @override
+  Future<Result<ProviderDirectory>> fetch({DirectoryQuery query = const DirectoryQuery(), bool forceRefresh = false}) async =>
+      _answers[_asked++ < _answers.length ? _asked - 1 : _answers.length - 1];
+}
+
+/// Every route pushed, so a test can say none was.
+class _Pushes extends NavigatorObserver {
+  final List<Route<dynamic>> routes = [];
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => routes.add(route);
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -100,11 +135,18 @@ void main() {
   Future<void> scrollTo(WidgetTester tester, Finder f) =>
       tester.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
 
+  void phone(WidgetTester tester, {double width = 390, double height = 844}) {
+    tester.view.physicalSize = Size(width * 3.0, height * 3.0);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+  }
+
   /// The card as a screen holds it: in a column of [width], with LOOSE
   /// constraints on the card itself (a Column's child is not told how wide to be).
   /// A tight box around it would force any size a card chose back to the column's
   /// - and hide a card that had shrunk to a small fixed-size player.
-  Widget bare({double width = 360}) => MaterialApp(
+  Widget bare({double width = 360, NavigatorObserver? observer}) => MaterialApp(
+        navigatorObservers: [if (observer != null) observer],
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,
@@ -115,6 +157,23 @@ void main() {
           ),
         ),
       );
+
+  /// The platform has opened the file; the card starts it.
+  Future<void> ready(WidgetTester tester) async {
+    for (var i = 0; i < 2; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  /// A playing card runs the player's position timer: take it off, as leaving
+  /// the screen does, before the test ends.
+  Future<void> leave(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+  }
 
   group('the card', () {
     testWidgets('is a large 16:9 preview with a visible play button and its length, as wide as its column',
@@ -171,8 +230,9 @@ void main() {
 
       await tester.tap(find.byKey(_card));
       await tester.pump();
-      await tester.pump();
+      await ready(tester);
       expect(platform.created, hasLength(1), reason: 'and a tap still plays it');
+      await leave(tester);
     });
 
     testWidgets('creates NO player and asks for none of the video until it is tapped', (tester) async {
@@ -185,7 +245,7 @@ void main() {
       expect(images.requested, [_thumbnail]);
     });
 
-    testWidgets('a tap plays the exact video INSIDE the app, and opens no browser', (tester) async {
+    testWidgets('a tap plays the exact video IN THE CARD: no screen is opened, and no browser', (tester) async {
       // A launch would go through this channel (url_launcher): it must stay silent.
       final launches = <MethodCall>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -197,17 +257,22 @@ void main() {
       );
       addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/url_launcher'), null));
+      final pushes = _Pushes();
 
-      await tester.pumpWidget(bare());
+      await tester.pumpWidget(bare(observer: pushes));
+      final before = pushes.routes.length;
       await tester.tap(find.byKey(_card));
       await tester.pump();
-      await tester.pump();
+      await ready(tester);
 
-      expect(find.byType(EscrowExplainerPlayerScreen), findsOneWidget);
       expect(platform.created, hasLength(1));
       expect(platform.created.single.sourceType, DataSourceType.network);
       expect(platform.created.single.uri, _video);
+      expect(find.descendant(of: find.byKey(_card), matching: find.byKey(const ValueKey('video-view:1'))),
+          findsOneWidget, reason: 'the video is in the card');
+      expect(pushes.routes, hasLength(before), reason: 'on the same screen, not one of its own');
       expect(launches, isEmpty, reason: 'in the app, not in the browser');
+      await leave(tester);
     });
 
     testWidgets('is a button a screen reader can press, named for what it does', (tester) async {
@@ -224,8 +289,11 @@ void main() {
       }
     });
 
-    testWidgets('fits a 320dp phone at twice the text size without overflowing', (tester) async {
-      tester.view.physicalSize = const Size(640, 1280);
+    testWidgets('fits a 320dp phone at twice the text size without overflowing - waiting, failed and playing',
+        (tester) async {
+      // Tall: the column around the card here does not scroll, as a screen's
+      // list does, and twice-size words make the card itself tall.
+      tester.view.physicalSize = const Size(640, 2400);
       tester.view.devicePixelRatio = 2.0;
       tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.view.reset);
@@ -233,9 +301,23 @@ void main() {
 
       await tester.pumpWidget(bare(width: 320));
       await tester.pump();
-
       expect(tester.takeException(), isNull, reason: 'a RenderFlex overflow is reported as an exception');
       expect(tester.getRect(find.byKey(_card)).right, lessThanOrEqualTo(320));
+
+      platform.failToOpen = true;
+      await tester.tap(find.byKey(_card));
+      await tester.pump();
+      await ready(tester);
+      expect(find.byKey(const Key('escrow-explainer-failed')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'the failure message, at twice the size');
+
+      platform.failToOpen = false;
+      await tester.tap(find.byKey(_card));
+      await tester.pump();
+      await ready(tester);
+      expect(find.byKey(const Key('escrow-explainer-play-pause')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'the controls, at twice the size');
+      await leave(tester);
     });
 
     testWidgets("promises nothing about money: it says to watch before paying, not what anyone holds",
@@ -250,6 +332,107 @@ void main() {
   });
 
   group('where it is', () {
+    testWidgets('Pay with escrow: the first thing on it, and all of it on the first screen', (tester) async {
+      paymentsShown = true;
+      // A small phone, held upright: if it fits here it fits on the others.
+      phone(tester, width: 360, height: 640);
+      await tester.pumpWidget(MaterialApp(home: EscrowServicesScreen(repository: _FakeSafePayment())));
+      await tester.pump(const Duration(seconds: 1));
+
+      final list = tester.getRect(find.byType(Scrollable).first);
+      final card = tester.getRect(find.byKey(_card));
+      expect(card.top, greaterThanOrEqualTo(list.top));
+      expect(card.bottom, lessThanOrEqualTo(list.bottom), reason: 'seen without scrolling');
+      expect(card.top, lessThan(tester.getRect(find.text('Pay safely with escrow')).top),
+          reason: 'before the hero');
+      expect(find.byKey(_card), findsOneWidget);
+
+      // And it plays there.
+      await tester.tap(find.byKey(_card));
+      await tester.pump();
+      await ready(tester);
+      expect(find.descendant(of: find.byKey(_card), matching: find.byKey(const ValueKey('video-view:1'))),
+          findsOneWidget);
+      expect(find.byType(EscrowServicesScreen), findsOneWidget);
+      await leave(tester);
+    });
+
+    // On these two the required notice stays first (provider_widgets.dart).
+    // (The test font's letters are a full em wide, so the notice is far taller
+    // here than on a phone: where the card ends on screen is not something
+    // this can measure. The order is.)
+    testWidgets('Compare escrow services: straight after the required notice, so before the calculator',
+        (tester) async {
+      paymentsShown = true;
+      phone(tester);
+      await tester.pumpWidget(MaterialApp(home: ProviderComparisonScreen(repository: _FakeDirectory())));
+      await tester.pump(const Duration(seconds: 1));
+
+      // Built on opening: a lazy list builds only what is on screen or just below.
+      expect(find.byKey(_card), findsOneWidget);
+      final notice = tester.getRect(find.byKey(const Key('disclosure-box')));
+      final card = tester.getRect(find.byKey(_card));
+      expect(card.top, greaterThan(notice.bottom));
+      expect(card.top - notice.bottom, lessThan(40), reason: 'nothing between them');
+    });
+
+    testWidgets('Compare escrow services: a banner appearing above a playing video does not throw it away',
+        (tester) async {
+      paymentsShown = true;
+      // Tall enough that the card is on screen at the top of the list (the
+      // test font makes the notice above it tall), where a pull refreshes.
+      phone(tester, height: 1600);
+      // The list, then a refresh that fails: the error banner goes in above the card.
+      await tester.pumpWidget(MaterialApp(
+        home: ProviderComparisonScreen(
+          repository: _FakeDirectory([Success(_directory()), const Failure("Can't reach BROKA right now.")]),
+        ),
+      ));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.byKey(_card));
+      await tester.pump();
+      await ready(tester);
+      expect(find.byKey(const ValueKey('video-view:1')), findsOneWidget);
+
+      // Pull to refresh: past a quarter of the list's height, from its top.
+      await tester.fling(find.byType(Scrollable).first, const Offset(0, 900), 1500);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      expect(find.byKey(const Key('error-banner')), findsOneWidget);
+      expect(find.byKey(const ValueKey('video-view:1')), findsOneWidget, reason: 'the same video, still in the card');
+      expect(platform.created, hasLength(1));
+      expect(platform.live, 1);
+      await leave(tester);
+    });
+
+    testWidgets("a provider's details: after who the provider is, before its fees", (tester) async {
+      paymentsShown = true;
+      phone(tester);
+      final dir = _directory();
+      await tester.pumpWidget(MaterialApp(
+        home: ProviderDetailScreen(provider: dir.byId('kenyaescrow')!, notice: dir.notice, points: dir.points),
+      ));
+      await tester.pump(const Duration(seconds: 1));
+      await scrollTo(tester, find.byKey(const Key('section-2')));
+
+      final card = tester.getRect(find.byKey(_card));
+      expect(card.top, greaterThan(tester.getRect(find.byKey(const Key('section-1'))).bottom));
+      expect(card.bottom, lessThan(tester.getRect(find.byKey(const Key('section-2'))).top));
+    });
+
+    testWidgets('the paying-safely sheet a pay button opens: under its words, before Zeno', (tester) async {
+      phone(tester);
+      await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SafePaymentView(info: _info))));
+      await tester.pump();
+
+      final card = tester.getRect(find.byKey(_card));
+      expect(card.top, greaterThan(tester.getRect(find.textContaining("BROKA doesn't take payments")).bottom));
+      expect(card.bottom, lessThan(tester.getRect(find.text('Let Zeno guide me, step by step')).top));
+      expect(card.bottom, lessThanOrEqualTo(844));
+    });
+
     testWidgets('How BROKA works, in the paying-safely card, with payments hidden (the default build)',
         (tester) async {
       paymentsShown = false;
@@ -317,6 +500,37 @@ void main() {
       });
     }
 
+    testWidgets('the store cart: taking a line out while the video plays does not throw it away', (tester) async {
+      SharedPreferences.setMockInitialValues({'auth_token': 't', 'user_id': 'buyer-1'});
+      await ApiService.loadSavedSession();
+      addTearDown(ApiService.clearSession);
+      StoreCart.resetAll();
+      addTearDown(StoreCart.resetAll);
+      final cart = StoreCart.of('s1');
+      await cart.load();
+      cart.add(const CartItem(listingId: 'l1', name: 'Samsung A15', price: 18000, category: 'Electronics'));
+      cart.add(const CartItem(listingId: 'l2', name: 'Oraimo Spacebuds', price: 1500, category: 'Electronics'));
+      phone(tester, height: 1600);
+      await tester.pumpWidget(const MaterialApp(
+        home: StoreCartScreen(storeId: 's1', storeName: 'Clanix Electronics', animateBackground: false),
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(_card));
+      await tester.pump();
+      await tester.tap(find.byKey(_card));
+      await tester.pump();
+      await ready(tester);
+      expect(find.byKey(const ValueKey('video-view:1')), findsOneWidget);
+
+      cart.remove('l1');
+      await tester.pump();
+
+      expect(find.byKey(const Key('cart-item-l1')), findsNothing);
+      expect(find.byKey(const ValueKey('video-view:1')), findsOneWidget, reason: 'the same video, still in the card');
+      expect(platform.live, 1);
+      await leave(tester);
+    });
+
     for (final shown in [false, true]) {
       testWidgets('the product screen, with payments ${shown ? 'shown' : 'hidden'}', (tester) async {
         paymentsShown = shown;
@@ -354,23 +568,22 @@ void main() {
       expect(find.byKey(_card), findsNothing);
     });
 
+    // It was a tile after the feed's first row (2026-12-05); since 2026-12-06
+    // it is on the escrow screens instead. Home is the listings.
     for (final shown in [false, true]) {
-      testWidgets('Home, after the first row of listings, with payments ${shown ? 'shown' : 'hidden'}',
-          (tester) async {
+      testWidgets('NOT on Home, with payments ${shown ? 'shown' : 'hidden'}', (tester) async {
         paymentsShown = shown;
-        tester.view.physicalSize = const Size(390 * 3.0, 844 * 3.0);
-        tester.view.devicePixelRatio = 3.0;
-        addTearDown(tester.view.reset);
+        phone(tester);
         await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
         await _settle(tester);
 
-        // On the first screen, below the first row - not above the feed.
-        expect(find.byKey(_card), findsOneWidget);
-        final cardTop = tester.getTopLeft(find.byKey(_card)).dy;
-        final firstListing = tester.getTopLeft(find.byType(ProductCard).first).dy;
-        expect(cardTop, greaterThan(firstListing));
-        // The feed is still what Home is: the card is a tile between rows.
+        // The feed is there - so the card's absence is not an empty Home's.
         expect(find.byType(ProductCard), findsWidgets);
+        expect(find.byType(EscrowExplainerCard), findsNothing);
+        // Nor further down the feed, where the first row ends.
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
+        await _settle(tester);
+        expect(find.byType(EscrowExplainerCard), findsNothing);
       });
     }
   });

@@ -80,6 +80,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(
       body: SafePaymentView(info: _info, openUrl: (u) async { urls.add(u); return true; }),
     )));
+    // Below the escrow explainer's card, which comes first now (2026-12-06).
+    await tester.ensureVisible(find.text('Kenya Escrow'));
+    await tester.pump();
     await tester.tap(find.text('Kenya Escrow'));
     expect(urls, [Uri.parse('https://www.kenyaescrow.com')]);
   });
@@ -202,17 +205,188 @@ void main() {
       await scrollTo(tester, find.textContaining('Never use an escrow link'));
       expect(find.textContaining('Never use an escrow link'), findsOneWidget);
 
-      await scrollTo(tester, find.text('Open E-Confirm'));
-      await tester.ensureVisible(find.text('Open E-Confirm'));
+      await scrollTo(tester, find.byKey(const ValueKey('open-econfirm')));
+      await tester.ensureVisible(find.byKey(const ValueKey('open-econfirm')));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('A commission on top, shown before you pay.', findRichText: true), findsOneWidget);
-      await tester.tap(find.text('Open E-Confirm'));
+      await tester.tap(find.byKey(const ValueKey('open-econfirm')));
       await tester.pump();
       expect(opened, [Uri.parse('https://econfirm.co.ke')]);
-      await tester.tap(find.text('Zeno, guide me').first);
+      await tester.tap(find.byKey(const ValueKey('zeno-econfirm')));
       await tester.pump();
       expect(asked.last, 'Walk me through paying with E-Confirm');
       expect(find.textContaining('independent'), findsWidgets);
+    });
+
+    // The four services as GET /pricing/safe-payment sends them (legacy_view in
+    // escrow_directory/projection.py, from the catalogue's seed): its note is the
+    // tagline again, plus any "Not the same company" line; its "best for" is the
+    // limits again, or "See the provider's site". The card showed each field, so
+    // "M-Pesa escrow on WhatsApp" was on Shikilia's card twice, and "KSh 50 to
+    // KSh 240,000 (the amount the seller receives)" twice on Kenya Escrow's.
+    const live = SafePaymentInfo(
+      inAppPayments: false,
+      message: '',
+      advice: [
+        "Can't see the item before you pay? Use an escrow service: it holds your money until you confirm you got what you paid for.",
+        "Land: do an official search on Ardhisasa or eCitizen before you pay anything, check the seller's ID matches the title, and pay through an advocate or a bank. Never pay a broker in cash.",
+        "Never send a deposit to 'hold' an item, whatever the reason given.",
+      ],
+      escrowRules: [
+        "Open the escrow service yourself from BROKA's list. Never use an escrow link, paybill or 'agent' the other person sends you - fake escrow sites are a common scam, and they look real.",
+        'Buyers: pay the escrow service, never the seller. The M-Pesa prompt or paybill should name the service, not a person.',
+      ],
+      providers: [
+        EscrowProvider(id: 'econfirm', name: 'eConfirm', url: 'https://econfirm.co.ke/',
+            note: 'M-Pesa escrow · commission plus payout reserve',
+            tagline: 'M-Pesa escrow · commission plus payout reserve',
+            bestFor: 'KSh 100 to KSh 500,000 (the transaction value)', pay: 'M-Pesa STK Push',
+            fees: 'Platform commission 1% (published). The M-Pesa payout reserve is charged separately.',
+            limits: 'KSh 100 to KSh 500,000 (the transaction value)',
+            start: "Follow econfirm.co.ke's own instructions.",
+            release: 'econfirm.co.ke has its own release step: check how it works on its site.',
+            payout: "according to econfirm.co.ke's own rules.",
+            dispute: 'Its terms describe escrow, transaction disputes and complaint handling.'),
+        EscrowProvider(id: 'kenyaescrow', name: 'Kenya Escrow', url: 'https://kenyaescrow.com/',
+            note: 'M-Pesa escrow · no account needed · fee bands published Not the same company as Escrow Kenya (escrowkenya.com).',
+            tagline: 'M-Pesa escrow · no account needed · fee bands published',
+            bestFor: 'KSh 50 to KSh 240,000 (the amount the seller receives)', pay: 'M-Pesa STK Push',
+            fees: 'Fee depends on the amount: a percentage plus a fixed charge, in 11 published bands. Use the calculator for your amount.',
+            limits: 'KSh 50 to KSh 240,000 (the amount the seller receives)',
+            start: "Follow kenyaescrow.com's own instructions.",
+            release: 'Its site describes release as controlled by the buyer.',
+            payout: "according to kenyaescrow.com's own rules.",
+            dispute: 'Its site advertises a dispute process that is reviewed by people.'),
+        EscrowProvider(id: 'lipasafe', name: 'Lipasafe', url: 'https://lipasafe.co.ke/',
+            note: 'M-Pesa escrow · account and ID check required',
+            tagline: 'M-Pesa escrow · account and ID check required',
+            bestFor: "See the provider's site for what it handles.", pay: 'M-Pesa',
+            fees: 'Check live quotation in Lipasafe before paying', limits: 'Limits not published',
+            start: "Follow lipasafe.co.ke's own instructions.",
+            release: 'lipasafe.co.ke has its own release step: check how it works on its site.'),
+        EscrowProvider(id: 'shikilia', name: 'Shikilia', url: 'https://www.shikilia.co.ke/',
+            note: 'M-Pesa escrow on WhatsApp', tagline: 'M-Pesa escrow on WhatsApp',
+            bestFor: 'From KSh 10; maximum not published', pay: 'M-Pesa',
+            fees: 'Fee not publicly specified – confirm before paying',
+            limits: 'From KSh 10; maximum not published',
+            start: "Follow shikilia.co.ke's own instructions.",
+            release: 'Its website describes delivery being confirmed with a QR code.'),
+      ],
+      disclaimer: 'Broka does not operate these escrow services and does not hold, receive or release your money.',
+    );
+
+    Future<void> openLive(WidgetTester tester, {double width = 390}) async {
+      tester.view.physicalSize = Size(width * 3.0, 844 * 3.0);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: EscrowServicesScreen(
+        repository: _FakeSafePayment(live),
+        openUrl: (_) async => true,
+        onZeno: (_) {},
+      )));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Finder inCard(String id, Finder f) =>
+        find.descendant(of: find.byKey(ValueKey('escrow-service-$id')), matching: f);
+
+    testWidgets('a service says each thing once: its tagline, its limits - and no non-answer', (tester) async {
+      await openLive(tester);
+      for (final p in live.providers) {
+        await scrollTo(tester, find.byKey(ValueKey('escrow-service-${p.id}')));
+        await tester.ensureVisible(find.byKey(ValueKey('escrow-service-${p.id}')));
+        await tester.pump();
+        expect(inCard(p.id, find.text(p.tagline)), findsOneWidget, reason: '${p.name}: the tagline, once');
+        expect(inCard(p.id, find.textContaining(p.limits)), findsOneWidget, reason: '${p.name}: the limits, once');
+        expect(inCard(p.id, find.text('Best for')), findsNothing, reason: '${p.name}: the limits again, under another name');
+        expect(inCard(p.id, find.text('Open site')), findsOneWidget);
+      }
+      expect(find.textContaining("See the provider's site for what it handles"), findsNothing);
+    });
+
+    testWidgets("what the note adds - Kenya Escrow is not Escrow Kenya - is said once, as a caution", (tester) async {
+      await openLive(tester);
+      await scrollTo(tester, find.byKey(const ValueKey('escrow-service-kenyaescrow')));
+      final line = inCard('kenyaescrow', find.text('Not the same company as Escrow Kenya (escrowkenya.com).'));
+      expect(line, findsOneWidget);
+      expect(find.descendant(of: find.ancestor(of: line, matching: find.byType(Row)).first,
+          matching: find.byIcon(Icons.warning_amber_rounded)), findsOneWidget);
+    });
+
+    testWidgets('no shield or tick beside a service: they read as checked by BROKA, and these are under review',
+        (tester) async {
+      await openLive(tester);
+      await scrollTo(tester, find.byKey(const ValueKey('escrow-service-econfirm')));
+      expect(inCard('econfirm', find.byIcon(Icons.verified_user_outlined)), findsNothing);
+      expect(inCard('econfirm', find.byIcon(Icons.verified_rounded)), findsNothing);
+      expect(inCard('econfirm', find.text('E')), findsOneWidget, reason: 'its initial');
+    });
+
+    // "Open Kenya Escrow" came out as "Open Kenya ..." in half a phone's width
+    // (seen on a phone, 2026-12-06). The test font's letters are a full em wide, so
+    // whether a label fits is not something a widget test can measure: what it
+    // can say is that no service's name is in the button any more.
+    testWidgets("the site button doesn't carry the service's name, which cut it short", (tester) async {
+      await openLive(tester);
+      for (final p in live.providers) {
+        await scrollTo(tester, find.byKey(ValueKey('open-${p.id}')));
+        final button = find.byKey(ValueKey('open-${p.id}'));
+        expect(find.descendant(of: button, matching: find.text('Open site')), findsOneWidget, reason: p.name);
+        expect(find.descendant(of: button, matching: find.textContaining(p.name)), findsNothing, reason: p.name);
+      }
+    });
+
+    testWidgets("How a deal works opens the service's own steps, and closes again", (tester) async {
+      await openLive(tester);
+      await scrollTo(tester, find.byKey(const ValueKey('how-it-works-kenyaescrow')));
+      await tester.ensureVisible(find.byKey(const ValueKey('how-it-works-kenyaescrow')));
+      await tester.pump();
+      expect(find.text('Its site describes release as controlled by the buyer.'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('how-it-works-kenyaescrow')));
+      await tester.pump();
+      expect(find.text('RELEASING THE MONEY'), findsOneWidget);
+      expect(find.text('Its site describes release as controlled by the buyer.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('how-it-works-kenyaescrow')));
+      await tester.pump();
+      expect(find.text('Its site describes release as controlled by the buyer.'), findsNothing);
+    });
+
+    testWidgets('each rule and tip leads with its point in bold', (tester) async {
+      await openLive(tester);
+      await scrollTo(tester, find.textContaining('Buyers: pay the escrow service'));
+      final rule = tester.widget<Text>(find.textContaining('Buyers: pay the escrow service'));
+      final lead = (rule.textSpan! as TextSpan).children!.first as TextSpan;
+      expect(lead.text, 'Buyers: pay the escrow service, never the seller. ');
+      expect(lead.style!.fontWeight, FontWeight.w700);
+      // Every word is still there, in order.
+      expect(rule.textSpan!.toPlainText(), live.escrowRules[1]);
+
+      await scrollTo(tester, find.textContaining('Land: do an official search'));
+      final tip = tester.widget<Text>(find.textContaining('Land: do an official search'));
+      expect(((tip.textSpan! as TextSpan).children!.first as TextSpan).text, 'Land: ');
+      expect(tip.textSpan!.toPlainText(), live.advice[1]);
+    });
+
+    testWidgets("the notice is in the Independent services box, the screen's last word", (tester) async {
+      await openLive(tester);
+      await scrollTo(tester, find.byKey(const Key('disclosure-box')));
+      expect(find.descendant(of: find.byKey(const Key('disclosure-box')),
+          matching: find.textContaining('Broka does not operate these escrow services')), findsOneWidget);
+    });
+
+    test('a rule is split after its first sentence, a tip also after a short label - or not at all', () {
+      expect(leadOf('Open it yourself. Never use a link.'), ('Open it yourself.', 'Never use a link.'));
+      expect(leadOf('Collecting in person? Meet in a busy place.'), ('Collecting in person?', 'Meet in a busy place.'));
+      // A label only where asked for, and only a short one.
+      expect(leadOf('Car: do an NTSA search. Then pay.'), ('Car: do an NTSA search.', 'Then pay.'));
+      expect(leadOf('Car: do an NTSA search. Then pay.', labels: true), ('Car:', 'do an NTSA search. Then pay.'));
+      expect(leadOf('Keep the conversation and the M-Pesa message: you will need them.', labels: true),
+          ('', 'Keep the conversation and the M-Pesa message: you will need them.'));
+      // One sentence is all lead or none: it is shown whole.
+      expect(leadOf("Never send a deposit to 'hold' an item."), ('', "Never send a deposit to 'hold' an item."));
+      expect(leadOf('M-Pesa tops out at KES 250,000, so use a bank.'), ('', 'M-Pesa tops out at KES 250,000, so use a bank.'));
     });
 
     testWidgets('offline, it says the list is unavailable instead of showing a stale one', (tester) async {
@@ -227,6 +401,9 @@ void main() {
     testWidgets('it leads to the comparison of fees, limits and protection', (tester) async {
       await tester.pumpWidget(MaterialApp(home: EscrowServicesScreen(repository: _FakeSafePayment(full))));
       await tester.pump(const Duration(seconds: 1));
+      // Under the explainer and the hero (on this 800x600 test view the card is
+      // as wide as the window, so the button starts below what is built).
+      await scrollTo(tester, find.byKey(const Key('open-comparison')));
       expect(find.byKey(const Key('open-comparison')), findsOneWidget);
       expect(find.text('Compare fees, limits and protection'), findsOneWidget);
     });

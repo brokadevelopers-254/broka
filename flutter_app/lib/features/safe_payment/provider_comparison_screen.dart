@@ -27,6 +27,7 @@ import 'package:flutter/services.dart';
 import '../../core/utils/result.dart';
 import '../../main.dart';
 import '../../widgets/chat_ambient_background.dart';
+import 'escrow_explainer_card.dart';
 import 'provider_detail_screen.dart';
 import 'provider_directory.dart';
 import 'provider_directory_repository.dart';
@@ -160,6 +161,12 @@ class _ProviderComparisonScreenState extends State<ProviderComparisonScreen> {
               const SizedBox(height: 14),
               if (dir != null && dir.fromCache) _SavedCopyBanner(directory: dir, now: _now()),
               if (_error != null) _ErrorBanner(message: _error!, hasList: dir != null),
+              // The explainer (escrow_explainer_card.dart) after the notice,
+              // which stays first, and before the figures: it plays here.
+              // Keyed: a banner above it comes and goes with each fetch, and
+              // an unkeyed child of this list is matched by position - a
+              // playing video would be thrown away and rebuilt as a picture.
+              const EscrowExplainerCard(key: ValueKey('escrow-explainer'), margin: EdgeInsets.only(bottom: 14)),
               _Calculator(
                 controller: _amount,
                 payout: _payout,

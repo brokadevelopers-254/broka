@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 
 import '../../main.dart';
 import '../../widgets/chat_ambient_background.dart';
+import 'escrow_explainer_card.dart';
 import 'provider_directory.dart';
 import 'provider_widgets.dart';
 
@@ -102,6 +103,11 @@ class ProviderDetailScreen extends StatelessWidget {
               FactRow('Transaction types', _list(c['category_labels'])),
               for (final t in notable) WarningLine(t),
             ]),
+
+            // The explainer (escrow_explainer_card.dart): who the provider is
+            // first, then how escrow works, before its fees and rules. It
+            // plays here.
+            const EscrowExplainerCard(margin: EdgeInsets.only(bottom: 12)),
 
             _Section('2', 'Fees and charges', [
               FactRow('What it publishes', p.summaries['fees'] ?? p.feeSummary),
