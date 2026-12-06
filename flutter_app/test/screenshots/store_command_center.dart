@@ -282,7 +282,7 @@ void main() {
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: _appTheme(),
-        home: StoreOrderScreen(orderId: 'o1', repo: StoresRepository(client: client)),
+        home: StoreOrderScreen(orderId: 'o1', repo: StoresRepository(client: client), animateBackground: false),
       ),
     ));
     await tester.pumpAndSettle();

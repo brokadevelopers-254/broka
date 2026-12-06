@@ -16,6 +16,12 @@
 // BROKA records what each side reports about paying and never receives,
 // holds or checks the money, so every payment line here says who reported
 // it and that BROKA did not verify it.
+//
+// 2026-12-06: it wears My Store's page now - the constellation with BROKA's
+// violet washing down from the top, and the command centre's bar - instead
+// of the plain black it was the only order screen left on. Its questions are
+// the orders popup's lit panel (_OrderDialog) rather than the platform's grey
+// AlertDialog, and each section says what it is with an icon.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,7 +29,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/utils/result.dart';
 import '../../../main.dart' show BrokaColors;
+import '../../../theme/motion.dart';
 import '../../../utils/price_format.dart';
+import '../../../widgets/collapsing_screen_header.dart' show BrokaHeaderButton;
+import '../../../widgets/constellation_background.dart';
 import '../data/repositories/stores_repository.dart';
 import '../domain/models/store_order.dart';
 import 'command_center/command_center.dart';
@@ -34,13 +43,69 @@ import 'widgets/store_performance.dart' show storeSourceLabel;
 const _maxQuantity = 1000;
 
 class StoreOrderScreen extends StatefulWidget {
-  const StoreOrderScreen({super.key, required this.orderId, this.repo});
+  const StoreOrderScreen({super.key, required this.orderId, this.repo, this.animateBackground = true});
 
   final String orderId;
   final StoresRepository? repo;
 
+  /// The constellation's motion and every other ambient loop here
+  /// (CcMotionScope). Off in widget tests, where a loop that never ends
+  /// makes pumpAndSettle time out; My Store passes its own setting on.
+  final bool animateBackground;
+
   @override
   State<StoreOrderScreen> createState() => _StoreOrderScreenState();
+}
+
+/// The page every order screen sits on: My Store's (my_store_screen.dart) -
+/// the constellation, with BROKA's violet washing down from the top. The
+/// panels are opaque, so the stars show between them, never behind words.
+class _OrderPage extends StatelessWidget {
+  const _OrderPage({required this.animate, required this.child});
+  final bool animate;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CcMotionScope(
+        ambient: animate,
+        child: Scaffold(
+          backgroundColor: BrokaColors.bg,
+          body: ConstellationBackground(
+            animate: animate && !BrokaMotion.reduced(context),
+            child: DecoratedBox(
+              decoration: BoxDecoration(gradient: CcGradients.wash),
+              child: child,
+            ),
+          ),
+        ),
+      );
+}
+
+/// The bar across the top of an order screen: back, and the title in
+/// BROKA's gradient and light - My Store's bar (CcCommandBar).
+class _OrderBar extends StatelessWidget {
+  const _OrderBar({required this.title, this.subtitle, this.actions = const []});
+  final String title;
+  final String? subtitle;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => CcCommandBar(
+        // Back only where there is somewhere to go back to, as an AppBar has it.
+        leading: Navigator.of(context).canPop()
+            ? IconButton(
+                tooltip: 'Back',
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, color: CcColors.ink, size: 19),
+                onPressed: () => Navigator.of(context).maybePop(),
+              )
+            : null,
+        title: CcGradientText(title,
+            colors: const [CcColors.violet, CcColors.blue],
+            glow: CcColors.violet,
+            style: const TextStyle(fontSize: 19, height: 1.15, fontWeight: FontWeight.w900, letterSpacing: 0.3)),
+        subtitle: subtitle == null ? null : Text(subtitle!, style: CcText.caption.copyWith(color: CcColors.inkSoft)),
+        actions: actions,
+      );
 }
 
 class _StoreOrderScreenState extends State<StoreOrderScreen> {
@@ -94,29 +159,37 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
     }
   }
 
+  /// The order a question is about, under its title: which one, and its total.
+  _OrderSummary? get _summary {
+    final o = _order;
+    if (o == null) return null;
+    return (
+      label: o.reference.isEmpty ? 'This order' : 'Order ${o.reference}',
+      value: formatMinorKes(o.displayTotalMinor),
+    );
+  }
+
   Future<bool> _confirm({
     required String title,
     required String body,
     required String yes,
+    required IconData icon,
+    CcTone tone = CcTone.brand,
     bool danger = false,
   }) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (d) => AlertDialog(
-        backgroundColor: BrokaColors.bgMid,
-        title: Text(title, style: const TextStyle(color: BrokaColors.textHigh)),
-        content: Text(body, style: const TextStyle(color: BrokaColors.textMid, height: 1.45)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Not now')),
-          TextButton(
-            key: const Key('order-confirm-yes'),
-            onPressed: () => Navigator.pop(d, true),
-            child: Text(yes,
-                style: TextStyle(
-                    color: danger ? BrokaColors.danger : BrokaColors.gold,
-                    fontWeight: FontWeight.w700)),
-          ),
-        ],
+      barrierColor: Colors.black.withOpacity(0.6),
+      builder: (d) => _OrderDialog(
+        icon: icon,
+        tone: tone,
+        title: title,
+        body: body,
+        summary: _summary,
+        yes: yes,
+        yesKey: const Key('order-confirm-yes'),
+        danger: danger,
+        onYes: () => Navigator.pop(d, true),
       ),
     );
     return ok == true;
@@ -128,6 +201,9 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
     required String body,
     required String label,
     required String yes,
+    required IconData icon,
+    CcTone tone = CcTone.brand,
+    String? hint,
     bool mustAnswer = false,
     int minLength = 3,
     int maxLength = 300,
@@ -136,10 +212,15 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
   }) =>
       showDialog<String>(
         context: context,
+        barrierColor: Colors.black.withOpacity(0.6),
         builder: (_) => _TextPrompt(
+          icon: icon,
+          tone: tone,
           title: title,
           body: body,
+          summary: _summary,
           label: label,
+          hint: hint,
           yes: yes,
           mustAnswer: mustAnswer,
           minLength: minLength,
@@ -156,15 +237,17 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
     switch (action) {
       case StoreOrderAction.accept:
         final answer = await showDialog<_AcceptAnswer>(
-            context: context, builder: (_) => _AcceptDialog(order: o));
+            context: context,
+            barrierColor: Colors.black.withOpacity(0.6),
+            builder: (_) => _AcceptDialog(order: o, summary: _summary));
         if (answer == null || !mounted) return;
         await _run(
             () => _repo.acceptOrder(o.id,
                 deliveryFeeMinor: answer.deliveryFeeMinor, sellerNote: answer.note),
             'Accepted. The buyer confirms the final details next.');
       case StoreOrderAction.propose:
-        final proposal = await Navigator.of(context)
-            .push<_Proposal>(MaterialPageRoute(builder: (_) => _ProposeScreen(order: o)));
+        final proposal = await Navigator.of(context).push<_Proposal>(MaterialPageRoute(
+            builder: (_) => _ProposeScreen(order: o, animateBackground: widget.animateBackground)));
         if (proposal == null || !mounted) return;
         await _run(
             () => _repo.proposeOrderChanges(o.id,
@@ -175,9 +258,11 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
             'Changes sent. The buyer reviews them next.');
       case StoreOrderAction.decline:
         final reason = await _ask(
+          icon: Icons.do_not_disturb_on_rounded,
           title: 'Decline this order?',
           body: 'The request ends and the buyer is told at once, with your reason.',
           label: 'Why (the buyer sees this)',
+          hint: 'e.g. Out of stock until next week',
           yes: 'Decline order',
           mustAnswer: true,
           danger: true,
@@ -186,6 +271,7 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         await _run(() => _repo.declineOrder(o.id, reason), 'Order declined.');
       case StoreOrderAction.startPreparing:
         if (!await _confirm(
+          icon: Icons.inventory_rounded,
           title: 'Start preparing?',
           body: 'The buyer sees that you are preparing their order. From now on only you '
               'can cancel it, with a reason.',
@@ -194,24 +280,29 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         await _run(() => _repo.startPreparingOrder(o.id), 'Marked as being prepared.');
       case StoreOrderAction.markReady:
         final note = await _ask(
+          icon: Icons.storefront_rounded,
           title: 'Ready for collection?',
           body: 'The buyer is told it is ready. Say where and when to collect it, if you like.',
           label: 'Collection details (optional)',
+          hint: 'e.g. At the shop, from 9am tomorrow',
           yes: 'Mark ready',
         );
         if (note == null || !mounted) return;
         await _run(() => _repo.markOrderReady(o.id, note: note), 'The buyer has been told it is ready.');
       case StoreOrderAction.dispatch:
         final note = await _ask(
+          icon: Icons.local_shipping_rounded,
           title: 'Dispatch this order?',
           body: 'The buyer is told it is on its way. Add who is delivering it and when, if you like.',
           label: 'Delivery details (optional)',
+          hint: 'e.g. Our rider, arriving Friday afternoon',
           yes: 'Dispatch',
         );
         if (note == null || !mounted) return;
         await _run(() => _repo.dispatchOrder(o.id, note: note), 'Marked as on its way.');
       case StoreOrderAction.markDelivered:
         if (!await _confirm(
+          icon: Icons.where_to_vote_rounded,
           title: 'Report it delivered?',
           body: 'Only once the buyer has it. The buyer then confirms they received it, which '
               'completes the order.',
@@ -220,6 +311,7 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         await _run(() => _repo.markOrderDelivered(o.id), 'Reported delivered.');
       case StoreOrderAction.cancel:
         final reason = await _ask(
+          icon: Icons.block_rounded,
           title: 'Cancel this order?',
           body: o.isSeller
               ? 'The buyer is told at once, with your reason. Anything set aside for them is released.'
@@ -233,6 +325,8 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         await _run(() => _repo.cancelOrder(o.id, reason: reason), 'Order cancelled.');
       case StoreOrderAction.confirm:
         if (!await _confirm(
+          icon: Icons.check_circle_rounded,
+          tone: CcTone.success,
           title: 'Confirm this order?',
           body: 'You agree to buy it for $total'
               '${o.isDelivery ? ', delivered' : ', collected from the store'}. The store then '
@@ -242,6 +336,7 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         await _run(() => _repo.confirmOrder(o.id, o.revision), 'Confirmed. The store prepares it next.');
       case StoreOrderAction.rejectProposal:
         final note = await _ask(
+          icon: Icons.undo_rounded,
           title: "Reject the store's changes?",
           body: 'Your request goes back to the store as you sent it.',
           label: 'Tell the store why (optional)',
@@ -252,6 +347,8 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         await _run(() => _repo.rejectOrderProposal(o.id, note: note), 'Sent back to the store.');
       case StoreOrderAction.confirmReceived:
         if (!await _confirm(
+          icon: Icons.task_alt_rounded,
+          tone: CcTone.success,
           title: 'Did you receive everything?',
           body: 'Confirm only once you have it and it is as agreed. This completes the order.',
           yes: 'Yes, I have it',
@@ -259,6 +356,8 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         await _run(() => _repo.confirmOrderReceived(o.id), 'Order completed.');
       case StoreOrderAction.reportProblem:
         final note = await _ask(
+          icon: Icons.report_problem_rounded,
+          tone: CcTone.warning,
           title: 'Report a problem',
           body: 'The store is told at once. Say what is wrong.',
           label: 'What went wrong',
@@ -276,9 +375,12 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
   Future<void> _reportPayment(StoreOrder o, String kind) async {
     final copy = _reportCopy(kind);
     final reference = await _ask(
+      icon: Icons.payments_rounded,
+      tone: CcTone.info,
       title: copy.title,
       body: copy.body,
       label: 'Reference (optional) - never a PIN or password',
+      hint: 'e.g. an M-Pesa transaction code',
       yes: 'Record it',
       maxLength: 64,
     );
@@ -307,73 +409,95 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
   @override
   Widget build(BuildContext context) {
     final o = _order;
-    return Scaffold(
-      backgroundColor: BrokaColors.bg,
-      appBar: AppBar(
-        backgroundColor: BrokaColors.bg,
-        surfaceTintColor: Colors.transparent,
-        iconTheme: const IconThemeData(color: BrokaColors.textHigh),
-        title: Text(o == null || o.reference.isEmpty ? 'Order' : 'Order ${o.reference}',
-            style: const TextStyle(
-                color: BrokaColors.textHigh, fontWeight: FontWeight.w800, fontSize: 17)),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: _busy ? null : _load,
-          ),
-        ],
-        bottom: _busy
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2, color: BrokaColors.gold),
-              )
-            : null,
-      ),
-      body: o == null
-          ? Center(
-              child: _error == null
-                  ? const CircularProgressIndicator(color: CcColors.violet)
-                  : Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: CcPanel(
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          const CcIconBadge(icon: Icons.cloud_off_rounded, tone: CcTone.warning, size: 44),
-                          const SizedBox(height: 12),
-                          Text(_error!,
-                              key: const Key('order-load-error'),
-                              textAlign: TextAlign.center,
-                              style: CcText.body),
-                          const SizedBox(height: 6),
-                          TextButton(onPressed: _load, child: const Text('Try again')),
-                        ]),
-                      ),
-                    ),
-            )
-          : RefreshIndicator(
-              color: BrokaColors.gold,
-              onRefresh: _load,
-              child: ListView(
-                key: const Key('store-order-view'),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                children: [
-                  _statusCard(o),
-                  if (o.allowedActions.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _actions(o),
-                  ],
-                  if (_canMessage(o)) ...[
-                    const SizedBox(height: 10),
-                    _messageButton(o),
-                  ],
-                  const SizedBox(height: 16),
-                  _section('What was ordered', _items(o)),
-                  _section(o.isDelivery ? 'Delivery' : 'Collection', _handover(o)),
-                  if (!o.status.endedWithoutSale) _section('Payment', _payment(o)),
-                  _section('History', _history(o)),
-                ],
-              ),
+    // Whose order it is. Not who sent it, or the store's name to its buyer:
+    // the status card says those on its first line.
+    final who = o == null
+        ? null
+        : o.isSeller
+            ? (o.storeName == null ? 'An order for your store' : 'An order for ${o.storeName}')
+            : 'Your order';
+    return _OrderPage(
+      animate: widget.animateBackground,
+      child: Column(children: [
+        _OrderBar(
+          title: o == null || o.reference.isEmpty ? 'Order' : o.reference,
+          subtitle: who,
+          actions: [
+            BrokaHeaderButton(
+              tooltip: 'Refresh',
+              icon: Icons.refresh_rounded,
+              onTap: () {
+                if (!_busy) unawaited(_load());
+              },
             ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        // Working: a line of light under the bar, not a spinner over the order.
+        SizedBox(
+          height: 2,
+          child: _busy
+              ? const LinearProgressIndicator(
+                  minHeight: 2, color: CcColors.violet, backgroundColor: Colors.transparent)
+              : null,
+        ),
+        Expanded(
+          child: o == null
+              ? Center(
+                  child: _error == null
+                      ? const CircularProgressIndicator(color: CcColors.violet)
+                      : Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: CcPanel(
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              const CcIconBadge(icon: Icons.cloud_off_rounded, tone: CcTone.warning, size: 44),
+                              const SizedBox(height: 12),
+                              Text(_error!,
+                                  key: const Key('order-load-error'),
+                                  textAlign: TextAlign.center,
+                                  style: CcText.body),
+                              const SizedBox(height: 12),
+                              CcButton(
+                                label: 'Try again',
+                                icon: Icons.refresh_rounded,
+                                kind: CcButtonKind.secondary,
+                                compact: true,
+                                onPressed: _load,
+                              ),
+                            ]),
+                          ),
+                        ),
+                )
+              : RefreshIndicator(
+                  color: CcColors.violet,
+                  backgroundColor: BrokaColors.bgCard,
+                  onRefresh: _load,
+                  child: ListView(
+                    key: const Key('store-order-view'),
+                    padding: EdgeInsets.fromLTRB(16, 10, 16, 32 + MediaQuery.paddingOf(context).bottom),
+                    children: [
+                      _statusCard(o),
+                      if (o.allowedActions.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        _actions(o),
+                      ],
+                      if (_canMessage(o)) ...[
+                        const SizedBox(height: 10),
+                        _messageButton(o),
+                      ],
+                      const SizedBox(height: 18),
+                      _section('What was ordered', Icons.receipt_long_rounded, _items(o)),
+                      _section(o.isDelivery ? 'Delivery' : 'Collection',
+                          o.isDelivery ? Icons.local_shipping_rounded : Icons.storefront_rounded, _handover(o),
+                          tone: CcTone.info),
+                      if (!o.status.endedWithoutSale)
+                        _section('Payment', Icons.account_balance_wallet_rounded, _payment(o)),
+                      _section('History', Icons.history_rounded, _history(o), tone: CcTone.neutral),
+                    ],
+                  ),
+                ),
+        ),
+      ]),
     );
   }
 
@@ -594,15 +718,36 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         _ => null,
       };
 
-  Widget _section(String title, List<Widget> children) => Padding(
+  /// A section's panel: what it is about in a badge, its title, and a
+  /// hairline under them before the content.
+  Widget _section(String title, IconData icon, List<Widget> children, {CcTone tone = CcTone.brand}) => Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: CcPanel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: CcText.titleSmall),
+            Row(children: [
+              CcIconBadge(icon: icon, tone: tone, size: 32),
+              const SizedBox(width: 10),
+              Expanded(child: Text(title, style: CcText.title)),
+            ]),
             const SizedBox(height: 12),
+            const Divider(height: 1, thickness: 1, color: CcColors.hairline),
+            const SizedBox(height: 14),
             ...children,
           ]),
         ),
+      );
+
+  /// A fact with what it is about at a glance: an address, a phone, a note.
+  Widget _fact(IconData icon, String text, {Color color = CcColors.inkSoft}) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 16, color: CcColors.inkFaint),
+          ),
+          const SizedBox(width: 9),
+          Expanded(child: Text(text, style: CcText.body.copyWith(fontSize: 13, color: color, height: 1.4))),
+        ]),
       );
 
   List<Widget> _items(StoreOrder o) {
@@ -620,17 +765,27 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
             : 'At listed prices';
     return [
       for (final i in o.items) _itemRow(o, i),
-      const Divider(color: BrokaColors.border, height: 20),
-      _amountRow(o.sellerSubtotalMinor != null ? 'Subtotal' : 'Subtotal at listed prices',
-          formatMinorKes(o.sellerSubtotalMinor ?? o.requestedSubtotalMinor)),
-      _amountRow('Delivery', delivery),
-      _amountRow(totalLabel, formatMinorKes(o.displayTotalMinor),
-          strong: true, key: const Key('order-total')),
+      const SizedBox(height: 4),
+      // The figures in a well, as the store card's sit: the total last and
+      // in the price colour.
+      CcTile(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(children: [
+          _amountRow(o.sellerSubtotalMinor != null ? 'Subtotal' : 'Subtotal at listed prices',
+              formatMinorKes(o.sellerSubtotalMinor ?? o.requestedSubtotalMinor)),
+          _amountRow('Delivery', delivery),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 6),
+            child: Divider(height: 1, thickness: 1, color: CcColors.hairline),
+          ),
+          _amountRow(totalLabel, formatMinorKes(o.displayTotalMinor),
+              strong: true, key: const Key('order-total')),
+        ]),
+      ),
       if (!o.isFinal && !o.status.endedWithoutSale)
         const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text('Not final until the buyer confirms the details.',
-              style: TextStyle(color: BrokaColors.textMid, fontSize: 12)),
+          padding: EdgeInsets.only(top: 8, left: 2),
+          child: Text('Not final until the buyer confirms the details.', style: CcText.caption),
         ),
     ];
   }
@@ -644,21 +799,25 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         : formatMinorKes(i.unitPriceMinor);
     return Padding(
       key: Key('order-item-${i.id}'),
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CcIconBadge(
+          icon: i.removed ? Icons.remove_shopping_cart_rounded : Icons.inventory_2_rounded,
+          tone: i.removed ? CcTone.danger : (i.changed ? CcTone.warning : CcTone.neutral),
+          size: 34,
+        ),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(i.name,
-                style: const TextStyle(
-                    color: BrokaColors.textHigh, fontWeight: FontWeight.w600, fontSize: 13.5)),
+            Text(i.name, style: CcText.bodyStrong.copyWith(fontSize: 14)),
             const SizedBox(height: 2),
             if (i.removed)
               const Text("Not available - the store can't supply it",
-                  style: TextStyle(color: BrokaColors.danger, fontSize: 12))
+                  style: TextStyle(color: CcColors.dangerInk, fontSize: 12))
             else
               Text('$quantity × $price${i.priceUnit != null ? ' / ${i.priceUnit}' : ''}',
-                  style: TextStyle(
-                      color: i.changed ? BrokaColors.warning : BrokaColors.textMid, fontSize: 12)),
+                  style: CcText.figures(TextStyle(
+                      color: i.changed ? CcColors.warningInk : CcColors.inkMuted, fontSize: 12))),
             // Every product's count, counted by the store or not; on hand
             // only where the store keeps one.
             if (o.isSeller && (i.stockTracked || i.stockAvailable != null))
@@ -673,21 +832,20 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
           ]),
         ),
         const SizedBox(width: 10),
-        Text(formatMinorKes(i.lineTotalMinor),
-            style: const TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w700)),
+        Text(formatMinorKes(i.lineTotalMinor), style: CcText.figures(CcText.titleSmall)),
       ]),
     );
   }
 
   Widget _amountRow(String label, String value, {bool strong = false, Key? key}) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             flex: 3,
             child: Text(label,
-                style: TextStyle(
-                    color: strong ? BrokaColors.textHigh : BrokaColors.textMid,
-                    fontWeight: strong ? FontWeight.w800 : FontWeight.w500)),
+                style: strong
+                    ? CcText.titleSmall.copyWith(fontSize: 15)
+                    : CcText.body.copyWith(color: CcColors.inkMuted, fontSize: 13.5)),
           ),
           const SizedBox(width: 12),
           // A long value ("To be confirmed by the store") wraps under itself
@@ -699,45 +857,55 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
             child: Text(value,
                 key: key,
                 textAlign: TextAlign.right,
-                style: TextStyle(
-                    color: BrokaColors.textHigh,
-                    fontWeight: strong ? FontWeight.w800 : FontWeight.w600)),
+                style: strong
+                    ? CcText.price.copyWith(fontSize: 17)
+                    : CcText.figures(CcText.bodyStrong.copyWith(fontSize: 13.5))),
           ),
         ]),
       );
 
   List<Widget> _handover(StoreOrder o) {
-    const style = TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.4);
     return [
       if (o.fulfilment != o.requestedFulfilment)
-        Text(
+        _fact(Icons.swap_horiz_rounded,
             'The buyer asked for ${o.requestedFulfilment}; the store offers ${o.fulfilment}.',
-            style: const TextStyle(color: BrokaColors.warning, fontSize: 12.5)),
-      if (o.address != null) Text('To: ${o.address}', style: style),
-      if (o.contactPhone != null) Text('Phone: ${o.contactPhone}', style: style),
-      if (o.buyerNote != null) Text("Buyer's note: ${o.buyerNote}", style: style),
-      if (o.fulfilmentNote != null) Text('Handover: ${o.fulfilmentNote}', style: style),
-      if (o.dispatchNote != null) Text('Dispatch: ${o.dispatchNote}', style: style),
+            color: CcColors.warningInk),
+      if (o.address != null) _fact(Icons.place_rounded, 'To: ${o.address}'),
+      if (o.contactPhone != null) _fact(Icons.phone_rounded, 'Phone: ${o.contactPhone}'),
+      if (o.buyerNote != null) _fact(Icons.sticky_note_2_outlined, "Buyer's note: ${o.buyerNote}"),
+      if (o.fulfilmentNote != null) _fact(Icons.handshake_outlined, 'Handover: ${o.fulfilmentNote}'),
+      if (o.dispatchNote != null) _fact(Icons.local_shipping_outlined, 'Dispatch: ${o.dispatchNote}'),
       if (o.address == null &&
           o.contactPhone == null &&
           o.buyerNote == null &&
           o.fulfilmentNote == null &&
           o.dispatchNote == null)
-        Text(o.isDelivery ? 'No details yet.' : 'Collected from the store.', style: style),
+        _fact(o.isDelivery ? Icons.schedule_rounded : Icons.storefront_rounded,
+            o.isDelivery ? 'No details yet.' : 'Collected from the store.'),
     ];
   }
 
   List<Widget> _payment(StoreOrder o) {
     final p = o.payment;
-    const small = TextStyle(color: BrokaColors.textMid, fontSize: 12, height: 1.4);
+    final small = CcText.caption.copyWith(color: CcColors.inkSoft, height: 1.45);
     return [
-      if (p.notice.isNotEmpty) Text(p.notice, key: const Key('order-payment-notice'), style: small),
-      const SizedBox(height: 8),
+      // BROKA's notice first, as a notice and not a footnote: it does not
+      // receive, hold or check the money.
+      if (p.notice.isNotEmpty) CcNotice(key: const Key('order-payment-notice'), text: p.notice),
+      const SizedBox(height: 12),
       if (p.arrangementLabel != null)
-        Text(
-          p.providerName != null ? '${p.arrangementLabel} - ${p.providerName}' : p.arrangementLabel!,
-          style: const TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w700),
-        )
+        Row(children: [
+          // Not a shield or a tick: those read as "checked by BROKA", and
+          // BROKA checks nothing about a payment.
+          const Icon(Icons.payments_outlined, size: 17, color: CcColors.inkMuted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              p.providerName != null ? '${p.arrangementLabel} - ${p.providerName}' : p.arrangementLabel!,
+              style: CcText.bodyStrong,
+            ),
+          ),
+        ])
       else
         Text(
             o.isSeller
@@ -745,7 +913,7 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
                 : 'You have not chosen how to pay yet.',
             style: small),
       if (p.providerNotice != null) ...[
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Text(p.providerNotice!, style: small),
       ],
       if (p.providerDomain != null) ...[
@@ -753,56 +921,79 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         Text("Its official website: ${p.providerDomain}", style: small),
       ],
       if (p.summaryLabel.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        Text(
-          p.statusNote != null ? '${p.summaryLabel} · ${p.statusNote}' : p.summaryLabel,
-          key: const Key('order-payment-summary'),
-          style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5),
-        ),
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(Icons.pending_outlined, size: 16, color: CcColors.inkMuted),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              p.statusNote != null ? '${p.summaryLabel} · ${p.statusNote}' : p.summaryLabel,
+              key: const Key('order-payment-summary'),
+              style: CcText.body.copyWith(color: CcColors.ink, fontSize: 13),
+            ),
+          ),
+        ]),
       ],
       for (final r in p.reports)
         Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(r.label,
-                style: const TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w600)),
-            Text(
-              [
-                _reportedBy(o, r),
-                if (r.createdAt != null) formatOrderWhen(r.createdAt),
-                'not verified by BROKA',
-                if (r.reference != null) 'reference ${r.reference}',
-              ].join(' · '),
-              style: small,
-            ),
-          ]),
+          padding: const EdgeInsets.only(top: 10),
+          child: CcTile(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const CcIconBadge(icon: Icons.receipt_rounded, tone: CcTone.neutral, size: 30),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(r.label, style: CcText.bodyStrong.copyWith(fontSize: 13.5)),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      _reportedBy(o, r),
+                      if (r.createdAt != null) formatOrderWhen(r.createdAt),
+                      'not verified by BROKA',
+                      if (r.reference != null) 'reference ${r.reference}',
+                    ].join(' · '),
+                    style: small,
+                  ),
+                ]),
+              ),
+            ]),
+          ),
         ),
       if (p.allowedReports.isNotEmpty) ...[
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final kind in p.allowedReports)
-            OutlinedButton(
+            CcButton(
               key: Key('order-report-$kind'),
+              label: _reportCopy(kind).button,
+              icon: Icons.payments_outlined,
+              kind: CcButtonKind.secondary,
+              compact: true,
               onPressed: _busy ? null : () => _reportPayment(o, kind),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: BrokaColors.textHigh,
-                side: const BorderSide(color: BrokaColors.border),
-              ),
-              child: Text(_reportCopy(kind).button),
             ),
         ]),
       ],
       if (!o.isSeller && p.arrangement == null && o.open) ...[
-        const SizedBox(height: 10),
-        const Text(
+        const SizedBox(height: 12),
+        Text(
           "Choose how you pay - directly, or through an independent escrow service - on this "
           "order's page on the web.",
           style: small,
         ),
-        TextButton(
-          key: const Key('order-open-web'),
-          onPressed: () => _openOnWeb(o),
-          child: const Text('Open the order on the web'),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: CcButton(
+            key: const Key('order-open-web'),
+            label: 'Open the order on the web',
+            icon: Icons.open_in_new_rounded,
+            kind: CcButtonKind.ghost,
+            compact: true,
+            onPressed: () => _openOnWeb(o),
+          ),
         ),
       ],
     ];
@@ -832,6 +1023,7 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
                     shape: BoxShape.circle,
                     color: i == 0 ? CcColors.violet : CcColors.raised,
                     border: Border.all(color: i == 0 ? CcColors.violetInk : CcColors.hairlineStrong),
+                    boxShadow: i == 0 ? [BoxShadow(color: CcColors.violet.withOpacity(0.6), blurRadius: 8)] : null,
                   ),
                 ),
                 if (i < events.length - 1)
@@ -891,12 +1083,191 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         ),
     };
 
+/// Which order a question is about, and its total, as the dialog shows it.
+typedef _OrderSummary = ({String label, String value});
+
+/// The panel every question on an order is asked in - the orders popup's
+/// (order_attention_dialog.dart): lit glass over the dimmed order, what the
+/// step is in a badge beside the question, the order it is about, the
+/// consequence in a sentence, and one way on with "Not now" under it. These
+/// were the platform's AlertDialog: a flat grey box and two text links, the
+/// one plain thing on the order.
+class _OrderDialog extends StatelessWidget {
+  const _OrderDialog({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.yes,
+    required this.yesKey,
+    required this.onYes,
+    this.tone = CcTone.brand,
+    this.danger = false,
+    this.summary,
+    this.children = const [],
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+  final String yes;
+  final Key yesKey;
+  final VoidCallback onYes;
+  final CcTone tone;
+
+  /// Declining, cancelling, rejecting: the panel and the button in red.
+  final bool danger;
+  final _OrderSummary? summary;
+
+  /// The fields, between the sentence and the buttons.
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = danger ? CcTone.danger : tone;
+    final s = summary;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: CcPanel(
+        tone: t,
+        toneStrength: 0.9,
+        glow: true,
+        radius: CcRadius.xl,
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              CcIconBadge(icon: icon, tone: t, size: 46),
+              const SizedBox(width: 14),
+              Expanded(child: Text(title, style: CcText.headline.copyWith(fontSize: 20))),
+            ]),
+            if (s != null) ...[
+              const SizedBox(height: 14),
+              CcTile(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(children: [
+                  const Icon(Icons.receipt_long_rounded, size: 16, color: CcColors.inkMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(s.label,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: CcText.caption.copyWith(color: CcColors.inkSoft)),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(s.value, style: CcText.price),
+                ]),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Text(body, style: CcText.body),
+            ...children,
+            const SizedBox(height: 20),
+            CcButton(
+              key: yesKey,
+              label: yes,
+              icon: icon,
+              kind: danger ? CcButtonKind.danger : CcButtonKind.primary,
+              expand: true,
+              onPressed: onYes,
+            ),
+            const SizedBox(height: 2),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: TextButton.styleFrom(foregroundColor: CcColors.inkSoft, minimumSize: const Size(0, 44)),
+              child: const Text('Not now'),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A field in an order's question: its label above it, so a long one
+/// ("Delivery charge in KES (optional)") is never cut short inside the box,
+/// on the command centre's sunken fill with a violet edge while typing.
+class _OrderField extends StatelessWidget {
+  const _OrderField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.hint,
+    this.problem,
+    this.maxLength,
+    this.multiline = false,
+    this.prefix,
+    this.helper,
+    this.keyboardType,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String? hint;
+  final String? problem;
+  final int? maxLength;
+  final bool multiline;
+  final String? prefix;
+  final String? helper;
+  final TextInputType? keyboardType;
+
+  @override
+  Widget build(BuildContext context) {
+    OutlineInputBorder edge(Color color, [double width = 1]) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CcRadius.md),
+          borderSide: BorderSide(color: color, width: width),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 7),
+          child: Text(label, style: CcText.caption.copyWith(color: CcColors.ink, fontWeight: FontWeight.w700)),
+        ),
+        TextField(
+          controller: controller,
+          maxLength: maxLength,
+          minLines: 1,
+          maxLines: multiline ? 4 : 1,
+          keyboardType: keyboardType ?? (multiline ? TextInputType.multiline : null),
+          style: CcText.body.copyWith(color: CcColors.ink, fontSize: 14.5),
+          cursorColor: CcColors.violetInk,
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: CcText.body.copyWith(color: CcColors.inkFaint, fontSize: 14),
+            prefixText: prefix,
+            prefixStyle: CcText.bodyStrong.copyWith(color: CcColors.inkMuted),
+            helperText: helper,
+            helperStyle: CcText.caption,
+            errorText: problem,
+            errorStyle: const TextStyle(color: CcColors.dangerInk, fontSize: 12),
+            errorMaxLines: 3,
+            counterStyle: CcText.micro.copyWith(color: CcColors.inkFaint),
+            filled: true,
+            fillColor: CcColors.sunken,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            border: edge(CcColors.hairlineStrong),
+            enabledBorder: edge(CcColors.hairlineStrong),
+            focusedBorder: edge(CcColors.violet, 1.4),
+            errorBorder: edge(CcColors.danger),
+            focusedErrorBorder: edge(CcColors.danger, 1.4),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 /// A dialog with one text field: the text ('' when left empty), or null.
 class _TextPrompt extends StatefulWidget {
   const _TextPrompt({
+    required this.icon,
+    required this.tone,
     required this.title,
     required this.body,
+    required this.summary,
     required this.label,
+    required this.hint,
     required this.yes,
     required this.mustAnswer,
     required this.minLength,
@@ -905,9 +1276,13 @@ class _TextPrompt extends StatefulWidget {
     required this.danger,
   });
 
+  final IconData icon;
+  final CcTone tone;
   final String title;
   final String body;
+  final _OrderSummary? summary;
   final String label;
+  final String? hint;
   final String yes;
   final bool mustAnswer;
   final int minLength;
@@ -939,36 +1314,25 @@ class _TextPromptState extends State<_TextPrompt> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        backgroundColor: BrokaColors.bgMid,
-        scrollable: true,
-        title: Text(widget.title, style: const TextStyle(color: BrokaColors.textHigh)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.body, style: const TextStyle(color: BrokaColors.textMid, height: 1.45)),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('order-prompt-field'),
-              controller: _text,
-              maxLength: widget.maxLength,
-              minLines: 1,
-              maxLines: 3,
-              style: const TextStyle(color: BrokaColors.textHigh),
-              decoration: InputDecoration(labelText: widget.label, errorText: _problem),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Not now')),
-          TextButton(
-            key: const Key('order-prompt-yes'),
-            onPressed: _submit,
-            child: Text(widget.yes,
-                style: TextStyle(
-                    color: widget.danger ? BrokaColors.danger : BrokaColors.gold,
-                    fontWeight: FontWeight.w700)),
+  Widget build(BuildContext context) => _OrderDialog(
+        icon: widget.icon,
+        tone: widget.tone,
+        title: widget.title,
+        body: widget.body,
+        summary: widget.summary,
+        yes: widget.yes,
+        yesKey: const Key('order-prompt-yes'),
+        danger: widget.danger,
+        onYes: _submit,
+        children: [
+          _OrderField(
+            key: const Key('order-prompt-field'),
+            label: widget.label,
+            hint: widget.hint,
+            controller: _text,
+            maxLength: widget.maxLength,
+            multiline: true,
+            problem: _problem,
           ),
         ],
       );
@@ -982,8 +1346,9 @@ class _AcceptAnswer {
 
 /// Accepting as the buyer asked: an optional delivery charge and note.
 class _AcceptDialog extends StatefulWidget {
-  const _AcceptDialog({required this.order});
+  const _AcceptDialog({required this.order, this.summary});
   final StoreOrder order;
+  final _OrderSummary? summary;
 
   @override
   State<_AcceptDialog> createState() => _AcceptDialogState();
@@ -1018,53 +1383,37 @@ class _AcceptDialogState extends State<_AcceptDialog> {
   @override
   Widget build(BuildContext context) {
     final o = widget.order;
-    return AlertDialog(
-      backgroundColor: BrokaColors.bgMid,
-      scrollable: true,
-      title: const Text('Accept this order?', style: TextStyle(color: BrokaColors.textHigh)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'You can supply everything as the buyer asked, for '
-            '${formatMinorKes(o.requestedSubtotalMinor)}'
-            '${o.isDelivery ? ' plus any delivery charge' : ''}. The buyer confirms the final '
-            'details next, and stock you count is set aside for them meanwhile.',
-            style: const TextStyle(color: BrokaColors.textMid, height: 1.45),
+    return _OrderDialog(
+      icon: Icons.check_circle_rounded,
+      tone: CcTone.success,
+      title: 'Accept this order?',
+      body: 'You can supply everything as the buyer asked, for '
+          '${formatMinorKes(o.requestedSubtotalMinor)}'
+          '${o.isDelivery ? ' plus any delivery charge' : ''}. The buyer confirms the final '
+          'details next, and stock you count is set aside for them meanwhile.',
+      summary: widget.summary,
+      yes: 'Accept order',
+      yesKey: const Key('accept-yes'),
+      onYes: _submit,
+      children: [
+        if (o.isDelivery)
+          _OrderField(
+            key: const Key('accept-delivery-fee'),
+            label: 'Delivery charge (optional)',
+            prefix: 'KES ',
+            hint: '0',
+            helper: 'Leave it empty for no charge.',
+            controller: _fee,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            problem: _feeProblem,
           ),
-          if (o.isDelivery) ...[
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('accept-delivery-fee'),
-              controller: _fee,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(color: BrokaColors.textHigh),
-              decoration: InputDecoration(
-                labelText: 'Delivery charge in KES (optional)',
-                errorText: _feeProblem,
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('accept-note'),
-            controller: _note,
-            maxLength: 500,
-            minLines: 1,
-            maxLines: 3,
-            style: const TextStyle(color: BrokaColors.textHigh),
-            decoration: const InputDecoration(labelText: 'Note to the buyer (optional)'),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Not now')),
-        TextButton(
-          key: const Key('accept-yes'),
-          onPressed: _submit,
-          child: const Text('Accept order',
-              style: TextStyle(color: BrokaColors.gold, fontWeight: FontWeight.w700)),
+        _OrderField(
+          key: const Key('accept-note'),
+          label: 'Note to the buyer (optional)',
+          hint: 'e.g. Delivered within 2 days of your confirmation',
+          controller: _note,
+          maxLength: 500,
+          multiline: true,
         ),
       ],
     );
@@ -1082,8 +1431,9 @@ class _Proposal {
 /// The store's changes: quantities (0 = can't supply), prices, how it is
 /// handed over, a delivery charge and a note. The buyer must accept them.
 class _ProposeScreen extends StatefulWidget {
-  const _ProposeScreen({required this.order});
+  const _ProposeScreen({required this.order, required this.animateBackground});
   final StoreOrder order;
+  final bool animateBackground;
 
   @override
   State<_ProposeScreen> createState() => _ProposeScreenState();
@@ -1156,19 +1506,24 @@ class _ProposeScreenState extends State<_ProposeScreen> {
     final order = widget.order;
     // Delivery needs an address the buyer gave; collection is always possible.
     final canDeliver = order.address != null;
+    // The order screen's own page and bar: it is a step of the same order.
+    return _OrderPage(
+      animate: widget.animateBackground,
+      child: Column(children: [
+        _OrderBar(
+          title: 'Propose changes',
+          subtitle: order.reference.isEmpty ? null : 'Order ${order.reference}',
+        ),
+        Expanded(child: _list(order, canDeliver)),
+      ]),
+    );
+  }
+
+  Widget _list(StoreOrder order, bool canDeliver) {
     const hint = TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.4);
-    return Scaffold(
-      backgroundColor: BrokaColors.bg,
-      appBar: AppBar(
-        backgroundColor: BrokaColors.bg,
-        surfaceTintColor: Colors.transparent,
-        iconTheme: const IconThemeData(color: BrokaColors.textHigh),
-        title: const Text('Propose changes',
-            style: TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w800, fontSize: 17)),
-      ),
-      body: ListView(
+    return ListView(
         key: const Key('propose-list'),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: EdgeInsets.fromLTRB(16, 12, 16, 32 + MediaQuery.paddingOf(context).bottom),
         children: [
           const Text(
             "Change what you can supply. The buyer sees every change and must accept it "
@@ -1265,17 +1620,16 @@ class _ProposeScreenState extends State<_ProposeScreen> {
                   key: const Key('propose-problem'),
                   style: const TextStyle(color: BrokaColors.danger, fontSize: 12.5)),
             ),
-          const SizedBox(height: 12),
-          FilledButton(
+          const SizedBox(height: 16),
+          CcButton(
             key: const Key('propose-send'),
+            label: 'Send the changes to the buyer',
+            icon: Icons.send_rounded,
+            expand: true,
             onPressed: _submit,
-            style: FilledButton.styleFrom(backgroundColor: BrokaColors.gold, foregroundColor: Colors.black),
-            child: const Text('Send the changes to the buyer',
-                style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
-      ),
-    );
+      );
   }
 }
 

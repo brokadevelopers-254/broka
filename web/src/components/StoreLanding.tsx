@@ -30,6 +30,7 @@ import { Price } from './Price'
 import { ProductCard } from './ProductCard'
 import { Stars } from './Stars'
 import styles from './store-landing.module.css'
+import { ZenoGuide } from './ZenoGuide'
 
 const HEX = /^#[0-9a-f]{6}$/i
 
@@ -342,6 +343,8 @@ export function StoreLanding({
               </Link>
             </div>
             <EscrowExplainerVideo note={`A ${ESCROW_EXPLAINER.length} video from BROKA. Watch it before you pay anyone.`} />
+            {/* ...and Zeno to walk them through it, on this page (ZenoGuide.tsx). */}
+            <ZenoGuide className={styles.escrowGuide} servicesHref={`${storeDetailsPath(store.slug)}#safety-title`} />
           </section>
         )}
 

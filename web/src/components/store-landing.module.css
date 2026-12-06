@@ -863,6 +863,14 @@
   font-size: clamp(26px, 3vw, 38px);
 }
 
+/* Zeno's button under the video: as wide as its words on a wide screen,
+   not the width of the page (ZenoGuide.module.css makes it full width). */
+.escrowEntry .escrowGuide {
+  width: auto;
+  min-width: min(100%, 380px);
+  margin-top: 18px;
+}
+
 .discovery {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

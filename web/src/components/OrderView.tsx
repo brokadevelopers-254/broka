@@ -9,6 +9,8 @@
 // an independent escrow provider the buyer opens on its own website. BROKA
 // records what the buyer and the store report and labels it that way; it
 // never receives, holds or checks the money, and this page never says it did.
+// Choosing escrow, the buyer can have Zeno walk them through the service they
+// pick, step by step, here on the page (ZenoGuide.tsx).
 //
 // The store the order is with is a card at the top - its page and its
 // messages one tap away - and each product links back to its page in that
@@ -34,6 +36,7 @@ import { productPath, storeMessagesPath, storePath } from '@/lib/links'
 import { orderReadPath, useOrderReads } from '@/lib/order-reads'
 import { refreshSession, useSession } from '@/lib/session-client'
 import { webFetch } from '@/lib/web-api'
+import { GUIDE_OPENERS, payingWith } from '@/lib/zeno-guide'
 
 import { Icon } from './Icon'
 import { NotificationOptIn } from './NotificationOptIn'
@@ -41,6 +44,7 @@ import { OrderStatusBadge } from './OrderStatusBadge'
 import styles from './orders.module.css'
 import { SignInPanel } from './SignInPanel'
 import { StoreAvatar } from './StoreAvatar'
+import { ZenoGuide } from './ZenoGuide'
 
 const POLL_MS = 30_000
 
@@ -516,6 +520,16 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
                   Open {payment.provider.name}&apos;s official website ({payment.provider.domain})
                 </a>
               )}
+              {/* The service they chose, once it can't be changed: its own
+                  steps. While it can, the guide is with the choice, below. */}
+              {payment.provider.name && !payment.can_choose && (
+                <ZenoGuide
+                  variant="inline"
+                  label={`Zeno, guide me through ${payment.provider.name}`}
+                  prompt={payingWith(payment.provider.name)}
+                  servicesHref="#payment-title"
+                />
+              )}
             </div>
           )}
           <p data-testid="payment-summary">
@@ -592,6 +606,15 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
                       {p.notToBeConfusedWith && <small className={styles.hint}>{p.notToBeConfusedWith}</small>}
                     </label>
                   ))}
+                  {/* Never used escrow? Zeno walks them through the service
+                      they picked, or helps them pick one (ZenoGuide.tsx).
+                      Keyed on the pick: another service is a new walkthrough. */}
+                  <ZenoGuide
+                    key={chosenProvider?.id ?? 'none'}
+                    prompt={chosenProvider ? payingWith(chosenProvider.name) : GUIDE_OPENERS.buying}
+                    label={chosenProvider ? `Zeno, guide me through ${chosenProvider.name}` : 'Let Zeno guide me, step by step'}
+                    servicesHref="#payment-title"
+                  />
                   <p className={styles.hint}>{escrow.disclaimer}</p>
                 </div>
               )}

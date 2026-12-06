@@ -262,6 +262,18 @@ the way back. A marker naming a service not on BROKA's list is ignored,
 and the only links it ever sends are the list's. The model asking for the
 `escrow` guide starts the walkthrough instead of a card.
 
+**On the web storefront (2026-12-06).** The same walkthrough runs on the
+store pages, with no account and no app: "Let Zeno guide me, step by step"
+in the escrow box (cart, product page, store details), on a store's home
+page and on both sides of an order (`web/src/components/ZenoGuide.tsx`),
+through `/api/stores/zeno/escrow` to `POST /zeno/escrow-guide/turn`. That
+endpoint is public and limited by the caller's address, so it never asks a
+model: it answers walkthrough steps and the written scam answers only
+(`service.escrow_guide_turn`). Anything else gets
+`escrow_walkthrough.off_script`, which says the guide only covers escrow on
+the website, then asks its last question again or, mid-step, lists what the
+service publishes about itself, with the way back to the step.
+
 While the app hides payments (2026-10-09; `ESCROW_GUIDANCE_ENABLED` off on
 the server, `payments_shown.dart` in the app) Zeno doesn't bring escrow up
 itself, recommend it at every agreed price or name a "Pay with escrow"

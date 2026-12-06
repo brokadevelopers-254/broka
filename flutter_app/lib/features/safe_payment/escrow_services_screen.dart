@@ -19,6 +19,14 @@
 // the provider's site: legacy_view in escrow_directory/projection.py), and
 // the card showed every one, so "M-Pesa escrow on WhatsApp" was on it twice.
 //
+// Later the same day it moved onto the app's own page: the constellation
+// with BROKA's violet washing down from the top, under the bar My Store and
+// the order screen wear, its panels the command centre's lit glass
+// (stores/presentation/command_center/). It had a chat's ambient sky and a
+// band of its own across the top, the one escrow screen that looked like
+// another app. Escrow keeps its green, as the light in the hero's corner and
+// on each step, and Zeno keeps BROKA's gradient.
+//
 // Everything about a service comes from GET /pricing/safe-payment, as the
 // service publishes it. Offline there is NO list of services - the app does not
 // carry one (SafePaymentInfo.offline): a list baked into a release named a
@@ -29,11 +37,18 @@
 import 'package:flutter/material.dart';
 
 import '../../main.dart';
-import '../../widgets/chat_ambient_background.dart';
+import '../../theme/motion.dart';
+import '../../widgets/constellation_background.dart';
+import '../stores/presentation/command_center/command_center.dart';
 import 'escrow_explainer_card.dart';
 import 'provider_comparison_screen.dart';
 import 'provider_widgets.dart';
 import 'safe_payment.dart';
+
+/// Escrow's own colour on these screens: the light on what is about the
+/// service, never on what is about BROKA.
+const Color _escrow = BrokaColors.neonGreen;
+const Color _escrowInk = CcColors.successInk;
 
 class EscrowServicesScreen extends StatefulWidget {
   const EscrowServicesScreen({super.key, this.repository, this.openUrl, this.onZeno});
@@ -69,83 +84,95 @@ class _EscrowServicesScreenState extends State<EscrowServicesScreen> {
     final providers = info.providers;
     final beats = info.howEscrowWorks.isNotEmpty ? info.howEscrowWorks : SafePaymentInfo.offline.howEscrowWorks;
     final rules = info.escrowRules.isNotEmpty ? info.escrowRules : SafePaymentInfo.offline.escrowRules;
-    return ChatAmbientBackground(
-      intensity: 0.85,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: BrokaColors.bg.withOpacity(0.55),
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          title: const Text('PAY WITH ESCROW',
-              style: TextStyle(fontSize: 13, letterSpacing: 1.5,
-                  fontWeight: FontWeight.w900, color: BrokaColors.textHigh)),
-          centerTitle: false,
-        ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-          children: [
-            // First, so all of it is on the first screen of any phone held
-            // upright, and it plays right here.
-            const EscrowExplainerCard(),
-            const SizedBox(height: 14),
-            _Hero(onBuyer: () => _zeno(zenoEscrowPrompt),
-                onSeller: () => _zeno('How do I get paid through escrow?'),
-                zenoHelp: info.zenoHelp),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              key: const Key('open-comparison'),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => ProviderComparisonScreen(openUrl: widget.openUrl, onZeno: widget.onZeno),
-              )),
-              icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-              label: const Text('Compare fees, limits and protection'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: BrokaColors.textHigh,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                side: BorderSide(color: BrokaColors.neonGreen.withOpacity(0.6)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    return Scaffold(
+      backgroundColor: BrokaColors.bg,
+      body: ConstellationBackground(
+        // Still under the OS reduce-motion setting.
+        animate: !BrokaMotion.reduced(context),
+        child: DecoratedBox(
+          decoration: BoxDecoration(gradient: CcGradients.wash),
+          child: Column(children: [
+            CcCommandBar(
+              leading: Navigator.of(context).canPop()
+                  ? IconButton(
+                      tooltip: 'Back',
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: CcColors.ink, size: 19),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    )
+                  : null,
+              title: const CcGradientText('Pay with escrow',
+                  colors: [CcColors.violet, CcColors.blue],
+                  glow: CcColors.violet,
+                  style: TextStyle(fontSize: 19, height: 1.15, fontWeight: FontWeight.w900, letterSpacing: 0.3)),
+              subtitle: Text('Independent services · Zeno guides you',
+                  style: CcText.caption.copyWith(color: CcColors.inkSoft)),
+            ),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(16, 6, 16, 40 + MediaQuery.paddingOf(context).bottom),
+                children: [
+                  // First, so all of it is on the first screen of any phone held
+                  // upright, and it plays right here.
+                  const EscrowExplainerCard(),
+                  const SizedBox(height: 16),
+                  _Hero(onBuyer: () => _zeno(zenoEscrowPrompt),
+                      onSeller: () => _zeno('How do I get paid through escrow?'),
+                      zenoHelp: info.zenoHelp),
+                  const SizedBox(height: 12),
+                  CcButton(
+                    key: const Key('open-comparison'),
+                    label: 'Compare fees, limits and protection',
+                    icon: Icons.compare_arrows_rounded,
+                    kind: CcButtonKind.secondary,
+                    expand: true,
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => ProviderComparisonScreen(openUrl: widget.openUrl, onZeno: widget.onZeno),
+                    )),
+                  ),
+                  const SizedBox(height: 28),
+                  // Not "How escrow works" again: that is the video's title, above.
+                  const _Heading('Escrow, step by step', eyebrow: 'How a deal goes'),
+                  _Steps(beats: beats),
+                  const SizedBox(height: 14),
+                  _RulesBox(rules: rules),
+                  const SizedBox(height: 28),
+                  _Heading(
+                    _loading ? 'Escrow services in Kenya…' : 'Escrow services in Kenya',
+                    eyebrow: 'Pick one together',
+                    sub: 'Pick one with the other person and agree it in the BROKA chat. Not sure which? '
+                        'Zeno helps you choose.',
+                  ),
+                  if (providers.isEmpty && !_loading)
+                    const Padding(
+                      key: Key('providers-unavailable'),
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: CcNotice(
+                        icon: Icons.cloud_off_rounded,
+                        tone: CcTone.warning,
+                        text: 'The list of escrow services could not be loaded just now. BROKA does not keep one '
+                            "on your phone that could be out of date. Connect to the internet and try again - and "
+                            "don't use an escrow link someone sends you in its place.",
+                      ),
+                    ),
+                  for (final p in providers)
+                    _ProviderCard(
+                      provider: p,
+                      onOpen: () => openEscrowSite(context, p.url, openUrl: widget.openUrl),
+                      onZeno: () => _zeno('Walk me through paying with ${p.name}'),
+                    ),
+                  if (info.advice.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const _Heading('More ways to stay safe', eyebrow: 'Good to know'),
+                    _AdviceBox(advice: info.advice),
+                  ],
+                  if (info.disclaimer.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    DisclosureBox(notice: info.disclaimer, compact: true),
+                  ],
+                ],
               ),
             ),
-            const SizedBox(height: 24),
-            // Not "How escrow works" again: that is the video's title, above.
-            const _Heading('Escrow, step by step'),
-            _Steps(beats: beats),
-            const SizedBox(height: 16),
-            _RulesBox(rules: rules),
-            const SizedBox(height: 24),
-            _Heading(
-              _loading ? 'Escrow services in Kenya…' : 'Escrow services in Kenya',
-              sub: 'Pick one with the other person and agree it in the BROKA chat. Not sure which? '
-                  'Zeno helps you choose.',
-            ),
-            if (providers.isEmpty && !_loading)
-              const Padding(
-                key: Key('providers-unavailable'),
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text(
-                  'The list of escrow services could not be loaded just now. BROKA does not keep one on your '
-                  "phone that could be out of date. Connect to the internet and try again - and don't use an "
-                  'escrow link someone sends you in its place.',
-                  style: TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.45),
-                ),
-              ),
-            for (final p in providers)
-              _ProviderCard(
-                provider: p,
-                onOpen: () => openEscrowSite(context, p.url, openUrl: widget.openUrl),
-                onZeno: () => _zeno('Walk me through paying with ${p.name}'),
-              ),
-            if (info.advice.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const _Heading('More ways to stay safe'),
-              _AdviceBox(advice: info.advice),
-            ],
-            if (info.disclaimer.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              DisclosureBox(notice: info.disclaimer, compact: true),
-            ],
-          ],
+          ]),
         ),
       ),
     );
@@ -191,41 +218,38 @@ class _LeadText extends StatelessWidget {
     return Text.rich(
       TextSpan(children: [
         if (lead.isNotEmpty)
-          TextSpan(text: '$lead ', style: const TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w700)),
-        TextSpan(text: rest, style: TextStyle(color: lead.isEmpty ? BrokaColors.textHigh : BrokaColors.textMid)),
+          TextSpan(text: '$lead ', style: const TextStyle(color: CcColors.ink, fontWeight: FontWeight.w700)),
+        TextSpan(text: rest, style: TextStyle(color: lead.isEmpty ? CcColors.ink : CcColors.inkSoft)),
       ]),
-      style: const TextStyle(fontSize: 12.5, height: 1.45),
+      style: const TextStyle(fontSize: 13, height: 1.5),
     );
   }
 }
 
+/// A section's heading: what kind of thing follows, the title, and a line.
 class _Heading extends StatelessWidget {
-  const _Heading(this.text, {this.sub});
+  const _Heading(this.text, {this.eyebrow, this.sub});
   final String text;
+  final String? eyebrow;
   final String? sub;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.only(bottom: 12, left: 2, right: 2),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(text, style: const TextStyle(
-              color: BrokaColors.textHigh, fontSize: 16, fontWeight: FontWeight.w800)),
+          if (eyebrow != null) ...[
+            Text(eyebrow!.toUpperCase(), style: CcText.eyebrow.copyWith(color: _escrowInk)),
+            const SizedBox(height: 4),
+          ],
+          Text(text, style: CcText.title.copyWith(fontSize: 17)),
           if (sub != null)
             Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(sub!, style: const TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.45)),
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(sub!, style: CcText.caption.copyWith(color: CcColors.inkSoft, fontSize: 12.5, height: 1.45)),
             ),
         ]),
       );
 }
-
-/// The quiet panel the steps, the services and the tips sit on. Opaque: the
-/// ambient background's lines ran through the words of a see-through one.
-BoxDecoration _panel({Color? border}) => BoxDecoration(
-      color: BrokaColors.bgCard,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: border ?? BrokaColors.border),
-    );
 
 class _Hero extends StatelessWidget {
   const _Hero({required this.onBuyer, required this.onSeller, required this.zenoHelp});
@@ -234,42 +258,42 @@ class _Hero extends StatelessWidget {
   final String zenoHelp;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft, end: Alignment.bottomRight,
-            colors: [BrokaColors.neonGreen.withOpacity(0.22), BrokaColors.bgCard, BrokaColors.neonPurple.withOpacity(0.18)],
-          ),
-          border: Border.all(color: BrokaColors.neonGreen.withOpacity(0.55), width: 1.4),
-          boxShadow: [BoxShadow(color: BrokaColors.neonGreen.withOpacity(0.18), blurRadius: 24)],
-        ),
+  Widget build(BuildContext context) => CcPanel(
+        // The one panel that leads the screen: escrow's light in its corner,
+        // and the store card's glow around it.
+        accent: _escrow,
+        toneStrength: 0.9,
+        glow: true,
+        radius: CcRadius.xl,
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [
-            Icon(Icons.shield_rounded, color: BrokaColors.neonGreen, size: 30),
-            SizedBox(width: 10),
+          Row(children: [
+            const CcIconBadge(icon: Icons.shield_rounded, color: _escrow, size: 46),
+            const SizedBox(width: 12),
             Expanded(
-              child: Text('Pay safely with escrow',
-                  style: TextStyle(color: BrokaColors.textHigh, fontSize: 21, fontWeight: FontWeight.w900)),
+              child: CcGradientText('Pay safely with escrow',
+                  maxLines: 2,
+                  glow: _escrow,
+                  style: CcText.headline.copyWith(fontSize: 21, height: 1.2)),
             ),
           ]),
-          const SizedBox(height: 10),
-          const Text(
+          const SizedBox(height: 12),
+          Text(
             "BROKA doesn't take payments itself yet. These independent services hold the buyer's "
             'money and pay the seller only once the buyer has what they paid for.',
-            style: TextStyle(color: BrokaColors.textHigh, fontSize: 13.5, height: 1.45),
+            style: CcText.body.copyWith(color: CcColors.ink, fontSize: 14),
           ),
           if (zenoHelp.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(zenoHelp, style: const TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.4)),
+            Text(zenoHelp, style: CcText.caption.copyWith(color: CcColors.inkSoft, fontSize: 12.5, height: 1.45)),
           ],
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           ZenoGuideButton(onTap: onBuyer),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Center(
             child: TextButton(
               onPressed: onSeller,
+              style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
               child: const Text("I'm selling - show me how to get paid",
                   style: TextStyle(color: BrokaColors.neonCyan, fontWeight: FontWeight.w700)),
             ),
@@ -284,10 +308,9 @@ class _Steps extends StatelessWidget {
   final List<EscrowBeat> beats;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => CcPanel(
         key: const Key('escrow-steps'),
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
-        decoration: _panel(),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
         child: Column(children: [
           for (final (i, b) in beats.indexed) _Beat(number: i + 1, beat: b, last: i == beats.length - 1),
         ]),
@@ -305,12 +328,19 @@ class _Beat extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Column(children: [
             Container(
-              width: 28, height: 28,
+              width: 30, height: 30,
               alignment: Alignment.center,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: BrokaColors.neonGreen.withOpacity(0.16),
-                  border: Border.all(color: BrokaColors.neonGreen.withOpacity(0.7))),
-              child: Text('$number', style: const TextStyle(
-                  color: BrokaColors.neonGreen, fontSize: 12.5, fontWeight: FontWeight.w900)),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  colors: [_escrow.withOpacity(0.32), _escrow.withOpacity(0.10)],
+                ),
+                border: Border.all(color: _escrow.withOpacity(0.75)),
+                boxShadow: [BoxShadow(color: _escrow.withOpacity(0.28), blurRadius: 10)],
+              ),
+              child: Text('$number', style: CcText.figures(const TextStyle(
+                  color: _escrowInk, fontSize: 13, fontWeight: FontWeight.w900))),
             ),
             if (!last)
               Expanded(
@@ -318,24 +348,26 @@ class _Beat extends StatelessWidget {
                   width: 2,
                   margin: const EdgeInsets.symmetric(vertical: 4),
                   decoration: BoxDecoration(
-                    color: BrokaColors.neonGreen.withOpacity(0.3),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                      colors: [_escrow.withOpacity(0.5), _escrow.withOpacity(0.12)],
+                    ),
                     borderRadius: BorderRadius.circular(1),
                   ),
                 ),
               ),
           ]),
-          const SizedBox(width: 12),
+          const SizedBox(width: 14),
           Expanded(
             child: Padding(
-              padding: EdgeInsets.only(top: 4, bottom: last ? 10 : 16),
+              padding: EdgeInsets.only(top: 5, bottom: last ? 10 : 18),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(beat.title, style: const TextStyle(
-                    color: BrokaColors.textHigh, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                Text(beat.title, style: CcText.titleSmall.copyWith(fontSize: 14)),
                 if (beat.detail.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(beat.detail, style: const TextStyle(
-                        color: BrokaColors.textMid, fontSize: 12.5, height: 1.4)),
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(beat.detail,
+                        style: CcText.caption.copyWith(color: CcColors.inkSoft, fontSize: 12.5, height: 1.45)),
                   ),
               ]),
             ),
@@ -349,35 +381,32 @@ class _RulesBox extends StatelessWidget {
   final List<String> rules;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => CcPanel(
         key: const Key('escrow-rules'),
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-        decoration: BoxDecoration(
-          // Opaque, as the panels are: red over the dark, not over the lines.
-          color: Color.alphaBlend(BrokaColors.danger.withOpacity(0.09), BrokaColors.bgMid),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: BrokaColors.danger.withOpacity(0.35)),
-        ),
+        // Red light over the dark glass, never over the lines behind it.
+        tone: CcTone.danger,
+        toneStrength: 0.9,
+        borderColor: CcTone.danger.border(0.9),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Container(
-              width: 30, height: 30,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: BrokaColors.danger.withOpacity(0.15)),
-              child: const Icon(Icons.warning_amber_rounded, color: BrokaColors.danger, size: 17),
-            ),
-            const SizedBox(width: 10),
-            const Text('Before you pay', style: TextStyle(
-                color: BrokaColors.textHigh, fontSize: 15, fontWeight: FontWeight.w800)),
+            const CcIconBadge(icon: Icons.warning_amber_rounded, tone: CcTone.danger, size: 34),
+            const SizedBox(width: 12),
+            Text('Before you pay', style: CcText.title.copyWith(fontSize: 16)),
           ]),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           for (final r in rules)
             Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.only(bottom: 11),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(
                   width: 6, height: 6,
                   margin: const EdgeInsets.only(top: 7, left: 4, right: 12),
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: BrokaColors.danger),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: CcColors.danger,
+                    boxShadow: [BoxShadow(color: CcColors.danger.withOpacity(0.6), blurRadius: 5)],
+                  ),
                 ),
                 Expanded(child: _LeadText(r)),
               ]),
@@ -438,149 +467,154 @@ class _ProviderCardState extends State<_ProviderCard> {
     ].where((s) => s.$2.trim().isNotEmpty).toList();
     final detailed = p.start.isNotEmpty || p.release.isNotEmpty;
 
-    return Container(
+    return Padding(
       key: ValueKey('escrow-service-$id'),
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: _panel(border: BrokaColors.neonGreen.withOpacity(0.25)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-          child: Row(children: [
-            // Its initial, not a shield or a tick: those read as "checked by
-            // BROKA", and a service under review is not.
-            ExcludeSemantics(child: ProviderLogo(name: p.name, size: 40)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p.name, style: const TextStyle(
-                    color: BrokaColors.textHigh, fontSize: 16, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 1),
-                Text(p.site, style: const TextStyle(color: BrokaColors.neonBlue, fontSize: 12)),
-              ]),
-            ),
-          ]),
-        ),
-        if (subtitle.isNotEmpty)
+      padding: const EdgeInsets.only(bottom: 14),
+      child: CcPanel(
+        padding: EdgeInsets.zero,
+        clip: true,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-            child: Text(subtitle, style: const TextStyle(
-                color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.4)),
-          ),
-        if (extra.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: caution
-                ? WarningLine(extra)
-                : Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(extra, style: const TextStyle(color: BrokaColors.textMid, fontSize: 12, height: 1.4)),
-                  ),
-          ),
-        if (facts.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-            child: Table(
-              columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
-              children: [
-                for (final (icon, label, value) in facts)
-                  TableRow(children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 12, bottom: 8),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(icon, size: 15, color: BrokaColors.neonGreen),
-                        const SizedBox(width: 6),
-                        Text(label, style: const TextStyle(
-                            color: BrokaColors.textMid, fontSize: 12, fontWeight: FontWeight.w700, height: 1.45)),
-                      ]),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(_cap(value.trim()), style: const TextStyle(
-                          color: BrokaColors.textHigh, fontSize: 12.5, height: 1.45)),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Row(children: [
+              // Its initial, not a shield or a tick: those read as "checked by
+              // BROKA", and a service under review is not.
+              ExcludeSemantics(child: ProviderLogo(name: p.name, size: 44)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p.name, style: CcText.title.copyWith(fontSize: 16.5, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 3),
+                  Row(children: [
+                    const Icon(Icons.language_rounded, size: 13, color: CcColors.blueInk),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(p.site,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: CcColors.blueInk, fontSize: 12, fontWeight: FontWeight.w600)),
                     ),
                   ]),
-              ],
-            ),
+                ]),
+              ),
+            ]),
           ),
-        if (detailed && steps.isNotEmpty) ...[
-          const Divider(height: 1, thickness: 1, color: BrokaColors.border),
-          InkWell(
-            key: ValueKey('how-it-works-$id'),
-            onTap: () => setState(() => _open = !_open),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
-              child: Row(children: [
-                const Icon(Icons.route_rounded, size: 16, color: BrokaColors.neonPurple),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('How a deal works on ${p.name}', style: const TextStyle(
-                      color: BrokaColors.neonPurple, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                ),
-                AnimatedRotation(
-                  turns: _open ? 0.5 : 0,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.expand_more_rounded, size: 20, color: BrokaColors.neonPurple),
-                ),
-              ]),
-            ),
-          ),
-          if (_open)
+          if (subtitle.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                for (final (label, value) in steps)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(label.toUpperCase(), style: const TextStyle(
-                          color: BrokaColors.neonGreen, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
-                      const SizedBox(height: 2),
-                      Text(_cap(value.trim()), style: const TextStyle(
-                          color: BrokaColors.textHigh, fontSize: 12.5, height: 1.45)),
-                    ]),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text(subtitle, style: CcText.bodyStrong.copyWith(fontSize: 13)),
+            ),
+          if (extra.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: caution
+                  ? WarningLine(extra)
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(extra, style: CcText.caption.copyWith(color: CcColors.inkSoft)),
+                    ),
+            ),
+          if (facts.isNotEmpty)
+            // The facts in a well, as the store card's figures sit.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
+              child: CcTile(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                child: Table(
+                  columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
+                  children: [
+                    for (final (icon, label, value) in facts)
+                      TableRow(children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12, bottom: 9),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(icon, size: 15, color: _escrowInk),
+                            const SizedBox(width: 7),
+                            Text(label, style: CcText.caption.copyWith(fontWeight: FontWeight.w700, height: 1.45)),
+                          ]),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 9),
+                          child: Text(_cap(value.trim()),
+                              style: CcText.body.copyWith(color: CcColors.ink, fontSize: 12.5, height: 1.45)),
+                        ),
+                      ]),
+                  ],
+                ),
+              ),
+            ),
+          if (detailed && steps.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Divider(height: 1, thickness: 1, color: CcColors.hairline),
+            InkWell(
+              key: ValueKey('how-it-works-$id'),
+              onTap: () => setState(() => _open = !_open),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                child: Row(children: [
+                  const Icon(Icons.route_rounded, size: 17, color: CcColors.violetInk),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text('How a deal works on ${p.name}', style: const TextStyle(
+                        color: CcColors.violetInk, fontSize: 13, fontWeight: FontWeight.w700)),
                   ),
-              ]),
-            ),
-        ],
-        const Divider(height: 1, thickness: 1, color: BrokaColors.border),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-          child: Row(children: [
-            // "Open site", not "Open <name>": a name like Kenya Escrow came
-            // out as "Open Kenya ..." at half a phone's width. The site is
-            // named under the name, above.
-            Expanded(
-              child: OutlinedButton.icon(
-                key: ValueKey('open-$id'),
-                onPressed: widget.onOpen,
-                icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                label: const Text('Open site', overflow: TextOverflow.ellipsis),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: BrokaColors.textHigh,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                  side: BorderSide(color: BrokaColors.neonBlue.withOpacity(0.6)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
+                  AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: BrokaMotion.of(context, const Duration(milliseconds: 200)),
+                    child: const Icon(Icons.expand_more_rounded, size: 21, color: CcColors.violetInk),
+                  ),
+                ]),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.icon(
-                key: ValueKey('zeno-$id'),
-                onPressed: widget.onZeno,
-                icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                label: const Text('Zeno, guide me', overflow: TextOverflow.ellipsis),
-                style: FilledButton.styleFrom(
-                  backgroundColor: BrokaColors.neonPurple,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            if (_open)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (final (label, value) in steps)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 11),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(label.toUpperCase(), style: CcText.eyebrow.copyWith(color: _escrowInk)),
+                        const SizedBox(height: 3),
+                        Text(_cap(value.trim()),
+                            style: CcText.body.copyWith(color: CcColors.ink, fontSize: 12.5, height: 1.45)),
+                      ]),
+                    ),
+                ]),
+              ),
+          ] else
+            const SizedBox(height: 10),
+          const Divider(height: 1, thickness: 1, color: CcColors.hairline),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Row(children: [
+              // "Open site", not "Open <name>": a name like Kenya Escrow came
+              // out as "Open Kenya ..." at half a phone's width. The site is
+              // named under the name, above.
+              Expanded(
+                child: CcButton(
+                  key: ValueKey('open-$id'),
+                  label: 'Open site',
+                  icon: Icons.open_in_new_rounded,
+                  kind: CcButtonKind.secondary,
+                  expand: true,
+                  onPressed: widget.onOpen,
                 ),
               ),
-            ),
-          ]),
-        ),
-      ]),
+              const SizedBox(width: 10),
+              Expanded(
+                child: CcButton(
+                  key: ValueKey('zeno-$id'),
+                  label: 'Zeno, guide me',
+                  icon: Icons.auto_awesome_rounded,
+                  expand: true,
+                  onPressed: widget.onZeno,
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -592,18 +626,17 @@ class _AdviceBox extends StatelessWidget {
   final List<String> advice;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => CcPanel(
         key: const Key('escrow-advice'),
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
-        decoration: _panel(),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
         child: Column(children: [
           for (final a in advice)
             Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.only(bottom: 11),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Padding(
                   padding: EdgeInsets.only(top: 1),
-                  child: Icon(Icons.check_circle_rounded, size: 16, color: BrokaColors.neonGreen),
+                  child: Icon(Icons.check_circle_rounded, size: 17, color: _escrow),
                 ),
                 const SizedBox(width: 10),
                 Expanded(child: _LeadText(a, labels: true)),

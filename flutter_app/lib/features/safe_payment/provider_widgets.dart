@@ -27,22 +27,35 @@ class DisclosureBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The app's opaque glass panel (the command centre's: the card at 94%),
+    // lit blue from its corner: a notice, not a footnote. The same size as
+    // the flat box it was - the comparison screens' lists are laid out
+    // around it.
     return Container(
       key: const Key('disclosure-box'),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: BrokaColors.bgCard,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: BrokaColors.border),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(BrokaColors.neonBlue.withOpacity(0.12), const Color(0xF0111D35)),
+            const Color(0xF0111D35),
+            const Color(0xF00A1220),
+          ],
+          stops: const [0.0, 0.45, 1.0],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: BrokaColors.neonBlue.withOpacity(0.3)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Row(children: [
-          Icon(Icons.info_outline_rounded, size: 16, color: BrokaColors.neonBlue),
+          Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF60A5FA)),
           SizedBox(width: 6),
           Text('Independent services', style: TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w800)),
         ]),
         const SizedBox(height: 6),
-        Text(notice, style: const TextStyle(color: BrokaColors.textMid, fontSize: 12, height: 1.45)),
+        Text(notice, style: const TextStyle(color: Color(0xFFA7B4D4), fontSize: 12, height: 1.45)),
         if (!compact && points.isNotEmpty) ...[
           const SizedBox(height: 8),
           for (final p in points)

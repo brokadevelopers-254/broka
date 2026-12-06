@@ -37,6 +37,9 @@ const PATHS = {
   send: 'M21 3 10.2 13.8M21 3l-6.8 18-4-7.2L3 9.8z',
   alert: 'M12 3.5 21.5 20h-19zM12 10v4.5M12 17.5h.01',
   down: 'M12 5v14M5.5 12.5 12 19l6.5-6.5',
+  // Zeno's mark: the app's auto_awesome - a large star and a small one.
+  sparkle: 'M11 3.5 12.9 8.6 18 10.5l-5.1 1.9L11 17.5l-1.9-5.1L4 10.5l5.1-1.9zM18 15l.8 2.2 2.2.8-2.2.8L18 21l-.8-2.2-2.2-.8 2.2-.8z',
+  restart: 'M4.5 12a7.5 7.5 0 1 0 2.3-5.4M4.5 4.5V9H9',
 } as const
 
 export type IconName = keyof typeof PATHS | 'star' | 'verified' | 'play'
