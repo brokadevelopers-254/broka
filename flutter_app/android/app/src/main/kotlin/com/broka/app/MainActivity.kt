@@ -25,6 +25,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val DOCUMENTS_CHANNEL = "com.broka.app/documents"
     private val GALLERY_CHANNEL = "com.broka.app/gallery"
     private val CONNECTIVITY_EVENTS = "com.broka.app/connectivity"
+    private val KEEP_SCREEN_ON_CHANNEL = "com.broka.app/keep_screen_on"
 
     // ── The network coming back (ConnectivityBridge.kt) ──────────────────
     private var connectivity: ConnectivityBridge? = null
@@ -68,6 +69,26 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // The escrow explainer plays for 75 seconds untouched and the phone's
+        // screen timeout is often 30: the player asks for the screen to stay on
+        // while it is open and lets go when it closes (lib/services/keep_screen_on.dart).
+        // One window flag, set and cleared on the main thread, where a method
+        // channel's handler already runs.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, KEEP_SCREEN_ON_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "set" -> {
+                        if (call.argument<Boolean>("on") == true) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, RINGTONE_CHANNEL)
             .setMethodCallHandler { call, result ->

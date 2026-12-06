@@ -834,7 +834,17 @@ void main() {
       await tester.tap(find.byKey(const Key('cart-checkout')));
       await tester.pumpAndSettle();
       expect(find.textContaining('pay the store directly once you have seen it'), findsOneWidget);
-      expect(find.textContaining('escrow'), findsNothing);
+      // Nothing leads to escrow while payments are hidden: no callout, no
+      // services, no "BROKA escrow", no word about it in the sheet - with one
+      // exception, by name. The escrow explainer (2026-12-05) is on the cart in
+      // both builds: a 1:15 video that asks for nothing and leads to no
+      // payment, so the rule's reason (no way to pay through BROKA) is intact.
+      expect(find.byType(EscrowCallout), findsNothing);
+      expect(find.textContaining('BROKA escrow'), findsNothing);
+      final sheet = find.byKey(const Key('checkout-sheet'));
+      expect(find.descendant(of: sheet, matching: find.textContaining('escrow')), findsNothing);
+      final escrowWords = tester.widgetList<Text>(find.textContaining('escrow')).map((t) => t.data);
+      expect(escrowWords, ['How escrow works'], reason: 'the explainer card, and only that');
     });
 
     testWidgets('reviewing a cart opens each product in its own deal room', (tester) async {

@@ -482,7 +482,11 @@ void main() {
 
       await open(tester, _listing(photos: [photo]));
 
-      expect(net.requested.take(2), ['$base/medium.webp', '$base/large.webp']);
+      // The gallery's own requests, as in the test above: the screen has other
+      // pictures (the escrow explainer's preview), and which is asked for
+      // first among them is not what this is about.
+      expect(net.requested.where((u) => u.startsWith(base)).take(2),
+          ['$base/medium.webp', '$base/large.webp']);
       expect(net.loaded('$base/large.webp'), findsOneWidget);
       expect(net.requested, isNot(contains('$base/thumb.webp'))); // stops at the first file that works
     });
