@@ -1,190 +1,215 @@
 /* The escrow explainer (EscrowExplainerVideo.tsx): BROKA's 1:15 video on how
-   escrow works, in the storefront's dark glass, with violet and cyan edges and
-   an escrow-green play mark - the colours of the escrow box it sits in.
+   escrow works, as a large preview card in the storefront's dark glass, with
+   violet and cyan edges and an escrow-green play button.
 
-   It must never be wider than the screen it is on, and a phone's 320px is the
-   floor. A video is the usual way a mobile layout is held open: it takes the
-   width of its file (1112px) unless told otherwise. So nothing here sets a
-   fixed width but the 38px play mark; the player is a percentage of its
-   parent, capped, and takes its height from a 16:9 frame instead of from the
-   file. A test reads this file for that (components.test.tsx, "Escrow
-   explainer"). */
+   THE CARD HAS NO WIDTH OF ITS OWN. It takes its container's - a phone's
+   whole column, a desktop's whole content width - and its height from a 16:9
+   frame. (It used to stop at 640px, which left a desktop's card small and
+   the page around it empty; the old cap is gone, and a test fails if one
+   comes back.) What must never happen is the page scrolling sideways on a
+   320px phone, which is how a <video> usually breaks a mobile layout: left
+   alone it takes the width of its file (1112px). So the picture and the video
+   are both 100% of the frame, and the only fixed sizes in this file are the
+   play button's and the length badge's. A test reads this file for that
+   (escrow-explainer.test.tsx, "layout"). */
 
-.player {
+.card {
+  position: relative;
   min-width: 0;
-  max-width: 640px;
+  width: 100%;
   margin: 0;
 }
 
-/* Taller than the file's own ratio (1112x624, about 1.78) by a hair at most:
-   `contain` below shows all of it - the captions are in the picture, so a crop
-   would cut words. */
+/* 16:9 is the video's own shape (1112x624, within 0.3%). `contain`, below, shows
+   all of the picture and of the video: the captions are in the frame, so a
+   crop would cut words. */
 .frame {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: 20px;
   background:
-    radial-gradient(70% 90% at 12% 0%, rgb(139 117 255 / 0.3), transparent 70%) padding-box,
-    radial-gradient(60% 80% at 100% 100%, rgb(84 215 233 / 0.2), transparent 70%) padding-box,
+    radial-gradient(70% 90% at 12% 0%, rgb(139 117 255 / 0.34), transparent 70%) padding-box,
+    radial-gradient(60% 80% at 100% 100%, rgb(84 215 233 / 0.24), transparent 70%) padding-box,
     #03040a padding-box,
-    linear-gradient(150deg, rgb(139 117 255 / 0.9), rgb(84 215 233 / 0.55) 50%, rgb(62 230 181 / 0.8)) border-box;
+    linear-gradient(150deg, rgb(139 117 255 / 0.95), rgb(84 215 233 / 0.6) 50%, rgb(62 230 181 / 0.85)) border-box;
   box-shadow:
-    0 18px 40px -24px rgb(122 92 240 / 0.95),
-    0 0 36px -20px rgb(62 230 181 / 0.8);
+    0 24px 56px -28px rgb(122 92 240 / 0.95),
+    0 0 44px -22px rgb(62 230 181 / 0.9);
 }
+
+/* ── The picture and its play button ──────────────────────────────────── */
+
+.poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+
+.thumb {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  transition: filter 0.3s ease;
+}
+
+.poster:hover .thumb,
+.poster:focus-visible .thumb {
+  filter: brightness(1.12) saturate(1.08);
+}
+
+/* A little weight at the foot, so the length badge reads on any frame. */
+.shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(3 4 10 / 0) 55%, rgb(3 4 10 / 0.4));
+  pointer-events: none;
+}
+
+.playMark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 72px;
+  height: 72px;
+  margin: -36px 0 0 -36px;
+  place-items: center;
+  border: 1px solid rgb(111 240 196 / 0.75);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 20%, rgb(62 230 181 / 0.6), rgb(16 185 129 / 0.3) 70%),
+    rgb(3 4 10 / 0.6);
+  box-shadow:
+    0 0 0 8px rgb(62 230 181 / 0.16),
+    0 0 44px -4px rgb(62 230 181 / 0.9);
+  color: #eafff7;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition:
+    transform 0.25s var(--ease-spring),
+    box-shadow 0.25s ease;
+  animation: breathe 3.2s ease-in-out infinite;
+}
+
+/* A triangle looks left of centre when it is centred: nudge it back. */
+.playMark svg {
+  margin-left: 4px;
+}
+
+.poster:hover .playMark,
+.poster:focus-visible .playMark {
+  transform: scale(1.08);
+  box-shadow:
+    0 0 0 10px rgb(62 230 181 / 0.2),
+    0 0 56px -2px rgb(62 230 181 / 1);
+}
+
+.poster:focus-visible {
+  outline: 3px solid #c2b5ff;
+  outline-offset: -3px;
+}
+
+/* The length, in the corner where a video's length always is. The caption
+   under the thumbnail is bottom centre, so the two never meet. */
+.duration {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 3px 9px;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 8px;
+  background: rgb(3 4 10 / 0.78);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+}
+
+@media (min-width: 720px) {
+  .playMark {
+    width: 92px;
+    height: 92px;
+    margin: -46px 0 0 -46px;
+  }
+
+  .duration {
+    right: 16px;
+    bottom: 16px;
+    padding: 4px 11px;
+    font-size: 14px;
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 8px rgb(62 230 181 / 0.16),
+      0 0 44px -4px rgb(62 230 181 / 0.9);
+  }
+  50% {
+    box-shadow:
+      0 0 0 14px rgb(62 230 181 / 0.06),
+      0 0 60px -2px rgb(62 230 181 / 1);
+  }
+}
+
+/* ── The player, once it has been asked for ───────────────────────────── */
 
 .video {
   display: block;
   width: 100%;
   height: 100%;
   max-width: 100%;
+  background: #000;
   object-fit: contain;
 }
 
+/* ── Under the frame ──────────────────────────────────────────────────── */
+
 .caption {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  margin: 10px 2px 0;
-}
-
-.length {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px 4px 8px;
-  border: 1px solid rgb(62 230 181 / 0.4);
-  border-radius: var(--radius-pill);
-  background: rgb(62 230 181 / 0.1);
-  color: #6ff0c4;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  line-height: 1.4;
-}
-
-.captionText {
   display: grid;
+  gap: 2px;
   min-width: 0;
+  margin: 12px 4px 0;
 }
 
-.captionText strong {
-  color: var(--text-high);
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: 1.3;
-}
-
-.captionText small {
-  color: var(--text-low);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.failed {
-  margin: 8px 2px 0;
-  color: var(--text-mid);
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-/* ── Folded: one row that opens the player ───────────────────────────────
-   For the places short on room (the cart, a product page, a store's home). */
-
-.fold {
-  min-width: 0;
-  border: 1px solid transparent;
-  border-radius: 18px;
-  background:
-    radial-gradient(90% 140% at 0% 0%, rgb(62 230 181 / 0.14), transparent 65%) padding-box,
-    linear-gradient(180deg, rgb(17 22 45 / 0.92), rgb(8 11 23 / 0.95)) padding-box,
-    var(--edge) border-box;
-  box-shadow: var(--shadow-card);
-}
-
-.summary {
-  display: flex;
-  width: 100%;
-  min-height: 56px;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 14px 9px 9px;
-  border: 0;
-  border-radius: 18px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-
-.play {
-  display: grid;
-  flex: none;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border: 1px solid rgb(62 230 181 / 0.45);
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 20%, rgb(62 230 181 / 0.36), rgb(16 185 129 / 0.08) 70%);
-  box-shadow: 0 0 20px -6px rgb(62 230 181 / 0.9);
-  color: #6ff0c4;
-  transition: box-shadow 0.25s ease;
-}
-
-.summary:hover .play {
-  box-shadow: 0 0 26px -4px rgb(62 230 181 / 1);
-}
-
-/* The page's own focus rule rounds every focused element to 8px, which would
-   square off this row's 18px corners while it holds the keyboard's focus. */
-.summary:focus-visible {
-  border-radius: 18px;
-  outline: 3px solid #c2b5ff;
-  outline-offset: 2px;
-}
-
-.summaryText {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-
-.summaryText strong {
+.caption strong {
   color: var(--text-high);
   font-family: var(--font-display);
-  font-size: 14.5px;
+  font-size: 16px;
   font-weight: 650;
   letter-spacing: -0.015em;
   line-height: 1.3;
 }
 
-.summaryText small {
-  margin-top: 1px;
+.caption small {
   color: var(--text-low);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
 }
 
-.chevron {
-  flex: none;
-  color: var(--cyan-text);
-  transition: transform 0.25s var(--ease);
-}
-
-.summary[aria-expanded='true'] .chevron {
-  transform: rotate(90deg);
-}
-
-.foldBody {
-  padding: 2px 10px 12px;
-}
-
-/* A wide landing page opens it centred and no wider than the player's cap. */
-.foldBody .player {
-  margin-inline: auto;
+.failed {
+  margin: 10px 4px 0;
+  color: var(--text-mid);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
