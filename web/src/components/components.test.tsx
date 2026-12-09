@@ -801,21 +801,20 @@ const apiResponse = (providers: unknown[] = [apiProvider()], extra: Record<strin
   directoryView({ providers, disclosures: { main: REQUIRED_NOTICE }, ...extra })
 
 describe('Pay with escrow', () => {
-  it("lists every provider the API sent with a link to its own site - a pointer, not BROKA's endorsement", () => {
+  it("lists every provider the API sent, each opening the step before its own site - a pointer, not BROKA's endorsement", () => {
     const directory = apiResponse([
       apiProvider(),
-      apiProvider({ id: 'econfirm', name: 'eConfirm', website_url: 'https://econfirm.co.ke/', canonical_domain: 'econfirm.co.ke',
+      apiProvider({ id: 'kelele', name: 'Kelele', website_url: 'https://kelele.co.ke/escrow.html', canonical_domain: 'kelele.co.ke',
         not_to_be_confused_with: [] }),
     ])
     render(<EscrowBox directory={directory} />)
     const box = screen.getByTestId('escrow-box')
-    const links = within(box).getAllByRole('link')
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://kenyaescrow.com/', 'https://econfirm.co.ke/'])
-    for (const a of links) {
-      expect(a.getAttribute('href')).toMatch(/^https:\/\//)
-      expect(a.getAttribute('target')).toBe('_blank')
-      expect(a.getAttribute('rel')).toBe('noopener noreferrer nofollow')
-    }
+    // No link to a provider's address anywhere in the box: each is a button into "Prepare your deal",
+    // whose "Continue to provider" is the one link to its site (transaction-prep.test.tsx).
+    expect(within(box).queryAllByRole('link')).toHaveLength(0)
+    expect(box.querySelector('a[href*="kenyaescrow.com"], a[href*="kelele.co.ke"]')).toBeNull()
+    const providers = within(box).getAllByRole('button', { name: /Prepare, then open/ })
+    expect(providers.map((b) => b.getAttribute('data-testid'))).toEqual(['escrow-provider-kenyaescrow', 'escrow-provider-kelele'])
     // The rule a fake escrow site depends on breaking, and that they're not BROKA's.
     expect(box.textContent).toContain('Never use an escrow link')
     expect(box.textContent).toContain('Broka does not operate these escrow services')
@@ -842,14 +841,14 @@ describe('Pay with escrow', () => {
     expect(within(box).getByTestId('escrow-unavailable').textContent).toContain('could not be loaded')
     expect(within(box).queryAllByRole('link')).toHaveLength(0)
     expect(box.textContent).toContain(REQUIRED_NOTICE)
-    expect(box.textContent).not.toMatch(/econfirm|kenyaescrow|lipasafe|shikilia|escrowkenya/i)
+    expect(box.textContent).not.toMatch(/econfirm|kenyaescrow|lipasafe|shikilia|escrowkenya|kelele|aminitrust|tumalock/i)
   })
 
   it('never lists a provider it was not given - no copy of the list lives in this site', () => {
     const files = (readdirSync(resolve(process.cwd(), 'src'), { recursive: true }) as string[])
       .filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.') && !f.endsWith('escrow-providers.ts'))
     const offenders = files.filter((f) =>
-      /escrowkenya\.com|kenyaescrow\.com|econfirm\.co\.ke|lipasafe\.co\.ke|shikilia\.co\.ke/.test(
+      /escrowkenya\.com|kenyaescrow\.com|econfirm\.co\.ke|lipasafe\.co\.ke|shikilia\.co\.ke|kelele\.co\.ke|aminitrust\.com|tumalock\.com/.test(
         readFileSync(resolve(process.cwd(), 'src', f), 'utf8').replace(/\/\/.*$/gm, '')),
     )
     expect(offenders).toEqual([])
@@ -861,7 +860,8 @@ describe('Pay with escrow', () => {
     render(<CheckoutView storeId="s1" storeName="Clanix" storePath="/store/clanix" cartPath="/store/clanix/cart"
       storeUrl="https://broka.co.ke/store/clanix" escrow={apiResponse()} />)
     expect(screen.getByTestId('escrow-box')).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: /Kenya Escrow/ })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /Kenya Escrow/ })).toHaveLength(1)
+    expect(screen.queryAllByRole('link', { name: /Kenya Escrow/ })).toHaveLength(0)
   })
 
   it('the cart still renders, with the notice, when the escrow list is not passed', () => {

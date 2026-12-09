@@ -560,7 +560,7 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
           ]),
           const SizedBox(height: 12),
           if (d.isEmpty)
-            Text('No details entered. ${_target.name} did not need any.',
+            Text("No details entered. You can go on, and add them on ${_target.name}'s own website if it asks.",
                 key: const Key('prep-summary-empty'),
                 style: CcText.caption.copyWith(color: CcColors.inkSoft))
           else ...[

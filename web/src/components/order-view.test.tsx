@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { type EscrowDirectory, REQUIRED_NOTICE } from '@/lib/escrow-providers'
+import { type EscrowDirectory, REQUIRED_NOTICE, UNDOCUMENTED_SETUP } from '@/lib/escrow-providers'
 import { type Order, orderTone } from '@/lib/orders'
 import { resetSession } from '@/lib/session-client'
 import { json, order, SIGNED_IN, stubFetch } from '@/test/fixtures'
@@ -22,6 +22,9 @@ const escrow: EscrowDirectory = {
       id: 'p1',
       name: 'Example Escrow',
       url: 'https://escrow.example.co.ke/',
+      domain: 'escrow.example.co.ke',
+      setup: UNDOCUMENTED_SETUP,
+      registrationRequired: null,
       reviewLabel: 'Under review',
       feeSummary: 'Fee not publicly specified - confirm before paying',
       summary: '',
@@ -343,18 +346,26 @@ describe('OrderView: paying', () => {
     expect(document.body.textContent).not.toMatch(/\bBROKA verified\b|\bPayment verified\b|\bSTK\b|\bwallet\b|\bpayouts?\b/i)
   })
 
-  it('names the provider as independent, and opens its own website in a new tab', async () => {
+  it('names the provider as independent, and opens its own website only from the step before it', async () => {
     openOrder(withEscrow)
     const payment = await screen.findByTestId('payment')
     expect(payment.textContent).toContain('Independent escrow provider - Example Escrow')
     expect(payment.textContent).toContain(providerNotice)
-    const site = within(payment).getByRole('link', { name: /official website/ })
+    // The page holds no link to the provider's address: a button opens "Prepare your deal" first.
+    expect(within(payment).queryByRole('link', { name: /official website/ })).toBeNull()
+    fireEvent.click(within(payment).getByRole('button', { name: /official website/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Prepare your deal' })
+    expect(within(dialog).getByTestId('prep-provider-name').textContent).toBe('Example Escrow')
+    expect(within(dialog).queryByRole('link')).toBeNull()
+    fireEvent.click(within(dialog).getByLabelText("I'm buying"))
+    fireEvent.click(within(dialog).getByTestId('prep-review'))
+    const site = within(dialog).getByRole('link', { name: /Continue to provider/ })
     expect(site.getAttribute('href')).toBe('https://escrow.example.co.ke/')
     expect(site.getAttribute('target')).toBe('_blank')
     expect((site.getAttribute('rel') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer', 'nofollow']))
   })
 
-  it("links nowhere when the provider's address is not on its own domain", async () => {
+  it("offers nothing to open when the provider's address is not on its own domain", async () => {
     openOrder(
       confirmed({
         ...withEscrow.payment,
@@ -363,7 +374,23 @@ describe('OrderView: paying', () => {
     )
     const payment = await screen.findByTestId('payment')
     expect(within(payment).queryByRole('link')).toBeNull()
+    expect(within(payment).queryByRole('button', { name: /official website/ })).toBeNull()
     expect(payment.textContent).toContain(providerNotice)
+  })
+
+  it('still opens a provider the list no longer has, from the order\u2019s own copy, and says it is no longer listed', async () => {
+    openOrder(
+      confirmed({
+        ...withEscrow.payment,
+        provider: { ...escrowProvider, id: 'retired', name: 'Old Escrow', url: 'https://old.example.co.ke/', domain: 'old.example.co.ke' },
+      }),
+    )
+    const payment = await screen.findByTestId('payment')
+    fireEvent.click(within(payment).getByRole('button', { name: /official website/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByTestId('prep-review-label').textContent).toBe("No longer on Broka's list")
+    // What the retired provider needs is not known, so every detail says so.
+    for (const f of ['name', 'phone', 'email']) expect(within(dialog).getByTestId(`prep-req-${f}`).textContent).toBe('Not documented')
   })
 
   it('lets the buyer choose an independent escrow provider, from the directory only', async () => {

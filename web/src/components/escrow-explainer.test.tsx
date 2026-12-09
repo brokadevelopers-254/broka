@@ -51,7 +51,7 @@ const provider = (over: Record<string, unknown> = {}) => ({
 })
 const directory = () =>
   directoryView({
-    providers: [provider(), provider({ id: 'econfirm', name: 'eConfirm', website_url: 'https://econfirm.co.ke/', canonical_domain: 'econfirm.co.ke', not_to_be_confused_with: [] })],
+    providers: [provider(), provider({ id: 'kelele', name: 'Kelele', website_url: 'https://kelele.co.ke/escrow.html', canonical_domain: 'kelele.co.ke', not_to_be_confused_with: [] })],
     disclosures: { main: REQUIRED_NOTICE },
   })
 
@@ -244,18 +244,16 @@ describe('in the escrow box (the store details, the cart, a product page)', () =
     expect(box.querySelector('ul')!.contains(card)).toBe(false)
   })
 
-  it('leaves every provider, link, warning and notice as it was', () => {
+  it('leaves every provider, warning and notice as it was', () => {
     for (const compact of [false, true]) {
       const { unmount } = render(<EscrowBox compact={compact} directory={directory()} />)
       const box = screen.getByTestId('escrow-box')
 
-      // The providers' own sites are still the only links, each opening safely.
-      const links = within(box).getAllByRole('link')
-      expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://kenyaescrow.com/', 'https://econfirm.co.ke/'])
-      for (const a of links) {
-        expect(a.getAttribute('target')).toBe('_blank')
-        expect(a.getAttribute('rel')).toBe('noopener noreferrer nofollow')
-      }
+      // A provider is a button into "Prepare your deal", not a link to its site: the box has no
+      // link to a provider's own address at all.
+      expect(within(box).queryAllByRole('link')).toHaveLength(0)
+      const providers = within(box).getAllByRole('button', { name: /Prepare, then open/ })
+      expect(providers.map((b) => b.getAttribute('data-testid'))).toEqual(['escrow-provider-kenyaescrow', 'escrow-provider-kelele'])
       expect(box.querySelectorAll('ul > li')).toHaveLength(2)
       // Each provider keeps its own warning.
       const warnings = within(box).getAllByTestId('escrow-warning')
@@ -284,12 +282,13 @@ describe('in the escrow box (the store details, the cart, a product page)', () =
     expect(within(box).queryAllByRole('link')).toHaveLength(0)
   })
 
-  it('plays in the box, and leaves the providers and their links where they were', () => {
+  it('plays in the box, and leaves the providers where they were', () => {
     render(<EscrowBox compact directory={directory()} />)
     const box = screen.getByTestId('escrow-box')
     fireEvent.click(playButton(box))
     expect(videoIn(box)!.getAttribute('src')).toBe(VIDEO)
-    expect(within(box).getAllByRole('link')).toHaveLength(2)
+    expect(within(box).getAllByRole('button', { name: /Prepare, then open/ })).toHaveLength(2)
+    expect(within(box).queryAllByRole('link')).toHaveLength(0)
     expect(box.textContent).toContain(OPEN_IT_YOURSELF)
   })
 

@@ -396,15 +396,18 @@
   transform: scale(0.97);
 }
 
-/* The service's own site: mint into cyan, as the app's link chip. Dark
-   text, which keeps its contrast on the light end. */
+/* The way into the service (a button that opens "Prepare your deal"): mint into
+   cyan, as the app's link chip. Dark text, which keeps its contrast on the
+   light end. */
 .linkChip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 38px;
   padding: 0 14px;
+  border: 0;
   border-radius: var(--radius-pill);
+  cursor: pointer;
   background: linear-gradient(120deg, #3ee6b5, #54d7e9);
   box-shadow: 0 10px 24px -14px rgb(62 230 181 / 0.9);
   color: #03040a;
@@ -413,8 +416,15 @@
   transition: box-shadow 0.2s var(--ease);
 }
 
-.linkChip:hover {
+.linkChip:hover:not([aria-disabled='true']) {
   box-shadow: 0 14px 30px -12px rgb(62 230 181 / 1);
+}
+
+/* Busy checking the link, not disabled: a disabled button drops the keyboard's
+   place, and the dialog it opens gives focus back to this chip. */
+.linkChip[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .failed {

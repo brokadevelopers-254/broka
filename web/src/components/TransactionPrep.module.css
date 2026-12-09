@@ -1,0 +1,615 @@
+/* The step before an escrow provider's own site opens (TransactionPrep.tsx): a
+   dialog over the page - the cart drawer's glass and lit edge, escrow green for
+   the provider and the way on, Zeno's violet for nothing. A bottom sheet on a
+   phone, a centred card on a desktop. */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80; /* over Zeno's own panel (70), which it can be opened from */
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(2 3 8 / 0.74);
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+  animation: fade 0.25s ease;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: min(580px, 100%);
+  max-height: min(92dvh, 900px);
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 26px;
+  background:
+    radial-gradient(90% 40% at 0% 0%, rgb(16 185 129 / 0.2), transparent 70%) padding-box,
+    radial-gradient(70% 30% at 100% 100%, rgb(84 215 233 / 0.1), transparent 70%) padding-box,
+    linear-gradient(180deg, #0d1124, #060812) padding-box,
+    var(--edge-strong) border-box;
+  box-shadow:
+    0 40px 100px -30px rgb(0 0 0 / 0.85),
+    0 0 80px -40px rgb(16 185 129 / 0.7);
+  color: var(--text-high);
+  font-family: var(--font-sans);
+  animation: rise 0.4s var(--ease-out);
+}
+
+.head {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 14px 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.headText h2 {
+  margin: 0;
+  background: var(--aurora-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.headText p {
+  margin: 3px 0 0;
+  color: var(--text-low);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--text-high);
+  cursor: pointer;
+}
+
+.close:hover {
+  border-color: rgb(185 168 255 / 0.6);
+  background: rgb(139 117 255 / 0.14);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* A card in the dialog: the provider, the side, the ways, the form, the summary. */
+.card {
+  margin: 0;
+  padding: 14px 15px;
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.025);
+}
+
+.card h3,
+.card legend {
+  margin: 0;
+  padding: 0;
+  color: var(--text-high);
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.hint {
+  margin: 4px 0 0;
+  color: var(--text-low);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* The provider: escrow green, as the box it was chosen from. */
+.provider {
+  border-color: rgb(62 230 181 / 0.4);
+  background:
+    radial-gradient(90% 80% at 0% 0%, rgb(16 185 129 / 0.16), transparent 70%),
+    rgb(255 255 255 / 0.02);
+  box-shadow: 0 0 40px -22px rgb(16 185 129 / 0.8);
+}
+
+.provider h3 {
+  color: #6ff0c4;
+  font-size: 17px;
+}
+
+.site {
+  margin: 3px 0 0;
+  color: var(--cyan-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.providerLine {
+  margin: 9px 0 0;
+  color: var(--text-mid);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.providerLine strong {
+  color: var(--text-high);
+}
+
+.caution {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin: 9px 0 0;
+  color: var(--text-mid);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.caution svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--amber);
+}
+
+/* Which side of the deal: two large choices. */
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 11px;
+}
+
+.roles label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: rgb(11 15 31 / 0.9);
+  color: var(--text-high);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.roles input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.roles label:has(input:checked) {
+  border-color: rgb(62 230 181 / 0.85);
+  background: rgb(62 230 181 / 0.14);
+}
+
+.roles label:has(input:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+
+/* The three ways to get the details. */
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.way,
+.small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 15px;
+  border: 1px solid rgb(139 117 255 / 0.5);
+  border-radius: var(--radius-pill);
+  background: rgb(139 117 255 / 0.12);
+  color: var(--text-high);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.2s var(--ease),
+    border-color 0.2s var(--ease);
+}
+
+.way:hover:not([aria-disabled='true']),
+.small:hover:not([aria-disabled='true']) {
+  border-color: rgb(185 168 255 / 0.85);
+  background: rgb(139 117 255 / 0.22);
+}
+
+/* Busy, not disabled: a disabled button drops the keyboard's place. */
+.way[aria-disabled='true'],
+.small[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.small {
+  min-height: 36px;
+  padding: 0 13px;
+  font-size: 12.5px;
+}
+
+.message {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid rgb(245 158 11 / 0.45);
+  border-radius: 12px;
+  background: rgb(245 158 11 / 0.09);
+  color: var(--text-high);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.requestText {
+  margin-top: 10px;
+  color: var(--text-mid);
+  font-size: 12.5px;
+}
+
+.requestText summary {
+  width: fit-content;
+  color: var(--violet-text);
+  cursor: pointer;
+}
+
+.requestText pre {
+  margin: 8px 0 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-input);
+  color: var(--text-high);
+  font: inherit;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A field, its label, and what THIS provider needs of it. */
+.field {
+  margin-top: 14px;
+}
+
+.fieldHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  margin-bottom: 6px;
+}
+
+.fieldHead label {
+  color: var(--text-high);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-mid);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.badge[data-requirement='required'] {
+  border-color: rgb(185 168 255 / 0.65);
+  background: rgb(139 117 255 / 0.18);
+  color: var(--violet-text);
+}
+
+/* Not documented is a gap, said as one - never styled like "optional". */
+.badge[data-requirement='unknown'] {
+  border-color: rgb(245 158 11 / 0.6);
+  background: rgb(245 158 11 / 0.1);
+  color: #fcd34d;
+}
+
+.input,
+.select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-input);
+  color: var(--text-high);
+  font-size: 15px;
+}
+
+.input::placeholder {
+  color: var(--text-low);
+}
+
+.input:focus-visible,
+.select:focus-visible {
+  border-color: rgb(185 168 255 / 0.75);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.input[aria-invalid='true'] {
+  border-color: rgb(239 68 68 / 0.8);
+}
+
+.phoneRow {
+  display: flex;
+  gap: 8px;
+}
+
+.select {
+  flex: none;
+  width: auto;
+  padding: 0 8px;
+}
+
+.problem {
+  margin: 6px 0 0;
+  color: #fca5a5;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 50px;
+  margin-top: 16px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--cta);
+  box-shadow: var(--glow-accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* The way on: mint into cyan, as Zeno's link chip. Dark text, which keeps its
+   contrast on the light end. */
+.go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 14px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(120deg, #3ee6b5, #54d7e9);
+  box-shadow: 0 12px 28px -14px rgb(62 230 181 / 0.9);
+  color: #03040a;
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.go:hover {
+  box-shadow: 0 16px 34px -12px rgb(62 230 181 / 1);
+}
+
+.go:focus-visible,
+.primary:focus-visible,
+.way:focus-visible,
+.small:focus-visible,
+.close:focus-visible,
+.copy:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The prepared details, one per row, each with its own copy button. */
+.summary {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+}
+
+.summaryRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.summaryRow:last-child {
+  border-bottom: 0;
+}
+
+.summaryRow dt {
+  margin: 0;
+  color: var(--text-low);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.summaryRow dd {
+  margin: 2px 0 0;
+  color: var(--text-high);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.summaryText {
+  flex: 1;
+  min-width: 0;
+}
+
+.copy {
+  flex: none;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.04);
+  color: var(--violet-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.copy:hover {
+  border-color: rgb(185 168 255 / 0.6);
+  background: rgb(139 117 255 / 0.14);
+}
+
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pair > * {
+  flex: 1 1 150px;
+}
+
+.notes {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0 0;
+  padding: 0 0 0 18px;
+  color: var(--text-mid);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.notes li::marker {
+  color: var(--text-low);
+}
+
+.status {
+  min-height: 1.4em;
+  margin: 0;
+  color: #6ff0c4;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.status:empty {
+  display: none;
+}
+
+.privacy {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid rgb(139 117 255 / 0.32);
+  border-radius: 14px;
+  background: rgb(139 117 255 / 0.08);
+  color: var(--text-high);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.privacy svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--violet-text);
+}
+
+.disclaimer {
+  margin: 0;
+  color: var(--text-low);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* On a phone the dialog is a sheet rising from the bottom edge. */
+@media (max-width: 560px) {
+  .scrim {
+    align-items: end;
+    padding: 0;
+  }
+
+  .panel {
+    width: 100%;
+    max-height: 94dvh;
+    border-radius: 24px 24px 0 0;
+    animation: sheet 0.4s var(--ease-out);
+  }
+
+  .body {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrim,
+  .panel {
+    animation: none;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+}
+
+@keyframes sheet {
+  from {
+    transform: translateY(40px);
+  }
+}
