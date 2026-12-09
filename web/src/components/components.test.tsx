@@ -821,6 +821,24 @@ describe('Pay with escrow', () => {
     expect(box.textContent).toContain('Zeno')
   })
 
+  it('ends a provider\u2019s fee line with one full stop, not two, and none when there is no line', () => {
+    const directory = apiResponse([
+      apiProvider({ summaries: { fees: 'Platform commission 2.5% (published).', limits: 'Limits not published', requirements: 'Account required; Not documented' } }),
+      apiProvider({ id: 'kelele', name: 'Kelele', website_url: 'https://kelele.co.ke/escrow.html', canonical_domain: 'kelele.co.ke',
+        summaries: { fees: 'Fee depends on the amount', limits: 'Limits not published', requirements: 'Not documented' } }),
+      apiProvider({ id: 'tumalock', name: 'TumaLock', website_url: 'https://www.tumalock.com/', canonical_domain: 'tumalock.com',
+        summaries: { fees: '', limits: 'Limits not published', requirements: 'Not documented' } }),
+    ])
+    render(<EscrowBox directory={directory} />)
+    const text = screen.getByTestId('escrow-box').textContent ?? ''
+    expect(text).toContain('Platform commission 2.5% (published). Limits not published')
+    expect(text).not.toContain('..')
+    expect(text).toContain('Fee depends on the amount. Limits not published')
+    // No fee line at all: no stray full stop where it would have been.
+    const noFee = screen.getByTestId('escrow-provider-tumalock').closest('li')!.querySelector('small')!
+    expect(noFee.textContent!.trim()).toMatch(/^Limits not published/)
+  })
+
   it('says a provider is unreviewed, and which similarly named website it is not', () => {
     render(<EscrowBox directory={apiResponse()} />)
     const box = screen.getByTestId('escrow-box')

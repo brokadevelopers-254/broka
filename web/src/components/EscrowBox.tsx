@@ -53,6 +53,9 @@ import { ZenoGuide } from './ZenoGuide'
 /** Where the walkthrough's "See escrow services" goes: this box's own list. */
 const SERVICES = '#escrow-title'
 
+/** [text] as a sentence: one full stop at the end, not two when the API's wording already has one. */
+const sentence = (text: string) => (text && !/[.!?]$/.test(text) ? `${text}.` : text)
+
 const LEAD =
   'Pay through an independent escrow service, under that service\u2019s own rules. They are not run by BROKA, and each is only as protective as its own terms say.'
 
@@ -94,7 +97,7 @@ export function EscrowBox({
               </button>
               {!compact && (
                 <small>
-                  {p.feeSummary}. {p.summary}
+                  {sentence(p.feeSummary)} {p.summary}
                   {p.notToBeConfusedWith ? ` ${p.notToBeConfusedWith}` : ''}
                 </small>
               )}

@@ -61,7 +61,8 @@
   font-family: var(--font-display);
   font-size: 20px;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
+  word-spacing: 0.1em;
   line-height: 1.2;
 }
 
@@ -119,6 +120,18 @@
   font-size: 15.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
+}
+
+/* A fieldset's legend sits ON its border by default. Here it is the card's title,
+   inside it, as every other card's heading is: floated across the card, with what
+   follows it cleared below. */
+.card legend {
+  float: left;
+  width: 100%;
+}
+
+.card legend + * {
+  clear: both;
 }
 
 .hint {

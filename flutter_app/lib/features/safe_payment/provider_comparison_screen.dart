@@ -8,9 +8,10 @@
 // WHAT THIS SCREEN WILL NOT DO, because the server will not and the screen
 // must not undo it:
 //   * show a fee for a provider that publishes none (it shows what the
-//     provider says: "Check live quotation in Lipasafe before paying");
-//   * show a total when some charge could not be calculated (eConfirm's
-//     payout reserve) - it shows the parts it has and says what is missing;
+//     provider says, e.g. TumaLock's published range with no formula);
+//   * show a total when some charge could not be calculated (AminiTrust's
+//     2.5% with M-Pesa's own charges not stated) - it shows the parts it has
+//     and says what is missing;
 //   * say which provider is cheapest unless the server's ranking allows it
 //     (every figure published, verified, current, comparable);
 //   * show information from the phone's saved copy as if it were today's: it
