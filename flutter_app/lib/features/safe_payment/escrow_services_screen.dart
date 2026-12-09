@@ -157,7 +157,7 @@ class _EscrowServicesScreenState extends State<EscrowServicesScreen> {
                   for (final p in providers)
                     _ProviderCard(
                       provider: p,
-                      onOpen: () => openEscrowSite(context, p.url, openUrl: widget.openUrl),
+                      onOpen: () => openEscrowSite(context, p, openUrl: widget.openUrl),
                       onZeno: () => _zeno('Walk me through paying with ${p.name}'),
                     ),
                   if (info.advice.isNotEmpty) ...[

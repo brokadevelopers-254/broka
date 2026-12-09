@@ -929,7 +929,7 @@ class TestPaymentRecords:
         assert got.json()["payment"]["summary"]["verified"] is False
         # Once something is reported, how it is paid is fixed.
         r = await _post(client, buyer_token, f"/orders/{oid}/payment-arrangement",
-                        {"arrangement": "independent_escrow", "provider_id": "lipasafe"})
+                        {"arrangement": "independent_escrow", "provider_id": "aminitrust"})
         assert r.status_code == 409 and r.json()["detail"]["code"] == "PAYMENT_ARRANGEMENT_LOCKED"
         # The order still needs the store and the buyer to finish it.
         assert sent.json()["allowed_actions"] == ["cancel"]
@@ -938,13 +938,13 @@ class TestPaymentRecords:
     async def test_choosing_an_escrow_provider_is_not_paying(self, client):
         seller_token, buyer_token, oid = await self._confirmed(client)
         r = await _post(client, buyer_token, f"/orders/{oid}/payment-arrangement",
-                        {"arrangement": "independent_escrow", "provider_id": "lipasafe"})
+                        {"arrangement": "independent_escrow", "provider_id": "aminitrust"})
         assert r.status_code == 200, r.text
         o = r.json()
         assert o["status"] == "confirmed"
         provider = o["payment"]["provider"]
-        assert provider["id"] == "lipasafe" and provider["independent"] is True
-        assert provider["url"].startswith("https://") and provider["domain"] == "lipasafe.co.ke"
+        assert provider["id"] == "aminitrust" and provider["independent"] is True
+        assert provider["url"].startswith("https://") and provider["domain"] == "aminitrust.com"
         assert "independent of BROKA" in provider["notice"]
         assert o["payment"]["reports"] == []
         assert o["payment"]["summary"]["label"].endswith("nothing reported yet")
@@ -959,8 +959,34 @@ class TestPaymentRecords:
                             {"arrangement": "direct_to_seller"})).status_code == 403
         started = await _post(client, buyer_token, f"/orders/{oid}/payment-reports",
                               {"kind": "buyer_reported_escrow_initiated"})
-        assert started.json()["payment"]["summary"]["label"] == "Buyer reported escrow initiated via Lipasafe"
+        assert started.json()["payment"]["summary"]["label"] == "Buyer reported escrow initiated via AminiTrust"
         assert started.json()["status"] == "confirmed"
+
+    @pytest.mark.asyncio
+    async def test_a_retired_provider_cannot_be_chosen_but_an_order_that_chose_it_keeps_saying_so(self, client):
+        """Retiring eConfirm, Lipasafe and Shikilia from the directory (escrow_directory/seed.py) must
+        refuse NEW choices of them without rewriting history: the order keeps the provider's name,
+        address and domain it snapshotted when it was chosen."""
+        from api.models.store_order import StoreOrderPayment
+        seller_token, buyer_token, oid = await self._confirmed(client)
+        for retired in ("lipasafe", "econfirm", "shikilia"):
+            refused = await _post(client, buyer_token, f"/orders/{oid}/payment-arrangement",
+                                  {"arrangement": "independent_escrow", "provider_id": retired})
+            assert refused.status_code == 400, retired
+            assert refused.json()["detail"]["code"] == "PAYMENT_PROVIDER_UNKNOWN", retired
+        # An order that chose Lipasafe BEFORE it was retired: the snapshot in its own row.
+        seller2, buyer2, oid2 = await self._confirmed(client)
+        chose = await _post(client, buyer2, f"/orders/{oid2}/payment-arrangement",
+                            {"arrangement": "independent_escrow", "provider_id": "kelele"})
+        assert chose.status_code == 200, chose.text
+        async with db_module.AsyncSessionLocal() as db:
+            row = (await db.execute(select(StoreOrderPayment).where(StoreOrderPayment.order_id == oid2))).scalar_one()
+            row.provider_id, row.provider_name = "lipasafe", "Lipasafe"
+            row.provider_url, row.provider_domain = "https://lipasafe.co.ke/", "lipasafe.co.ke"
+            await db.commit()
+        shown = (await client.get(f"/orders/{oid2}", headers=_auth(buyer2))).json()
+        provider = shown["payment"]["provider"]
+        assert (provider["id"], provider["name"], provider["domain"]) == ("lipasafe", "Lipasafe", "lipasafe.co.ke")
 
     @pytest.mark.asyncio
     async def test_nothing_is_reported_before_the_final_order(self, client):

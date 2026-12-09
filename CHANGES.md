@@ -1,3 +1,79 @@
+# Four listed escrow providers, three retired, and a "Prepare your deal" step before any provider's site opens (2026-12-09)
+
+Asked for: the escrow directory lists Kenya Escrow, Kelele, AminiTrust and
+TumaLock, and no longer lists eConfirm, Lipasafe or Shikilia; and before the app
+or the website opens any provider's own site, the person says which side of the
+deal they are on and gets the other party's name, phone and email ready, as that
+provider asks for them - without BROKA taking, holding or moving any money, and
+without keeping or sending the other person's details anywhere. `ESCROW_PROVIDERS.md`
+("The providers BROKA lists", "Retiring a provider", "Changing
+`ESCROW_PROVIDER_DOMAINS` where it is deployed", "Transaction preparation") describes
+the result and what is still not verified.
+
+- **The directory** (`escrow_directory/seed.py`): `kenyaescrow`, `kelele`,
+  `aminitrust` and `tumalock` are listed, all `under_review`, with no
+  verification date, no verified identity, no pricing review and no operational
+  test. Their facts were read from each provider's own pages on 2026-12-09 and
+  anything a provider does not say is recorded as not documented. Kenya Escrow's fee
+  bands and limits are unchanged and matched its live pricing page; its STK test is
+  the owner's evidence only. Kelele's 2.5% (KSh 200 to 5,000) is in its public note
+  only, because the calculator cannot apply a minimum and a maximum; its Paybill is
+  recorded nowhere. AminiTrust's 2.5% is shown without a total (M-Pesa's own charges
+  are not stated). TumaLock's domain (tumalock.com, which redirects to www) was read
+  from its own site and corroborated by its Google Play listing, not guessed, and it
+  is never called app-free: browser use is untested. `escrowkenya.com`
+  stays suspended and is a different site from `kenyaescrow.com`.
+- **Retired, not deleted**: eConfirm, Lipasafe and Shikilia are `rejected`. Scam
+  reports and store orders keep their provider ids and snapshots; a new order cannot
+  choose one (400); Zeno's fraud guidance names them as not on BROKA's list. A
+  stored row still wins over the seed, so **a retired provider an administrator ever
+  saved stays listed until the rejection is recorded** through the admin status
+  call. That could not be checked against production from the build environment:
+  the steps are in `ESCROW_PROVIDERS.md`.
+- **`ESCROW_PROVIDER_DOMAINS`** is eight domains - the four listed, then
+  `escrowkenya.com`, `econfirm.co.ke`, `lipasafe.co.ke`, `shikilia.co.ke`
+  (recognised, never listed, so the retired records and the call that rejects them
+  still validate) - in `config.py`, `.env.example` and `render.yaml`, pinned by
+  tests. **Setting the variable replaces the default, so the deployed Render and
+  Railway values must be updated by hand** (and the Railway sync workflow run in
+  preview, then apply); until they are, admin calls for the three new domains are
+  refused. This was not done: no access to either from here.
+- **`transaction_setup`** on every provider record and in every public response
+  (`/escrow-providers`, `/compare`, `/{id}`, `/pricing/safe-payment`, through one
+  function): per detail "required" / "optional" / "not_required" / "unknown", account
+  rules (true / false / null), the provider's own notes, and `verified_by_broka`
+  (true only after a verified terms review). Changing it clears the terms review.
+  A record stored before it existed reads as all-unknown.
+- **Zeno's link** carries `provider_id`, `role`, `canonical_domain` and the provider's
+  official address. Neither client trusts it alone: the provider must be in the
+  list and the id, the address and the domain must agree, or nothing opens.
+- **App - "Prepare your deal"**: every way into a provider (the services list, the
+  comparison, the detail page, `openProviderSite`, `openEscrowSite`, Zeno's link)
+  opens it first. Which side; full name, phone (`+254` default) and email, each
+  marked Required / Optional / Not needed / Not documented; Select contact (one
+  number or address through the system picker, no contacts permission), Request
+  details (the share sheet; nothing is sent for the person), Enter manually; Copy
+  all, name, phone, email; Edit; Continue to provider - the one thing that opens the
+  provider, in the external browser, on its own https domain, re-checked then.
+  Terms and privacy links stay direct (documents, same checks).
+- **Website - the same step**, in a dialog: the escrow box (compact and full, so the
+  cart, product page and store details), Zeno's link wherever Zeno is, and the
+  provider on an order. The box holds no link to a provider any more. The browser's
+  contact picker is offered only where it exists; the message is copied where there
+  is no share sheet. A new public route, `GET /api/stores/escrow-providers`, lets a
+  page with no list of its own (a store's home, a store's order) check Zeno's link
+  against the real list when it is pressed.
+- **Privacy**: the other person's details live in the screen or dialog that
+  collected them. Tests assert they reach no server, storage, cookie, address bar,
+  log or analytics event, and that closing forgets them.
+- **Not added**: any payment, custody, STK push, payout or refund, any provider
+  payment API, or any contacts permission. The legacy E-Confirm API integration
+  (`domains/escrow/`, off) is untouched; eConfirm's retirement is from the
+  directory only.
+- **Not verified**: the live environments (`ESCROW_PROVIDER_DOMAINS`), the production
+  provider rows, the native Kotlin and Swift contact pickers (not compiled or run),
+  the phone and mobile-browser behaviour, and every provider's own claims.
+
 # Guest buyers, codes that stay private, the buyer's text after an acceptance, order conversations, and an orders dashboard that opens on every order (2026-12-03)
 
 Asked for: a buyer can find a product, prove their phone, message the store,

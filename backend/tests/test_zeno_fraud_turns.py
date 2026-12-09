@@ -164,6 +164,14 @@ class TestAModelsReplyIsChecked:
         assert out["guarded"] == ["invented_percentage:lipasafe"]
 
     @pytest.mark.asyncio
+    async def test_a_reply_pointing_at_a_retired_providers_site_is_replaced(self, client, monkeypatch):
+        _model(monkeypatch, [], "Sure, use econfirm.co.ke, it is the best option.")
+        out = await _say(client, await _user(), "which escrow should i use?")
+        assert out["reply"] == fraud_guidance.GUARD_FALLBACK
+        assert out["guarded"] == ["unapproved_address:econfirm.co.ke"]
+        assert "econfirm" not in out["reply"].lower()
+
+    @pytest.mark.asyncio
     async def test_a_sound_reply_is_passed_through_untouched(self, client, monkeypatch):
         _model(monkeypatch, [], "Lipasafe shows its fee in the app before you confirm. Check the live quotation.")
         out = await _say(client, await _user(), "how much does lipasafe charge?")
@@ -194,9 +202,13 @@ class TestTheModelIsToldTheLiveCatalogue:
         await _say(client, await _user(), "tell me about escrow providers")
         prompt = prompts[0]
         assert "FRAUD PREVENTION" in prompt
-        assert "https://kenyaescrow.com/" in prompt and "https://econfirm.co.ke/" in prompt
-        assert "Check live quotation in Lipasafe before paying" in prompt
-        assert "Fee not publicly specified – confirm before paying" in prompt
+        for url in ("https://kenyaescrow.com/", "https://kelele.co.ke/", "https://aminitrust.com/",
+                    "https://tumalock.com/"):
+            assert url in prompt, url
+        assert "Pricing under review – confirm before paying" in prompt
+        for retired in ("econfirm", "lipasafe", "shikilia"):
+            assert f"https://{retired}.co.ke" not in prompt, retired            # retired: never given as an address
+            assert f"({retired}.co.ke) is NOT on Broka's list" in prompt, retired
         assert "NEVER invent or estimate a fee" in prompt
         assert "escrowkenya.com) is NOT on Broka's list" in prompt
         assert "https://escrowkenya.com" not in prompt
@@ -208,12 +220,13 @@ class TestTheModelIsToldTheLiveCatalogue:
         _model(monkeypatch, prompts, "Happy to help.")
         user = await _user()
         await _say(client, user, "tell me about escrow providers")
-        assert "- Shikilia - official site" in prompts[0]
+        assert "- Kelele - official site" in prompts[0]
+        assert "Shikilia (shikilia.co.ke) is NOT on Broka's list" in prompts[0]      # retired: already refused
         async with AsyncSessionLocal() as db:
-            await repository.change_status(db, "shikilia", "suspended", actor_id="admin-x",
+            await repository.change_status(db, "kelele", "suspended", actor_id="admin-x",
                                            reason="complaints under investigation here")
             await db.commit()
         catalogue.reset()
         await _say(client, user, "tell me about escrow providers again")
-        assert "- Shikilia - official site" not in prompts[1]
-        assert "Shikilia (shikilia.co.ke) is NOT on Broka's list" in prompts[1]
+        assert "- Kelele - official site" not in prompts[1]
+        assert "Kelele (kelele.co.ke) is NOT on Broka's list" in prompts[1]

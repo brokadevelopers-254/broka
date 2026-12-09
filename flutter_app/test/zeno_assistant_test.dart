@@ -12,13 +12,18 @@
 // Navigator, and opening a screen docks it in a pill that keeps listening -
 // so the tests build the app the way main.dart does, with the session host.
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:broka/core/cache/cache_store.dart';
+import 'package:broka/core/cache/screen_cache.dart';
 import 'package:broka/features/safe_payment/payments_shown.dart';
+import 'package:broka/features/safe_payment/transaction_preparation_screen.dart';
 import 'package:broka/features/zeno_assistant/domain/zeno_action.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_guide_card.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_live_overlay.dart';
@@ -35,6 +40,7 @@ import 'package:broka/services/zeno_voice_controller.dart';
 
 import 'support/fake_api.dart';
 import 'support/fake_voice.dart';
+import 'support/preparation_harness.dart';
 
 void main() {
   // Written for a build that shows payments. The default build hides them
@@ -322,17 +328,20 @@ void main() {
     testWidgets('the escrow walkthrough: tap a reply to go on, and the link opens the service', (tester) async {
       setFakeRoute((uri) => uri.path == '/zeno/assistant/turn'
           ? {
-              'reply': 'Step 2 of 7 · Buying with E-Confirm\n\nOpen E-Confirm yourself: go to econfirm.co.ke.',
+              'reply': 'Step 2 of 7 · Buying with Kenya Escrow\n\nOpen Kenya Escrow yourself: go to kenyaescrow.com.',
               'action': null,
               'suggestions': ["Done - what's next?", 'Repeat this step', 'Back'],
-              'link': {'label': 'Open E-Confirm', 'url': 'https://econfirm.co.ke'},
+              'link': {
+                'label': 'Open Kenya Escrow', 'url': 'https://kenyaescrow.com/',
+                'provider_id': 'kenyaescrow', 'role': 'buying', 'canonical_domain': 'kenyaescrow.com',
+              },
             }
           : null);
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 400));
       await type(tester, 'next');
       await run(tester, const Duration(seconds: 3));
-      expect(find.text('Open E-Confirm'), findsOneWidget);
+      expect(find.text('Open Kenya Escrow'), findsOneWidget);
       expect(find.text("Done - what's next?"), findsOneWidget);
       expect(find.text('Repeat this step'), findsOneWidget);
 
@@ -356,12 +365,37 @@ void main() {
       final turn = ZenoTurnResult.fromJson({
         'reply': 'Which one?',
         'suggestions': ['A', ' B ', '', 42, 'C', 'D', 'E', 'F', 'G', 'x' * 61],
-        'link': {'label': 'Open it', 'url': 'http://econfirm.co.ke'},
+        'link': {'label': 'Open it', 'url': 'http://kenyaescrow.com'},
       });
       expect(turn.suggestions, ['A', 'B', 'C', 'D', 'E', 'F']);
       expect(turn.link, isNull, reason: 'not https');
-      expect(ZenoLink.fromJson({'label': 'Open', 'url': 'https://lipasafe.co.ke'})!.url.host, 'lipasafe.co.ke');
+      expect(ZenoLink.fromJson({'label': 'Open', 'url': 'https://kenyaescrow.com'})!.url.host, 'kenyaescrow.com');
       expect(ZenoLink.fromJson({'label': 'Open', 'url': 'javascript:alert(1)'}), isNull);
+    });
+
+    test('a link carries the provider, the side and the domain, and each is read strictly', () {
+      final link = ZenoLink.fromJson({
+        'label': 'Open Kenya Escrow', 'url': 'https://kenyaescrow.com/',
+        'provider_id': 'kenyaescrow', 'role': 'selling', 'canonical_domain': ' KenyaEscrow.com ',
+      })!;
+      expect(link.providerId, 'kenyaescrow');
+      expect(link.role, 'selling');
+      expect(link.canonicalDomain, 'kenyaescrow.com');
+
+      // An older server sends none of them: the link is still a link, naming nobody.
+      final old = ZenoLink.fromJson({'label': 'Open', 'url': 'https://kenyaescrow.com'})!;
+      expect((old.providerId, old.role, old.canonicalDomain), (null, null, null));
+
+      // Anything malformed is "not stated", never a value to act on.
+      final odd = ZenoLink.fromJson({
+        'label': 'Open', 'url': 'https://kenyaescrow.com', 'provider_id': '../kenyaescrow?x=1',
+        'role': 'admin', 'canonical_domain': 42,
+      })!;
+      expect((odd.providerId, odd.role, odd.canonicalDomain), (null, null, null));
+      for (final bad in <Object?>['Kenya Escrow', 'K', '1abc', 'a' * 41, '', 7, null]) {
+        expect(ZenoLink.fromJson({'label': 'Open', 'url': 'https://kenyaescrow.com', 'provider_id': bad})!.providerId,
+            isNull, reason: '$bad');
+      }
     });
 
     testWidgets('a server from before the assistant still answers, the old way', (tester) async {
@@ -375,6 +409,173 @@ void main() {
       await type(tester, 'hello');
       await run(tester, const Duration(seconds: 5));
       expect(find.text('Old Zeno here.'), findsOneWidget);
+    });
+  });
+
+  // Zeno's "Open <provider>" link no longer launches an address. It names a
+  // provider and a side; the app looks the provider up in its own directory and
+  // opens the preparation step - or refuses, and says why.
+  group("Zeno's escrow link goes through the preparation step", () {
+    late List<Uri> launched;
+
+    Map<String, dynamic> directory() =>
+        jsonDecode(File('test/fixtures/directory_plain.json').readAsStringSync()) as Map<String, dynamic>;
+
+    setUp(() {
+      launched = [];
+      ScreenCache.debugInstall(store: MemoryCacheStore());
+    });
+
+    /// Zeno answers with [link]; the directory answers with [compare] (the
+    /// real fixture unless a test says otherwise).
+    void zenoOffers(Map<String, dynamic> link, {Object? compare}) => setFakeRoute((uri) {
+          if (uri.path == '/zeno/assistant/turn') {
+            return {
+              'reply': 'Step 2 of 7 · Open the provider yourself.',
+              'action': null,
+              'suggestions': ['Back'],
+              'link': link,
+            };
+          }
+          if (uri.path == '/escrow-providers/compare') return compare ?? directory();
+          return null;
+        });
+
+    Future<void> openZenoAndTap(WidgetTester tester, String label) async {
+      usePhoneView(tester);
+      await tester.pumpWidget(app(
+        home: ZenoScreen(animateBackground: false, openUrl: (u) async {
+          launched.add(u);
+          return true;
+        }),
+      ));
+      await run(tester, const Duration(milliseconds: 400));
+      await type(tester, 'next');
+      await run(tester, const Duration(seconds: 2));
+      await tester.tap(find.text(label));
+      await run(tester, const Duration(seconds: 1));
+    }
+
+    Map<String, dynamic> kenyaEscrowLink({Map<String, dynamic> override = const {}}) => {
+          'label': 'Open Kenya Escrow', 'url': 'https://kenyaescrow.com/',
+          'provider_id': 'kenyaescrow', 'role': 'selling', 'canonical_domain': 'kenyaescrow.com',
+          ...override,
+        };
+
+    testWidgets('the link opens preparation for that provider, on the side Zeno established, and opens nothing yet',
+        (tester) async {
+      zenoOffers(kenyaEscrowLink());
+      await openZenoAndTap(tester, 'Open Kenya Escrow');
+      expect(find.byType(TransactionPreparationScreen), findsOneWidget);
+      expect(find.text('Kenya Escrow'), findsWidgets);
+      expect(find.text("You'll prepare the buyer's details."), findsOneWidget, reason: 'selling: the other side is the buyer');
+      expect(launched, isEmpty, reason: 'tapping the link is not opening the provider');
+    });
+
+    testWidgets('Continue opens the directory\u2019s own address for the provider, not the path in the message',
+        (tester) async {
+      zenoOffers(kenyaEscrowLink(override: {'url': 'https://kenyaescrow.com/some/other/path?utm_source=chat'}));
+      await openZenoAndTap(tester, 'Open Kenya Escrow');
+      expect(find.byType(TransactionPreparationScreen), findsOneWidget);
+      await fillAndReview(tester, role: null, phone: '0712345678');
+      expect(launched, isEmpty);
+      await tapVisible(tester, find.byKey(const Key('prep-continue')));
+      expect(launched, [Uri.parse('https://kenyaescrow.com/')]);
+    });
+
+    testWidgets('a link with no side leaves the person to say which, and a link from an older server still works',
+        (tester) async {
+      zenoOffers({'label': 'Open Kenya Escrow', 'url': 'https://kenyaescrow.com'});
+      await openZenoAndTap(tester, 'Open Kenya Escrow');
+      expect(find.byType(TransactionPreparationScreen), findsOneWidget, reason: 'matched by its address');
+      expect(find.textContaining("Say whether you're buying or selling"), findsOneWidget);
+      expect(launched, isEmpty);
+    });
+
+    for (final (id, name, url) in [
+      ('kelele', 'Kelele', 'https://kelele.co.ke/escrow.html'),
+      ('aminitrust', 'AminiTrust', 'https://aminitrust.com/'),
+      ('tumalock', 'TumaLock', 'https://www.tumalock.com/'),
+    ]) {
+      testWidgets('$name\u2019s link opens $name\u2019s preparation, and no other provider\u2019s', (tester) async {
+        zenoOffers({
+          'label': 'Open $name', 'url': url, 'provider_id': id, 'role': 'buying',
+          'canonical_domain': Uri.parse(url).host.replaceFirst('www.', ''),
+        });
+        await openZenoAndTap(tester, 'Open $name');
+        expect(find.byType(TransactionPreparationScreen), findsOneWidget);
+        expect(tester.widget<Text>(find.byKey(const Key('prep-provider-name'))).data, name);
+        expect(find.text("You'll prepare the seller's details."), findsOneWidget, reason: 'buying: the other side is the seller');
+        expect(launched, isEmpty);
+      });
+    }
+
+    group('a link that does not agree with the directory opens nothing', () {
+      Future<void> refused(WidgetTester tester, Map<String, dynamic> link, String message, {Object? compare}) async {
+        zenoOffers(link, compare: compare);
+        await openZenoAndTap(tester, link['label'] as String);
+        expect(find.byType(TransactionPreparationScreen), findsNothing);
+        expect(find.textContaining(message), findsOneWidget);
+        expect(launched, isEmpty);
+      }
+
+      testWidgets('an address on another site than the provider\u2019s own', (tester) async {
+        await refused(
+          tester,
+          kenyaEscrowLink(override: {'url': 'https://kenyaescrow.com.evil.example/'}),
+          "doesn't match Kenya Escrow's official website",
+        );
+      });
+
+      testWidgets('the look-alike Escrow Kenya', (tester) async {
+        await refused(
+          tester,
+          kenyaEscrowLink(override: {'url': 'https://escrowkenya.com/'}),
+          "doesn't match Kenya Escrow's official website",
+        );
+      });
+
+      testWidgets('a domain that is not the one the directory has for that id', (tester) async {
+        await refused(
+          tester,
+          kenyaEscrowLink(override: {'canonical_domain': 'kelele.co.ke'}),
+          "doesn't match Kenya Escrow's official website",
+        );
+      });
+
+      testWidgets('a provider that is not on the list (a retired one)', (tester) async {
+        await refused(
+          tester,
+          {
+            'label': 'Open E-Confirm', 'url': 'https://econfirm.co.ke/', 'provider_id': 'econfirm',
+            'role': 'buying', 'canonical_domain': 'econfirm.co.ke',
+          },
+          "isn't on Broka's list",
+        );
+      });
+
+      testWidgets('an older server\u2019s link to an address no listed provider owns', (tester) async {
+        await refused(
+          tester,
+          {'label': 'Open the site', 'url': 'https://econfirm.co.ke'},
+          "isn't on Broka's list",
+        );
+      });
+
+      testWidgets('a directory that cannot be read, so there is nothing to check the link against', (tester) async {
+        await refused(
+          tester,
+          kenyaEscrowLink(),
+          "Couldn't confirm that provider's official website",
+          compare: const FakeResponse.error(),
+        );
+      });
+    });
+
+    testWidgets('the screen holds no address of its own: nothing in this chat can launch one', (tester) async {
+      final src = File('lib/screens/zeno_screen.dart').readAsStringSync();
+      expect(src, isNot(contains('launchUrl')));
+      expect(src, isNot(contains('package:url_launcher')));
     });
   });
 

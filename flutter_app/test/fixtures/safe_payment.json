@@ -1,0 +1,191 @@
+{
+  "advice": [
+    "Can't see the item before you pay? Use an escrow service: it holds your money until you confirm you got what you paid for.",
+    "Collecting in person? Meet in a busy public place and check the item works before you pay.",
+    "Never send a deposit to 'hold' an item, whatever the reason given.",
+    "For a phone or laptop, check the IMEI or serial number and that it isn't locked to an account.",
+    "Land: do an official search on Ardhisasa or eCitizen before you pay anything, check the seller's ID matches the title, and pay through an advocate or a bank. Never pay a broker in cash.",
+    "Car: do an NTSA search on the logbook, match the chassis number on the car, and pay by bank at the transfer - or through a vehicle escrow that takes bank transfers.",
+    "M-Pesa can't move more than KES 250,000 in one payment, so a big deal goes through a bank, an advocate, or an escrow service that takes bank transfers.",
+    "Pay to the name on the seller's BROKA profile. A different name at the M-Pesa prompt is a warning sign.",
+    "Keep the conversation and the M-Pesa message: you'll need them if you report the seller."
+  ],
+  "disclaimer": "Broka does not operate these escrow services and does not hold, receive or release your money. The services are provided independently by their respective operators. Broka does not guarantee their performance or independently control their funds. Review the provider's current fees, conditions, refund policy and dispute procedures before paying.",
+  "escrow_rules": [
+    "Open the escrow service yourself from BROKA's list. Never use an escrow link, paybill or 'agent' the other person sends you - fake escrow sites are a common scam, and they look real.",
+    "Buyers: pay the escrow service, never the seller. The M-Pesa prompt or paybill should name the service, not a person.",
+    "Sellers: hand over nothing on a screenshot or an SMS. Check on the escrow service itself that the money is held - fake M-Pesa messages are easy to make.",
+    "Release the money only once you have the item and it is what you agreed. Never share a release code with anyone, the seller included.",
+    "Agree in the BROKA chat which service you'll use, and who pays its fee. It's your record if anything goes wrong."
+  ],
+  "how_escrow_works": [
+    {
+      "detail": "Price, what's included, delivery - and the escrow service you'll use.",
+      "title": "Agree the deal"
+    },
+    {
+      "detail": "Not the seller. The service holds the money.",
+      "title": "The buyer pays the escrow service"
+    },
+    {
+      "detail": "Once the service shows the money is held. The buyer checks the item.",
+      "title": "The seller delivers"
+    },
+    {
+      "detail": "The service pays the seller. A problem? It decides a dispute.",
+      "title": "The buyer releases the money"
+    }
+  ],
+  "in_app_payments": false,
+  "message": "BROKA doesn't take payments itself yet. Pay safely with an escrow service - Zeno can walk you through it - or meet and check the item before you pay.",
+  "providers": [
+    {
+      "best_for": "KSh 50 to KSh 240,000 (the amount the seller receives)",
+      "canonical_domain": "kenyaescrow.com",
+      "company": "",
+      "dispute": "Its site advertises a dispute process that is reviewed by people. How a dispute is opened is not recorded here: check its FAQ.",
+      "fees": "Fee depends on the amount: a percentage plus a fixed charge, in 11 published bands. Use the calculator for your amount.",
+      "id": "kenyaescrow",
+      "limits": "KSh 50 to KSh 240,000 (the amount the seller receives)",
+      "name": "Kenya Escrow",
+      "note": "M-Pesa escrow · no account needed · fee bands published Not the same company as Escrow Kenya (escrowkenya.com).",
+      "pay": "M-Pesa STK Push",
+      "payout": "according to kenyaescrow.com's own rules.",
+      "release": "Its site describes release as controlled by the buyer.",
+      "review_label": "Under review: not yet verified by Broka",
+      "start": "Follow kenyaescrow.com's own instructions.",
+      "status": "under_review",
+      "tagline": "M-Pesa escrow · no account needed · fee bands published",
+      "transaction_setup": {
+        "account_registration": {
+          "buyer": false,
+          "seller": false
+        },
+        "counterparty_fields": {
+          "email": "not_required",
+          "full_name": "not_required",
+          "phone": "required"
+        },
+        "notes": [
+          "Its create-deal form asks for the seller's M-Pesa number and yours. It has no field for the other person's name or email.",
+          "Its pages describe the buyer creating the transaction."
+        ],
+        "verified_by_broka": false
+      },
+      "url": "https://kenyaescrow.com/",
+      "verified": false
+    },
+    {
+      "best_for": "See the provider's site for what it handles.",
+      "canonical_domain": "kelele.co.ke",
+      "company": "Kelele Entertainment",
+      "dispute": "Its FAQ says either party can raise a dispute during the inspection period, and the funds stay on hold while its team reviews evidence from both sides.",
+      "fees": "Pricing under review – confirm before paying",
+      "id": "kelele",
+      "limits": "Limits not published",
+      "name": "Kelele",
+      "note": "Escrow service on the Kelele platform",
+      "pay": "M-Pesa Paybill",
+      "payout": "according to kelele.co.ke's own rules.",
+      "release": "Its terms say funds are held until both parties confirm completion; the buyer releases them to the seller.",
+      "review_label": "Under review: not yet verified by Broka",
+      "start": "Follow kelele.co.ke's own instructions.",
+      "status": "under_review",
+      "tagline": "Escrow service on the Kelele platform",
+      "transaction_setup": {
+        "account_registration": {
+          "buyer": null,
+          "seller": false
+        },
+        "counterparty_fields": {
+          "email": "optional",
+          "full_name": "optional",
+          "phone": "optional"
+        },
+        "notes": [
+          "Its create-escrow form asks for the seller's name, phone and email and does not mark any of them as required. The seller is notified by WhatsApp, SMS or email.",
+          "Its FAQ says the seller does not need an account to receive funds. Whether the buyer needs one to create an escrow is not stated.",
+          "BROKA has not tested a full escrow on Kelele."
+        ],
+        "verified_by_broka": false
+      },
+      "url": "https://kelele.co.ke/escrow.html",
+      "verified": false
+    },
+    {
+      "best_for": "See the provider's site for what it handles.",
+      "canonical_domain": "aminitrust.com",
+      "company": "Amini Vertex Limited",
+      "dispute": "Its FAQ says either side can raise a dispute from inside the deal, and its team reviews the evidence from both sides and makes a decision.",
+      "fees": "Platform commission 2.5% (published).",
+      "id": "aminitrust",
+      "limits": "Limits not published",
+      "name": "AminiTrust",
+      "note": "M-Pesa escrow · account needed for both sides",
+      "pay": "M-Pesa STK Push",
+      "payout": "according to aminitrust.com's own rules.",
+      "release": "Its FAQ says the money is released to the seller's M-Pesa when the buyer confirms they are happy.",
+      "review_label": "Under review: not yet verified by Broka",
+      "start": "Follow aminitrust.com's own instructions.",
+      "status": "under_review",
+      "tagline": "M-Pesa escrow · account needed for both sides",
+      "transaction_setup": {
+        "account_registration": {
+          "buyer": true,
+          "seller": true
+        },
+        "counterparty_fields": {
+          "email": "optional",
+          "full_name": "unknown",
+          "phone": "optional"
+        },
+        "notes": [
+          "Its pages describe both the buyer and the seller using an AminiTrust account. Its help pages say the seller needs one to accept a deal and to receive the M-Pesa payout.",
+          "Either side can start a deal and invite the other by email or phone: one of the two is enough.",
+          "It publishes a web sign-in and Android and iPhone apps. BROKA has not tested whether a whole deal can be completed in a mobile browser."
+        ],
+        "verified_by_broka": false
+      },
+      "url": "https://aminitrust.com/",
+      "verified": false
+    },
+    {
+      "best_for": "See the provider's site for what it handles.",
+      "canonical_domain": "tumalock.com",
+      "company": "Tumalock Escrow Limited",
+      "dispute": "Its terms describe a structured resolution mechanism with a resolution committee, and its FAQ says its support team reviews evidence from both parties.",
+      "fees": "Pricing under review – confirm before paying",
+      "id": "tumalock",
+      "limits": "Limits not published",
+      "name": "TumaLock",
+      "note": "Escrow with phone-verified accounts and SMS alerts",
+      "pay": "M-Pesa",
+      "payout": "according to tumalock.com's own rules.",
+      "release": "Its terms say the seller cannot access the funds until the goods are confirmed delivered; the buyer confirms receipt and unlocks the payment, and it then releases the funds to the seller.",
+      "review_label": "Under review: not yet verified by Broka",
+      "start": "Follow tumalock.com's own instructions.",
+      "status": "under_review",
+      "tagline": "Escrow with phone-verified accounts and SMS alerts",
+      "transaction_setup": {
+        "account_registration": {
+          "buyer": true,
+          "seller": true
+        },
+        "counterparty_fields": {
+          "email": "required",
+          "full_name": "required",
+          "phone": "required"
+        },
+        "notes": [
+          "Its terms say every user registers with their real full name, a Kenyan mobile number and an email address, and verifies the number with an SMS code before they can lock, receive or unlock funds.",
+          "Its FAQ says you invite the other person from your dashboard after registering; they get an email or in-app notification.",
+          "BROKA has not tested whether a whole transaction can be completed in a mobile browser without its app."
+        ],
+        "verified_by_broka": false
+      },
+      "url": "https://www.tumalock.com/",
+      "verified": false
+    }
+  ],
+  "zeno_help": "Not sure how? Zeno walks you through it, one step at a time - which service to pick, how to pay in, and when it's safe to release the money."
+}

@@ -11,7 +11,9 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../main.dart';
+import 'counterparty_details.dart';
 import 'provider_directory.dart';
+import 'transaction_preparation.dart';
 
 const String kNotDocumented = 'Not documented. Check the provider\'s own website.';
 
@@ -152,11 +154,35 @@ class WarningLine extends StatelessWidget {
       );
 }
 
-/// Opens [url] in the BROWSER - never inside the app - and only if it is an
-/// https address on [provider]'s own domain. The server already refused to send
-/// any other (EscrowListing.tryParse); this is the second lock on the way out, so
-/// a tampered or stale response cannot send someone to a look-alike site.
-Future<bool> openProviderSite(
+/// Opens a provider's website - by way of the preparation step. The address
+/// is not launched from here: the person first prepares the other party's
+/// details (transaction_preparation.dart) and the provider opens only on
+/// "Continue to provider", in the BROWSER and never inside the app.
+///
+/// Refuses an address that is not https on [provider]'s own domain, before the
+/// step even appears. The server already refused to send any other
+/// (EscrowListing.tryParse); this is the second lock on the way out, so a
+/// tampered or stale response cannot send someone to a look-alike site, and
+/// the preparation step checks it once more at the moment of opening.
+Future<void> openProviderSite(
+  BuildContext context,
+  EscrowListing provider,
+  String url, {
+  Future<bool> Function(Uri uri)? openUrl,
+  TransactionRole? role,
+}) =>
+    openProviderWithPreparation(
+      context,
+      ProviderTarget.fromListing(provider, url: url),
+      role: role,
+      services: PreparationServices(openUrl: openUrl),
+    );
+
+/// Opens one of a provider's own DOCUMENTS - its terms or its privacy policy -
+/// in the browser. A document is something to read, not a way into a deal, so
+/// it does not go through preparation; it keeps the same two locks: an https
+/// address on the provider's own domain, and the external browser.
+Future<bool> openProviderDocument(
   BuildContext context,
   EscrowListing provider,
   String url, {
@@ -164,7 +190,7 @@ Future<bool> openProviderSite(
 }) async {
   if (!isOfficialUrl(url, provider.domain)) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text('That address is not ${provider.name}\'s own website, so it was not opened.')),
+      SnackBar(content: Text("That address is not ${provider.name}'s own website, so it was not opened.")),
     );
     return false;
   }

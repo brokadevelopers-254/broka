@@ -15,6 +15,8 @@
 // a phone that does not update. Offline, the app shows its last saved copy
 // with the date it was fetched and, past a limit, nothing (CachePolicies).
 
+import 'counterparty_details.dart';
+
 /// The notice BROKA must show wherever it shows a provider. The server sends
 /// it with every response; this is the copy used when none has arrived (an
 /// old saved response), so the screen is never without it. A test pins it to
@@ -242,6 +244,16 @@ class EscrowListing {
   Map<String, dynamic> get conditions => _m(json['conditions']);
   Map<String, dynamic> get protection => _m(json['protection']);
   Map<String, dynamic> get trust => _m(json['trust']);
+
+  /// What this provider needs about the other party and about accounts, from
+  /// the record's transaction_setup. "Not documented" for a server that sends none.
+  SetupRequirements get setup => SetupRequirements.fromJson(json['transaction_setup']);
+
+  /// conditions.registration_required: null when not documented.
+  bool? get registrationRequired {
+    final v = conditions['registration_required'];
+    return v is bool ? v : null;
+  }
 
   /// The provider's own words for [key] in its protection section, or null:
   /// the screen says "Not documented" for a null, never a placeholder fact.

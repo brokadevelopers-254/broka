@@ -310,3 +310,71 @@ class TestInitDbIsTheRealMechanism:
             assert events == ["worker-start"]
 
         assert events == ["worker-start", "worker-stop", "db-dispose"]
+
+
+class TestEscrowProviderDomains:
+    """ESCROW_PROVIDER_DOMAINS replaces the code default wherever a deployment sets it, so a change to
+    the list that reaches only the code does nothing in a deployment that already has the old value.
+    These pin the three places this repository holds the list. The live Render and Railway values are
+    outside the repository: ESCROW_PROVIDERS.md says how to check them."""
+
+    LISTED = ("kenyaescrow.com", "kelele.co.ke", "aminitrust.com", "tumalock.com")
+
+    @staticmethod
+    def _render() -> tuple[str, ...]:
+        cfg = yaml.safe_load((REPO_ROOT / "render.yaml").read_text())
+        values = [e["value"] for s in cfg["services"] for e in s.get("envVars", [])
+                  if e.get("key") == "ESCROW_PROVIDER_DOMAINS"]
+        assert len(values) == 1, values
+        return tuple(d.strip() for d in values[0].split(",") if d.strip())
+
+    @staticmethod
+    def _env_example() -> tuple[str, ...]:
+        lines = [l for l in (REPO_ROOT / ".env.example").read_text().splitlines()
+                 if l.startswith("ESCROW_PROVIDER_DOMAINS=")]
+        assert len(lines) == 1, lines
+        value = lines[0].split("=", 1)[1].split("#", 1)[0]
+        return tuple(d.strip() for d in value.split(",") if d.strip())
+
+    def test_the_code_default_render_and_env_example_hold_the_same_list_in_the_same_order(self):
+        from api.domains.escrow_directory import seed
+        from api.core.config import Settings
+        saved = os.environ.pop("ESCROW_PROVIDER_DOMAINS", None)
+        try:
+            default = tuple(Settings().escrow_provider_domains)
+        finally:
+            if saved is not None:
+                os.environ["ESCROW_PROVIDER_DOMAINS"] = saved
+        assert default == tuple(seed.DEFAULT_PROVIDER_DOMAINS)
+        assert self._render() == default
+        assert self._env_example() == default
+
+    def test_it_accepts_the_four_listed_providers_domains_and_keeps_escrow_kenya_recognised(self):
+        for where in (self._render(), self._env_example()):
+            assert set(self.LISTED) <= set(where)
+            assert "escrowkenya.com" in where                    # suspended, so recognised and never listed
+            assert where.index("kenyaescrow.com") < where.index("escrowkenya.com")
+
+    def test_every_domain_a_seed_record_uses_is_in_it_so_every_record_and_status_change_validates(self):
+        from api.domains.escrow_directory import seed
+        used = {r["identity"]["canonical_domain"] for r in seed.records()}
+        assert used <= set(self._render()) and used <= set(self._env_example())
+
+    def test_it_holds_only_plain_exact_domains_never_a_www_form_a_wildcard_or_a_lookalike(self):
+        from api.domains.escrow_directory import links, seed
+        for where in (self._render(), self._env_example(), tuple(seed.DEFAULT_PROVIDER_DOMAINS)):
+            assert len(where) == len(set(where)), "a domain is listed twice"
+            for domain in where:
+                assert links.is_domain(domain), domain           # lower case, ASCII, no www., no punycode
+                assert "*" not in domain and not domain.startswith("."), domain
+        # Neither Kenya Escrow's name-alike nor the guessable variants of the new domains are on it.
+        for lookalike in ("kenya-escrow.com", "kenyaescrow.co.ke", "tumalock.co.ke", "tumalock.net",
+                          "aminitrust.co.ke", "kelele.com", "kelele.app", "www.tumalock.com"):
+            assert lookalike not in self._render(), lookalike
+
+    def test_the_comment_beside_it_says_it_replaces_the_default_and_where_to_update_it(self):
+        text = (REPO_ROOT / "render.yaml").read_text()
+        block = text[text.index("key: ESCROW_PROVIDER_DOMAINS"):]
+        block = block[:block.index("key: ESCROW_PRICING_MAX_AGE_DAYS")]
+        assert "REPLACES the code default" in block and "Railway" in block
+        assert "REPLACES the built-in default" in (REPO_ROOT / ".env.example").read_text()

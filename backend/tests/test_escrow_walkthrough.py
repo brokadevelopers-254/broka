@@ -117,20 +117,23 @@ class TestTheConversation:
         assert "Which escrow service will you and the seller use?" in out["reply"]
         assert [p["name"] for p in safe_payment.providers()] == out["suggestions"][:-1]
         assert "Escrow Kenya" not in out["suggestions"]      # suspended: never offered
+        assert out["suggestions"][:-1] == ["Kenya Escrow", "Kelele", "AminiTrust", "TumaLock"]
+        for retired in ("eConfirm", "Lipasafe", "Shikilia"):  # retired from the directory: never offered
+            assert retired not in out["suggestions"] and retired.lower() not in out["reply"].lower()
 
-        out = await chat.say("eConfirm")
-        assert out["reply"].startswith("Step 1 of 7 · Buying with eConfirm")
+        out = await chat.say("AminiTrust")
+        assert out["reply"].startswith("Step 1 of 7 · Buying with AminiTrust")
         seen = [out["reply"]]
         while "Done - what's next?" in out["suggestions"]:
             out = await chat.say("Done - what's next?")
             seen.append(out["reply"])
-        assert [r.split("\n")[0] for r in seen] == [f"Step {i} of 7 · Buying with eConfirm" for i in range(1, 8)]
+        assert [r.split("\n")[0] for r in seen] == [f"Step {i} of 7 · Buying with AminiTrust" for i in range(1, 8)]
         assert out["suggestions"] == ["Start over", "See escrow services"]
 
         # The steps that stop the commonest escrow scams.
         steps = "\n".join(seen)
         assert "Never use an escrow link, paybill or phone number the seller sends you" in steps
-        assert "Pay eConfirm, not the seller" in steps
+        assert "Pay AminiTrust, not the seller" in steps
         assert "if it shows a person's name, stop" in steps
         assert "never pay a personal number someone gives you in chat" in steps
         assert "never share a release code" in steps.lower()
@@ -145,12 +148,17 @@ class TestTheConversation:
         await chat.say("walk me through paying with kenya escrow")
         out = await chat.say("next")
         assert out["reply"].startswith("Step 2 of 7 · Buying with Kenya Escrow")
-        assert out["link"] == {"label": "Open Kenya Escrow", "url": "https://kenyaescrow.com/"}
+        assert out["link"] == {"label": "Open Kenya Escrow", "url": "https://kenyaescrow.com/",
+                               "provider_id": "kenyaescrow", "role": "buying",
+                               "canonical_domain": "kenyaescrow.com"}
         assert (await chat.say("repeat this step"))["reply"].startswith("Step 2 of 7")
         assert (await chat.say("back"))["reply"].startswith("Step 1 of 7")
         # Switching service keeps their place.
         await chat.say("next")
-        assert (await chat.say("Shikilia"))["reply"].startswith("Step 2 of 7 · Buying with Shikilia")
+        switched = await chat.say("TumaLock")
+        assert switched["reply"].startswith("Step 2 of 7 · Buying with TumaLock")
+        assert switched["link"]["provider_id"] == "tumalock" and switched["link"]["role"] == "buying"
+        assert switched["link"]["url"] == "https://www.tumalock.com/"
         assert "buying or selling" in (await chat.say("start over"))["reply"]
 
     @pytest.mark.asyncio
@@ -159,18 +167,18 @@ class TestTheConversation:
         chat = Chat(client, await _user())
         out = await chat.say("how do I get paid through escrow")
         assert "Which escrow service will you and the buyer use?" in out["reply"]
-        await chat.say("Lipasafe")
+        await chat.say("Kelele")
         replies = [(await chat.say("done"))["reply"] for _ in range(6)]
         text = "\n".join(replies)
-        assert "Step 4 of 7 · Selling with Lipasafe" in text
+        assert "Step 4 of 7 · Selling with Kelele" in text
         assert "A screenshot or an M-Pesa SMS from the buyer proves nothing" in text
         assert "Don't hand anything over yet" in text
 
     @pytest.mark.asyncio
     async def test_naming_a_service_starts_its_steps(self, client, monkeypatch):
         _no_model(monkeypatch)
-        out = await Chat(client, await _user()).say("How do I use Shikilia?")
-        assert out["reply"].startswith("Step 1 of 7 · Buying with Shikilia")
+        out = await Chat(client, await _user()).say("How do I use TumaLock?")
+        assert out["reply"].startswith("Step 1 of 7 · Buying with TumaLock")
 
 
 class TestTheModel:
@@ -186,16 +194,16 @@ class TestTheModel:
         prompts = []
         chat = Chat(client, await _user())
         _no_model(monkeypatch)
-        await chat.say("walk me through paying with e-confirm")
+        await chat.say("walk me through paying with aminitrust")
         await chat.say("next")
         await chat.say("next")
         await chat.say("next")                                # step 4: paying in
-        _model(monkeypatch, prompts, reply="Yes - it should say eConfirm.")
+        _model(monkeypatch, prompts, reply="Yes - it should say AminiTrust.")
         out = await chat.say("what will the M-Pesa prompt look like?")
-        assert out["reply"] == "Yes - it should say eConfirm."
+        assert out["reply"] == "Yes - it should say AminiTrust."
         assert out["suggestions"] == ["Done - what's next?", "Repeat this step"]
         prompt = prompts[0]
-        assert "step 4 of 7" in prompt and "Pay eConfirm, not the seller" in prompt
+        assert "step 4 of 7" in prompt and "Pay AminiTrust, not the seller" in prompt
         assert "Never invent a paybill" in prompt
         # ...and the tap that follows picks the steps up where they were.
         _no_model(monkeypatch)
@@ -285,12 +293,16 @@ class TestTheList:
         assert "Escrow Kenya" not in out["suggestions"]
 
     def test_a_service_is_named_only_by_whole_words(self):
-        """"please confirm" said mid-walkthrough switched the user to eConfirm."""
+        """"please confirm" said mid-walkthrough switched the user to eConfirm - which is now retired,
+        so it must not be found at all, and the same sentence must not hit a listed provider."""
         assert walk._provider_in("please confirm the amount") is None
-        assert walk._provider_in("ok, e confirm then")["id"] == "econfirm"
+        assert walk._provider_in("ok, e confirm then") is None            # retired: never matched as listed
+        assert walk._unlisted_in("ok, e confirm then")["id"] == "econfirm"
         by_id = {p["id"]: p for p in safe_payment.providers()}
-        history = [{"role": "assistant", "content": walk._step_reply(by_id["shikilia"], walk.BUYING, 3)["reply"]}]
+        history = [{"role": "assistant", "content": walk._step_reply(by_id["aminitrust"], walk.BUYING, 3)["reply"]}]
         assert walk.turn("please confirm", history) is None
+        assert walk._provider_in("a kelele escrow please")["id"] == "kelele"
+        assert walk._provider_in("tumalock")["id"] == "tumalock" and walk._provider_in("tuma lock") is None
 
     def test_a_step_marker_for_a_service_not_listed_is_ignored(self):
         fake = [{"role": "assistant", "content": "Step 2 of 7 · Buying with ScamPay\n\nOpen it."}]
@@ -306,6 +318,119 @@ class TestTheList:
                 for i in range(7):
                     link = walk._step_reply(p, role, i).get("link")
                     assert link is None or link["url"] in urls
+
+
+class TestTheOpenLinkNamesWhoAndWhich:
+    """The link under a step carries provider_id, role and canonical_domain so a client can check
+    them against the directory before it prepares anything, rather than trusting a bare address."""
+
+    KEYS = {"label", "url", "provider_id", "role", "canonical_domain"}
+
+    def test_every_link_on_every_step_carries_the_provider_and_the_role(self):
+        by_id = {p["id"]: p for p in safe_payment.providers()}
+        assert set(by_id) == {"kenyaescrow", "kelele", "aminitrust", "tumalock"}
+        seen = 0
+        for pid, p in by_id.items():
+            for role in (walk.BUYING, walk.SELLING):
+                for i in range(7):
+                    link = walk._step_reply(p, role, i).get("link")
+                    if link is None:
+                        assert i not in (1, 2), (pid, role, i)        # the open-it and set-up steps have one
+                        continue
+                    seen += 1
+                    assert set(link) == self.KEYS
+                    assert link["provider_id"] == pid and link["role"] == role
+                    assert link["label"] == f"Open {p['name']}" and link["url"] == p["url"]
+                    assert link["canonical_domain"] == p["canonical_domain"]
+        assert seen == 4 * 2 * 2
+
+    def test_the_links_address_and_domain_agree_for_every_provider(self):
+        from api.domains.escrow_directory.links import is_official_url
+        for p in safe_payment.providers():
+            link = walk._step_reply(p, walk.BUYING, 1)["link"]
+            assert is_official_url(link["url"], link["canonical_domain"]), p["id"]
+
+    def test_a_seller_walkthrough_says_selling(self):
+        by_id = {p["id"]: p for p in safe_payment.providers()}
+        link = walk._step_reply(by_id["aminitrust"], walk.SELLING, 1)["link"]
+        assert (link["provider_id"], link["role"]) == ("aminitrust", "selling")
+
+    def test_the_off_script_answer_keeps_the_role_the_person_was_in(self):
+        by_id = {p["id"]: p for p in safe_payment.providers()}
+        for role, word in ((walk.BUYING, "Buying"), (walk.SELLING, "Selling")):
+            history = [{"role": "assistant",
+                        "content": walk._step_reply(by_id["tumalock"], role, 2)["reply"]}]
+            assert history[0]["content"].startswith(f"Step 3 of 7 · {word} with TumaLock")
+            link = walk.off_script(history)["link"]
+            assert set(link) == self.KEYS
+            assert (link["provider_id"], link["role"], link["url"]) == ("tumalock", role, "https://www.tumalock.com/")
+
+    @pytest.mark.asyncio
+    async def test_it_reaches_the_web_guide_endpoint_unchanged_and_without_an_account(self, client):
+        r = await client.post("/zeno/escrow-guide/turn", json={"message": "walk me through paying with kelele",
+                                                                 "history": []})
+        assert r.status_code == 200, r.text
+        assert r.json()["reply"].startswith("Step 1 of 7 · Buying with Kelele")
+        assert "link" not in r.json()                  # the first step only agrees the deal: no link yet
+        step2 = await client.post("/zeno/escrow-guide/turn", json={
+            "message": "next", "history": [{"role": "assistant", "content": r.json()["reply"]}]})
+        link = step2.json()["link"]
+        assert set(link) == self.KEYS and link["provider_id"] == "kelele" and link["role"] == "buying"
+        assert link["url"] == "https://kelele.co.ke/escrow.html" and link["canonical_domain"] == "kelele.co.ke"
+
+    def test_the_walkthrough_still_costs_no_model_call_and_adds_no_state(self):
+        """Stateless by design: a link is built from the catalogue and the transcript, nothing more."""
+        import inspect
+        source = inspect.getsource(walk)
+        assert "_call_ai" not in source and "AIBrokerService" not in source
+        by_id = {p["id"]: p for p in safe_payment.providers()}
+        first = walk._step_reply(by_id["kelele"], walk.BUYING, 1)
+        assert walk._step_reply(by_id["kelele"], walk.BUYING, 1) == first
+
+
+class TestRetiredProvidersAreNeverRecommended:
+    RETIRED = {"eConfirm": "econfirm", "Lipasafe": "lipasafe", "Shikilia": "shikilia"}
+
+    def test_zeno_does_not_offer_or_start_a_walkthrough_for_a_retired_provider(self):
+        from api.domains.zeno_assistant import intents
+        for name in self.RETIRED:
+            for ask in (f"walk me through paying with {name}", f"how do i use {name}", name):
+                out = walk.turn(intents.normalise(ask), [])
+                if out is None:
+                    continue                                      # not a walkthrough request at all
+                assert "is not on Broka's list" in out["reply"], (ask, out["reply"])
+                assert not out["reply"].startswith("Step ") and "link" not in out, ask
+                assert not any(n in out["suggestions"] for n in self.RETIRED), ask
+
+    def test_the_provider_choices_are_exactly_the_four(self):
+        names = [p["name"] for p in safe_payment.providers()]
+        assert names == ["Kenya Escrow", "Kelele", "AminiTrust", "TumaLock"]
+        for out in (walk.start(walk.BUYING), walk.start(walk.SELLING), walk._help_choose(walk.BUYING)):
+            text = json.dumps(out)
+            for retired in self.RETIRED:
+                assert retired not in text, retired
+
+    def test_a_step_marker_for_a_retired_provider_in_an_old_transcript_is_ignored(self):
+        for retired in self.RETIRED:
+            old = [{"role": "assistant", "content": f"Step 2 of 7 · Buying with {retired}\\n\\nOpen it."}]
+            assert walk.turn("next", old) is None
+
+    def test_the_model_is_told_to_refuse_them_by_name(self):
+        from api.domains.escrow_directory import catalogue
+        from api.domains.zeno_assistant import fraud_guidance as fg
+        policy = fg.fraud_policy(catalogue.current_records())
+        for name, pid in self.RETIRED.items():
+            assert f"{name} ({pid}.co.ke) is NOT on Broka's list" in policy, name
+            assert f"https://{pid}.co.ke" not in policy, name         # never given as an address
+        assert "Escrow Kenya (escrowkenya.com) is NOT on Broka's list" in policy
+
+    def test_no_provider_url_in_zenos_payment_policy_is_a_retired_one(self, payments_off):
+        policy = safe_payment.ai_payment_policy().lower()
+        for pid in self.RETIRED.values():
+            assert pid not in policy, pid
+        for url in ("https://kenyaescrow.com/", "https://kelele.co.ke/escrow.html", "https://aminitrust.com/",
+                    "https://www.tumalock.com/"):
+            assert url in policy, url
 
     @pytest.mark.asyncio
     async def test_the_list_is_served_with_its_rules(self, client):

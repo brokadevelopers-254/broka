@@ -7,12 +7,15 @@
 import { NextRequest } from 'next/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { readDirectory } from '@/lib/escrow-providers'
 import { PRIVACY_VERSION, TERMS_VERSION } from '@/lib/legal'
 import { API_URL } from '@/lib/server-config'
+import directoryFixture from '@/test/escrow-directory.json'
 import { json, stubFetch } from '@/test/fixtures'
 
 import { POST as cartEvent } from './[id]/cart-events/route'
 import { GET as readThread, POST as askStore } from './[id]/enquiries/route'
+import { dynamic as providersDynamic, GET as listProviders } from './escrow-providers/route'
 import { GET as listConversations } from './conversations/route'
 import { POST as submitOrder } from './[id]/orders/route'
 import { GET as listOrders } from './orders/route'
@@ -716,5 +719,67 @@ describe('counting a product put in the cart', () => {
       surface: 'web', listing_id: 'l1', via: 'tiktok', visitor: 'abcdefgh1234',
     })
     expect(to(api('/stores/s1/cart-events'))[0]!.headers.authorization).toBeUndefined()
+  })
+})
+
+describe('the escrow provider list, for a page that has none of its own', () => {
+  // Asked when a visitor follows one of Zeno's "Open <provider>" links on a page with no list (a store's
+  // home, a store's order), so the preparation step can check the link before it opens anything.
+  const LIST = api('/escrow-providers')
+
+  it('passes on the API\u2019s list as the page reads it - each provider with its own domain and what it needs', async () => {
+    const { to } = stubFetch({ [LIST]: json(directoryFixture) })
+    const res = await listProviders(request('/api/stores/escrow-providers'))
+    expect(res.status).toBe(200)
+    const read = readDirectory(await res.json())!
+    expect(read.providers.map((p) => [p.id, p.domain])).toEqual([
+      ['kenyaescrow', 'kenyaescrow.com'],
+      ['kelele', 'kelele.co.ke'],
+      ['aminitrust', 'aminitrust.com'],
+      ['tumalock', 'tumalock.com'],
+    ])
+    expect(read.providers.find((p) => p.id === 'tumalock')!.setup).toMatchObject({ fullName: 'required', phone: 'required', email: 'required' })
+    expect(read.disclaimer).toContain('Broka does not operate these escrow services')
+    expect(to(LIST, 'GET')).toHaveLength(1)
+  })
+
+  it('is public: no session goes to the API with it, and what comes back belongs to no visitor', async () => {
+    const { to } = stubFetch({ [LIST]: json(directoryFixture) })
+    const res = await listProviders(request('/api/stores/escrow-providers', { cookies: { broka_at: 'secret-access', broka_rt: 'secret-refresh' } }))
+    const [call] = to(LIST)
+    expect(call!.headers.authorization).toBeUndefined()
+    expect(JSON.stringify(call)).not.toContain('secret-')
+    expect(setCookies(res)).toEqual([])
+  })
+
+  it('never passes on a provider that is not listed, nor one whose address is not on its own domain', async () => {
+    const providers = (directoryFixture as unknown as { providers: Record<string, unknown>[] }).providers
+    stubFetch({
+      [LIST]: json({
+        ...directoryFixture,
+        providers: [
+          { ...providers[0], status: 'suspended' },
+          { ...providers[1], website_url: 'https://kelele.co.ke.evil.example/' },
+          providers[2],
+        ],
+      }),
+    })
+    const read = readDirectory(await (await listProviders(request('/api/stores/escrow-providers'))).json())!
+    expect(read.providers.map((p) => p.id)).toEqual(['aminitrust'])
+  })
+
+  it('says it could not when the API cannot answer - an error, never an old list', async () => {
+    stubFetch({ [LIST]: json({ detail: 'Service Unavailable' }, 503) })
+    const res = await listProviders(request('/api/stores/escrow-providers'))
+    expect(res.status).toBe(503)
+    expect(await res.json()).toMatchObject({ error: { code: 'HTTP_503' } })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down') }))
+    const down = await listProviders(request('/api/stores/escrow-providers'))
+    expect(down.status).toBe(503)
+    expect(readDirectory(await down.json())).toBeNull()
+  })
+
+  it('is asked for each time it is needed, never served from a copy', () => {
+    expect(providersDynamic).toBe('force-dynamic')
   })
 })

@@ -19,7 +19,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 
-import { type EscrowDirectory, isOfficialUrl, UNAVAILABLE } from '@/lib/escrow-providers'
+import { type EscrowDirectory, type EscrowProvider, providerFromSnapshot, UNAVAILABLE } from '@/lib/escrow-providers'
 import {
   BUYER_ACTION_LABELS,
   BUYER_REPORT_BUTTONS,
@@ -44,6 +44,7 @@ import { OrderStatusBadge } from './OrderStatusBadge'
 import styles from './orders.module.css'
 import { SignInPanel } from './SignInPanel'
 import { StoreAvatar } from './StoreAvatar'
+import { useProviderPrep } from './TransactionPrep'
 import { ZenoGuide } from './ZenoGuide'
 
 const POLL_MS = 30_000
@@ -147,6 +148,9 @@ function eventDetail(e: Order['events'][number]): string | null {
 }
 
 export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; escrow?: EscrowDirectory }) {
+  // The preparation step before a provider's own site opens: from the provider this order
+  // names, and from Zeno's "Open <provider>" link in the guides below.
+  const prep = useProviderPrep(escrow)
   const session = useSession()
   const router = useRouter()
   const [storePage, setStorePage] = useState<string | null>(null)
@@ -262,10 +266,17 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
   const payment = order.payment
   const providers = escrow.providers
   const chosenProvider = providers.find((p) => p.id === providerId)
-  const orderProviderUrl =
-    payment.provider?.url && payment.provider.domain && isOfficialUrl(payment.provider.url, payment.provider.domain)
-      ? payment.provider.url
-      : null
+  // The provider this order names. The copy the order saved must itself be sound (its address on its
+  // own domain) or nothing is offered. Then the list's own record of the provider is used when it is
+  // still listed (it knows what the provider needs of the other party); if the list loaded without
+  // it, the saved copy is used and says it is no longer on the list.
+  const savedProvider = payment.provider ? providerFromSnapshot(payment.provider) : null
+  let orderProvider: EscrowProvider | null = null
+  if (savedProvider) {
+    orderProvider =
+      providers.find((p) => p.id === savedProvider.id && p.domain === savedProvider.domain) ??
+      (providers.length > 0 ? { ...savedProvider, reviewLabel: "No longer on Broka's list" } : savedProvider)
+  }
   const buyerReports = payment.allowed_reports.filter((k) => k in BUYER_REPORT_BUTTONS)
   const ended = UNSUCCESSFUL.includes(order.status)
 
@@ -515,10 +526,10 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
           {payment.provider && (
             <div className={styles.provider}>
               <p className={styles.hint}>{payment.provider.notice}</p>
-              {orderProviderUrl && (
-                <a href={orderProviderUrl} target="_blank" rel="noopener noreferrer nofollow" className={styles.linkish}>
-                  Open {payment.provider.name}&apos;s official website ({payment.provider.domain})
-                </a>
+              {orderProvider && (
+                <button type="button" className={styles.linkish} onClick={() => prep.open(orderProvider)} data-testid="order-provider-open">
+                  Prepare, then open {payment.provider.name}&apos;s official website ({payment.provider.domain})
+                </button>
               )}
               {/* The service they chose, once it can't be changed: its own
                   steps. While it can, the guide is with the choice, below. */}
@@ -528,6 +539,7 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
                   label={`Zeno, guide me through ${payment.provider.name}`}
                   prompt={payingWith(payment.provider.name)}
                   servicesHref="#payment-title"
+                  onOpenProvider={prep.openLink}
                 />
               )}
             </div>
@@ -614,6 +626,7 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
                     prompt={chosenProvider ? payingWith(chosenProvider.name) : GUIDE_OPENERS.buying}
                     label={chosenProvider ? `Zeno, guide me through ${chosenProvider.name}` : 'Let Zeno guide me, step by step'}
                     servicesHref="#payment-title"
+                    onOpenProvider={prep.openLink}
                   />
                   <p className={styles.hint}>{escrow.disclaimer}</p>
                 </div>
@@ -685,6 +698,7 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
           All your orders
         </Link>
       </p>
+      {prep.modal}
     </article>
   )
 }

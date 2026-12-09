@@ -282,6 +282,9 @@ class TestTheGuard:
         ("Send it to till number 5123456.", "till_or_paybill"),
         ("Open https://kenya-escrow-pay.com to pay.", "unapproved_address"),
         ("Use escrowkenya.com instead.", "unapproved_address"),            # suspended: not approved
+        ("Open https://econfirm.co.ke/ to pay.", "unapproved_address"),   # retired from the directory
+        ("Its site is www.shikilia.co.ke.", "unapproved_address"),         # retired: no longer an approved address
+        ("Try lipasafe.co.ke, it is simple.", "unapproved_address"),
         ("Go to www.kenyaescrow.com.evil.example", "unapproved_address"),
         ("Don't worry, your money is guaranteed to be safe.", "unearned_promise"),
         ("Kenya Escrow is licensed by the CBK.", "unearned_promise"),
@@ -303,6 +306,11 @@ class TestTheGuard:
         ("Kenya Escrow adds a KSh 99 fixed fee.", "kenyaescrow"),            # not a published figure
         ("Let's look at Lipasafe. It charges 2.5% per deal.", "lipasafe"),   # carried across sentences
         ("- Lipasafe: 2% fee\n- Shikilia: 3% fee", "lipasafe"),
+        ("Kelele charges 2.5% on every escrow.", "kelele"),                  # published only as words, never as a figure
+        ("TumaLock's fee is 3% of the price.", "tumalock"),                  # it publishes a range, no percentage
+        ("TumaLock charges KSh 500 per deal.", "tumalock"),
+        ("AminiTrust charges 3%.", "aminitrust"),                            # it publishes 2.5%, not 3
+        ("AminiTrust has a KSh 100 minimum.", "aminitrust"),                 # it says there is no minimum
     ])
     def test_an_invented_fee_is_blocked(self, reply, provider):
         problems = blocked(reply)
@@ -322,7 +330,9 @@ class TestTheGuard:
         "For a KSh 5,000 amount, Kenya Escrow's published band is 5.4% plus KSh 46.",
         "M-Pesa can't send more than KSh 250,000 in one payment.",
         "Open https://kenyaescrow.com/ yourself and check its pricing page.",
-        "Its site is www.shikilia.co.ke.",
+        "Its site is www.tumalock.com.",
+        "Open https://aminitrust.com/ yourself and read its pricing page.",
+        "AminiTrust publishes a 2.5% fee. Kenya Escrow's published band is 5.4% plus KSh 46 for KSh 5,000.",
         "Lipasafe shows its fee in the app before you confirm. Check the live quotation.",
         "Never share your PIN. Check the payee, amount and purpose before you approve.",
         "Escrow disputes can take 24 to 48 hours. You have 3 days to respond.",
@@ -400,6 +410,14 @@ class TestTheGuard:
         # 1% is eConfirm's; naming it beside another provider is an invention.
         assert fg.guard_reply("eConfirm charges 1%.", RECORDS)[1] == []
         assert any("lipasafe" in p for p in blocked("Lipasafe charges 1%."))
+        # 2.5% is AminiTrust's; Kelele also says 2.5% in words, but BROKA holds no figure for it to state.
+        assert fg.guard_reply("AminiTrust charges 2.5%.", RECORDS)[1] == []
+        assert any("kelele" in p for p in blocked("Kelele charges 2.5%."))
+
+    def test_a_reply_may_say_a_retired_provider_is_not_on_the_list_without_giving_its_address(self):
+        text, problems = fg.guard_reply("eConfirm is not on Broka's list, so pick one that is.", RECORDS)
+        assert problems == [] and text.startswith("eConfirm is not on")
+        assert any("unapproved_address" in p for p in blocked("eConfirm is at econfirm.co.ke if you want it."))
 
 
 # ── The instructions given to a model ────────────────────────────────────
@@ -410,15 +428,25 @@ class TestThePolicyGivenToTheModel:
 
     def test_it_carries_the_live_catalogue_and_says_what_is_unreviewed(self):
         text = self.policy()
-        for name, domain in (("eConfirm", "econfirm.co.ke"), ("Kenya Escrow", "kenyaescrow.com"),
-                             ("Lipasafe", "lipasafe.co.ke"), ("Shikilia", "shikilia.co.ke")):
-            assert name in text and f"https://{domain}/" in text
+        for name, domain in (("Kenya Escrow", "kenyaescrow.com"), ("Kelele", "kelele.co.ke"),
+                             ("AminiTrust", "aminitrust.com"), ("TumaLock", "tumalock.com")):
+            assert f"- {name} - official site https://{domain}/" in text
         assert text.count("Broka has NOT finished reviewing it") == 4
+
+    def test_a_retired_provider_is_named_only_as_one_to_avoid_and_never_as_an_address(self):
+        text = self.policy()
+        for name, domain in (("eConfirm", "econfirm.co.ke"), ("Lipasafe", "lipasafe.co.ke"),
+                             ("Shikilia", "shikilia.co.ke")):
+            assert f"{name} ({domain}) is NOT on Broka's list: never recommend it" in text
+            assert f"- {name} - official site" not in text
+            assert f"https://{domain}" not in text
 
     def test_unknown_fees_are_stated_as_unknown_not_left_to_be_filled_in(self):
         text = self.policy()
-        assert "Check live quotation in Lipasafe before paying" in text
-        assert "Fee not publicly specified – confirm before paying" in text
+        # Kelele and TumaLock publish fees only in words: stated as under review, with no figure given.
+        assert text.count("Fee: Pricing under review – confirm before paying") == 2
+        assert "Fee: Platform commission 2.5% (published)." in text          # AminiTrust: what it publishes
+        assert "Check live quotation in Lipasafe" not in text and "Fee not publicly specified" not in text
         assert "NEVER invent or estimate a fee, a phone number, a paybill or till number" in text
         # Said without the word "rank": an existing Zeno test (test_zeno_assistant.py) fails any
         # prompt that carries a listing and contains it, as a check that no ranking data leaks.
@@ -449,10 +477,22 @@ class TestThePolicyGivenToTheModel:
 
     def test_a_provider_that_becomes_suspended_leaves_the_list(self):
         records = seed.records()
-        next(r for r in records if r["id"] == "lipasafe")["status"] = "suspended"
+        next(r for r in records if r["id"] == "kelele")["status"] = "suspended"
         text = self.policy(records)
-        assert "- Lipasafe - official site" not in text
-        assert "Lipasafe (lipasafe.co.ke) is NOT on Broka's list" in text
+        assert "- Kelele - official site" not in text
+        assert "Kelele (kelele.co.ke) is NOT on Broka's list" in text
+
+    def test_a_provider_that_becomes_rejected_leaves_the_list_the_same_way(self):
+        records = seed.records()
+        next(r for r in records if r["id"] == "tumalock")["status"] = "rejected"
+        text = self.policy(records)
+        assert "- TumaLock - official site" not in text
+        assert "TumaLock (tumalock.com) is NOT on Broka's list" in text
+
+    def test_a_draft_is_not_named_at_all(self):
+        records = seed.records()
+        next(r for r in records if r["id"] == "tumalock")["status"] = "draft"
+        assert "tumalock" not in self.policy(records).lower()
 
     def test_an_approved_provider_is_not_told_off_as_unreviewed(self):
         records = seed.records()
@@ -463,7 +503,8 @@ class TestThePolicyGivenToTheModel:
 
     def test_the_static_version_names_no_provider_and_so_cannot_go_stale(self):
         text = fg.STATIC_POLICY
-        for domain in ("econfirm", "kenyaescrow", "lipasafe", "shikilia", "escrowkenya"):
+        for domain in ("econfirm", "kenyaescrow", "kelele", "aminitrust", "tumalock", "lipasafe", "shikilia",
+                       "escrowkenya"):
             assert domain not in text.lower()
         assert "Never invent or estimate an escrow fee" in text
         assert "Never give a web address" in text

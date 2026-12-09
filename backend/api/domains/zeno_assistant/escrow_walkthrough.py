@@ -201,6 +201,21 @@ def _steps(p: dict, role: str) -> list[tuple[str, str]]:
     ]
 
 
+def open_link(p: dict, role: str) -> dict:
+    """The "Open <provider>" link under a step, with what a client needs to
+    check it before opening anything.
+
+    Beyond the label and address it names WHICH provider and WHICH side the
+    person is on (provider_id, role), and the provider's canonical domain. The
+    app and the website do not open the address from this message: they find
+    provider_id in the provider directory and require that this address,
+    that provider and its canonical domain all agree, and they show the
+    preparation step for that provider and role first. The values come from
+    the catalogue record, never from the user's words or a model."""
+    return {"label": f"Open {p['name']}", "url": p["url"], "provider_id": p["id"], "role": role,
+            "canonical_domain": p["canonical_domain"]}
+
+
 def _step_reply(p: dict, role: str, index: int) -> dict:
     steps = _steps(p, role)
     index = max(0, min(index, len(steps) - 1))
@@ -216,7 +231,7 @@ def _step_reply(p: dict, role: str, index: int) -> dict:
     if index == 1 or index == 2:
         # Opening the provider is the step people get wrong - the link is
         # BROKA's, never one from the chat.
-        out["link"] = {"label": f"Open {p['name']}", "url": p["url"]}
+        out["link"] = open_link(p, role)
     return out
 
 
@@ -411,7 +426,7 @@ def off_script(history: list[dict]) -> dict:
                   f"For anything else, check on {site} itself or contact {p['name']} - or ask me in the "
                   "BROKA app. Say \"next\" when you're ready."),
         "suggestions": ["Done - what's next?", "Repeat this step"],
-        "link": {"label": f"Open {p['name']}", "url": p["url"]},
+        "link": open_link(p, where["role"]),
     }
 
 

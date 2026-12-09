@@ -13,7 +13,8 @@
 //
 // This file has no server-only imports: the route and the component both use
 // it, and it can be tested directly.
-import { isOfficialUrl } from './escrow-providers'
+import { type EscrowProvider, isOfficialUrl } from './escrow-providers'
+import { parseRole, type TransactionRole } from './transaction-prep'
 
 /** This site's route for one turn (app/api/stores/zeno/escrow/route.ts). */
 export const GUIDE_PATH = '/api/stores/zeno/escrow'
@@ -42,6 +43,12 @@ const MESSAGE_MAX = 1000
 export interface GuideLink {
   label: string
   url: string
+  /** Which listed provider the link opens (the directory's id), as the server wrote it; null from one that predates it. */
+  providerId: string | null
+  /** The side of the deal the person is on, as Zeno established it; null when not stated. */
+  role: TransactionRole | null
+  /** The provider's canonical domain, as the server wrote it. */
+  canonicalDomain: string | null
 }
 
 export interface GuideTurn {
@@ -83,12 +90,22 @@ export function guideRequest(body: Record<string, unknown>): { message: string; 
   return { message, history }
 }
 
+// A provider's id as the directory spells it. Anything else is "no provider
+// named", never a lookup key.
+const PROVIDER_ID = /^[a-z][a-z0-9_]{1,39}$/
+const PLAIN_DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,23}$/
+
 /** A link the page may show: an https address on a plain host (the same
  *  shape rule as a provider's own site), never anything else the response
- *  might hold. The server only ever sends a listed service's site. */
+ *  might hold. The server only ever sends a listed service's site.
+ *
+ *  It also carries which provider it opens, the person's side of the deal and
+ *  the provider's canonical domain. None of the three is trusted on its own:
+ *  the page opens nothing from this link until resolveGuideLink has found the
+ *  provider in the directory and the id, the address and the domain agree. */
 function safeLink(value: unknown): GuideLink | null {
   if (!value || typeof value !== 'object') return null
-  const { label, url } = value as Record<string, unknown>
+  const { label, url, provider_id: id, role, canonical_domain: domain } = value as Record<string, unknown>
   if (typeof url !== 'string') return null
   let host: string
   try {
@@ -97,8 +114,51 @@ function safeLink(value: unknown): GuideLink | null {
     return null
   }
   const text = clean(label, 60)
-  return text && isOfficialUrl(url, host) ? { label: text, url } : null
+  if (!text || !isOfficialUrl(url, host)) return null
+  const named = typeof domain === 'string' ? domain.trim().toLowerCase() : ''
+  // A canonical domain is a plain one, as a provider's is: no www, no punycode.
+  const plain = PLAIN_DOMAIN.test(named) && !named.startsWith('www.') && !named.split('.').some((label) => label.startsWith('xn--'))
+  return {
+    label: text,
+    url,
+    providerId: typeof id === 'string' && PROVIDER_ID.test(id) ? id : null,
+    role: parseRole(role),
+    canonicalDomain: plain ? named : null,
+  }
 }
+
+/** The provider a Zeno link opens, or why nothing opens. */
+export type LinkResolution = { ok: true; provider: EscrowProvider } | { ok: false; message: string }
+
+/**
+ * Finds the provider [link] names among [providers] - the directory's own
+ * list - and refuses unless they agree. The link is not trusted for the
+ * address it carries:
+ *
+ *  - its provider id must be a listed provider (a link with no id, from an
+ *    older server, is matched by its address instead),
+ *  - the directory's canonical domain for that provider must be the one the
+ *    link names, when it names one,
+ *  - and the link's address must be https on that domain.
+ *
+ * What the page then opens is the directory's own address for the provider,
+ * never a different path from the message. A refusal says why in a sentence.
+ */
+export function resolveGuideLink(providers: readonly EscrowProvider[], link: GuideLink): LinkResolution {
+  const provider = link.providerId
+    ? providers.find((p) => p.id === link.providerId)
+    : providers.find((p) => isOfficialUrl(link.url, p.domain))
+  if (!provider) return { ok: false, message: "That provider isn't on Broka's list, so it was not opened." }
+  const named = link.canonicalDomain
+  if ((named && named !== provider.domain.toLowerCase()) || !isOfficialUrl(link.url, provider.domain)) {
+    return { ok: false, message: `That link doesn't match ${provider.name}'s official website, so it was not opened.` }
+  }
+  return { ok: true, provider }
+}
+
+/** Said when there is no directory to check a link against. */
+export const CANNOT_CONFIRM =
+  "Couldn't confirm that provider's official website just now, so it was not opened. Check your connection and try again."
 
 /** The API's turn, as far as the page shows it. Anything else in it - an
  *  action meant for the app, a field this site doesn't know - is dropped. */

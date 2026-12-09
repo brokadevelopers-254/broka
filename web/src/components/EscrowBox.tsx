@@ -1,3 +1,5 @@
+'use client'
+
 // "Pay with escrow" - the independent escrow services BROKA lists, where a
 // buyer decides how to pay: the cart, the product page and the store's
 // details (2026-10-08).
@@ -6,9 +8,15 @@
 // another town, so the safe way to pay is an escrow service. The box is
 // loud on purpose - escrow green, its own border - and it carries the rule
 // a fake escrow site depends on breaking: open the service yourself, never
-// from a link the store sends. Each link opens the service's own site, in a
-// new tab, with no referrer and no ranking credit from BROKA (nofollow):
-// it is a pointer, not an endorsement, and the notice says so.
+// from a link the store sends.
+//
+// A SERVICE IS NO LONGER A LINK (2026-12-09). Choosing one opens "Prepare your
+// deal" (TransactionPrep.tsx): which side of the deal you are on, and the other
+// person's name, phone and email, as THAT service asks for them. Its own site
+// opens from that step's "Continue to provider", in a new tab, with no referrer
+// and no ranking credit from BROKA (nofollow): it is a pointer, not an
+// endorsement, and the notice says so. Zeno's "Open <provider>" link in this
+// box goes the same way.
 //
 // THE LIST IS THE API'S (lib/escrow-providers.ts), passed in by the page,
 // which fetches it. It used to be a copy typed into lib/safety.ts. When the
@@ -29,23 +37,24 @@
 // ZENO (ZenoGuide.tsx), 2026-12-06: under the video, "Let Zeno guide me, step
 // by step" opens Zeno's walkthrough on the page, the one the app's Pay with
 // escrow screen opens - this box used to say it was in the app. The full box
-// also has "Zeno, guide me" on each service, as the app's cards do. Both are
-// buttons: the services' own sites stay the only links in the box.
+// also has "Zeno, guide me" on each service, as the app's cards do. All of them
+// are buttons: the box holds no link to a service's own site, only the way into
+// the preparation step that has one.
 import { OPEN_IT_YOURSELF, ZENO_ESCROW } from '@/lib/safety'
-import { UNAVAILABLE, type EscrowDirectory } from '@/lib/escrow-providers'
+import { siteOf, UNAVAILABLE, type EscrowDirectory } from '@/lib/escrow-providers'
 import { payingWith } from '@/lib/zeno-guide'
 
 import { EscrowExplainerVideo } from './EscrowExplainerVideo'
 import { Icon } from './Icon'
 import styles from './shop.module.css'
+import { useProviderPrep } from './TransactionPrep'
 import { ZenoGuide } from './ZenoGuide'
 
 /** Where the walkthrough's "See escrow services" goes: this box's own list. */
 const SERVICES = '#escrow-title'
 
-function site(url: string): string {
-  return url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
-}
+/** [text] as a sentence: one full stop at the end, not two when the API's wording already has one. */
+const sentence = (text: string) => (text && !/[.!?]$/.test(text) ? `${text}.` : text)
 
 const LEAD =
   'Pay through an independent escrow service, under that service\u2019s own rules. They are not run by BROKA, and each is only as protective as its own terms say.'
@@ -58,6 +67,8 @@ export function EscrowBox({
   compact?: boolean
 }) {
   const { providers, disclaimer, notices } = directory
+  // One preparation dialog for the whole box: the list below and Zeno's links open it.
+  const prep = useProviderPrep(directory)
   return (
     <section className={styles.escrowBox} aria-labelledby="escrow-title" data-testid="escrow-box">
       <h2 id="escrow-title" className={styles.escrowTitle}>
@@ -67,24 +78,38 @@ export function EscrowBox({
       <EscrowExplainerVideo className={styles.escrowExplainer} />
       <div className={styles.escrowZeno}>
         <p>{ZENO_ESCROW}</p>
-        <ZenoGuide servicesHref={SERVICES} />
+        <ZenoGuide servicesHref={SERVICES} onOpenProvider={prep.openLink} />
       </div>
       {providers.length > 0 ? (
         <ul className={styles.escrowList}>
           {providers.map((p) => (
             <li key={p.id}>
-              <a href={p.url} target="_blank" rel="noopener noreferrer nofollow">
-                <strong>{p.name}</strong> <span>{site(p.url)}</span>
-              </a>
+              <button
+                type="button"
+                className={styles.escrowProvider}
+                onClick={() => prep.open(p)}
+                data-testid={`escrow-provider-${p.id}`}
+              >
+                <strong>{p.name}</strong> <span>{siteOf(p.url)}</span>
+                <em>
+                  Prepare, then open <Icon name="arrow" size={13} />
+                </em>
+              </button>
               {!compact && (
                 <small>
-                  {p.feeSummary}. {p.summary}
+                  {sentence(p.feeSummary)} {p.summary}
                   {p.notToBeConfusedWith ? ` ${p.notToBeConfusedWith}` : ''}
                 </small>
               )}
               {p.warning && <small data-testid="escrow-warning">{p.warning}</small>}
               {!compact && (
-                <ZenoGuide variant="inline" label="Zeno, guide me" prompt={payingWith(p.name)} servicesHref={SERVICES} />
+                <ZenoGuide
+                  variant="inline"
+                  label="Zeno, guide me"
+                  prompt={payingWith(p.name)}
+                  servicesHref={SERVICES}
+                  onOpenProvider={prep.openLink}
+                />
               )}
             </li>
           ))}
@@ -104,6 +129,7 @@ export function EscrowBox({
         <Icon name="info" size={16} /> {OPEN_IT_YOURSELF}
       </p>
       <p className={styles.escrowDisclaimer}>{disclaimer}</p>
+      {prep.modal}
     </section>
   )
 }

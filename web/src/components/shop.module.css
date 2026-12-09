@@ -2179,22 +2179,49 @@
   background: rgb(255 255 255 / 0.025);
 }
 
-.escrowList a {
+/* A service is a button that opens "Prepare your deal" (TransactionPrep.tsx), set
+   as the link it replaced: the name, its address, and what pressing it does. */
+.escrowProvider {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--text-high);
+  font: inherit;
+  text-align: left;
   overflow-wrap: anywhere;
-  text-decoration: none;
+  cursor: pointer;
 }
 
-.escrowList a:hover strong,
-.escrowList a:focus-visible strong {
+.escrowProvider:hover strong,
+.escrowProvider:focus-visible strong {
   text-decoration: underline;
 }
 
-.escrowList a span {
+.escrowProvider:focus-visible {
+  border-radius: 8px;
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.escrowProvider span {
   color: var(--cyan-text);
   font-family: var(--font-mono);
   font-size: 11.5px;
   letter-spacing: 0.04em;
+}
+
+.escrowProvider em {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  color: #6ff0c4;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
 }
 
 .escrowList small {

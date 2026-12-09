@@ -133,10 +133,34 @@ def _requirements(conditions: dict) -> str:
             f"{_yes_no(kyc, 'ID checks (KYC) required', 'No ID checks required')}")
 
 
+def setup_view(record: dict) -> dict:
+    """What the provider needs from the other party, as every reader gets it.
+
+    ONE function for both responses: GET /escrow-providers (public_view) and
+    GET /pricing/safe-payment (legacy_view) call it, so the two cannot say
+    different things about what a person should prepare.
+
+    Each value is the provider's own published requirement or "unknown" / null,
+    exactly as recorded: nothing is rounded up to "optional" or down to "not
+    needed". `verified_by_broka` is true only when an administrator has
+    recorded a verified terms review, so a client can say "as the provider
+    publishes it" until then and never present a published requirement as
+    something BROKA has checked."""
+    setup = schema.with_defaults(record)["transaction_setup"]
+    out = {key: copy.deepcopy(setup[key]) for key in schema.SETUP_KEYS}
+    out["verified_by_broka"] = record["trust"].get("terms_review") == "verified"
+    return out
+
+
 def _undocumented(record: dict) -> list[str]:
     """Which facts the record does not have - for the UI to say so."""
     c, p, pr = record["conditions"], record["protection"], record["pricing"]
+    setup = schema.with_defaults(record)["transaction_setup"]
     gaps = []
+    if any(v == "unknown" for v in setup["counterparty_fields"].values()):
+        gaps.append("counterparty_requirements")
+    if any(v is None for v in setup["account_registration"].values()):
+        gaps.append("account_registration")
     if c.get("min_amount") is None:
         gaps.append("minimum_amount")
     if c.get("max_amount") is None:
@@ -205,6 +229,7 @@ def public_view(record: dict, now: object, *, pricing_max_age_days: int = freshn
             "requirements_summary": _requirements(conditions),
         },
         "protection": copy.deepcopy(protection),
+        "transaction_setup": setup_view(record),
         "summaries": {
             "fees": summary,
             "limits": limits_summary(conditions),
@@ -270,6 +295,11 @@ def legacy_view(record: dict) -> dict:
         "id": record["id"],
         "name": record["display_name"],
         "url": record["identity"]["website_url"],
+        # Added for the app's preparation step, which checks the address it is
+        # about to open against the provider's own canonical domain. Older
+        # builds ignore keys they do not read.
+        "canonical_domain": site,
+        "transaction_setup": setup_view(record),
         "note": " ".join(note_bits),
         "tagline": _sentence(record.get("tagline"), f"Independent escrow service at {site}"),
         "best_for": limits_summary(c) if c.get("min_amount") is not None or c.get("max_amount") is not None

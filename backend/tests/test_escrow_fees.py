@@ -368,3 +368,54 @@ def test_the_seed_is_not_changed_by_a_calculation():
     record = kenya_escrow()
     est(record, 5000)
     assert seed.records() == before
+
+
+def _seed(pid: str) -> dict:
+    return next(r for r in seed.records() if r["id"] == pid)
+
+
+class TestTheNewProvidersFees:
+    """AminiTrust publishes a flat percentage; Kelele and TumaLock publish fees as words the
+    calculator cannot apply (a floor and a cap; two ends of a range), so they get no number."""
+
+    @pytest.mark.parametrize("amount,expected", [(100, 3), (1000, 25), (5000, 125), (100000, 2500), (333, 9)])
+    def test_aminitrust_commission_is_two_and_a_half_percent_rounded_up(self, amount, expected):
+        r = est(_seed("aminitrust"), amount)
+        assert r["commission"] == expected, amount          # 333 x 2.5% = 8.325 -> 9
+        assert r["fixed_charges"] is None                    # it publishes no fixed charge: not a zero
+
+    def test_aminitrust_has_no_total_because_it_does_not_say_whether_mpesa_charges_are_extra(self):
+        r = est(_seed("aminitrust"), 100000)
+        assert r["status"] == fees.PARTIAL and r["total_buyer_payment"] is None
+        assert r["mpesa_or_payout_charges"] is None
+        assert "does not say whether M-Pesa" in r["mpesa_or_payout_note"]
+        assert r["comparable"] is False
+
+    def test_aminitrust_would_have_a_total_only_if_an_administrator_recorded_that_mpesa_is_absorbed(self):
+        record = _seed("aminitrust")
+        record["pricing"]["absorbs_mpesa_fees"] = True        # SYNTHETIC: stands in for a recorded fact
+        r = est(record, 100000)
+        assert r["status"] == fees.ESTIMATED and r["total_buyer_payment"] == 102500   # its own worked example
+
+    @pytest.mark.parametrize("pid", ["kelele", "tumalock"])
+    @pytest.mark.parametrize("amount", [50, 100, 1000, 8000, 249000, 300000])
+    def test_a_fee_published_only_in_words_is_never_turned_into_a_number(self, pid, amount):
+        r = est(_seed(pid), amount)
+        assert r["status"] == fees.UNAVAILABLE
+        assert r["commission"] is None and r["total_fees"] is None and r["total_buyer_payment"] is None
+        assert "under review" in r["message"].lower() and r["comparable"] is False
+
+    def test_a_flat_two_and_a_half_percent_would_have_been_wrong_for_kelele_at_both_ends(self):
+        """Why Kelele is not modelled as published_percentage: its terms give a KSh 200 floor and a
+        KSh 5,000 cap, so 2.5% alone is 25 on KSh 1,000 (it charges 200) and 25,000 on KSh 1,000,000
+        (it charges 5,000)."""
+        assert 1000 * 2.5 / 100 == 25.0 and 1000000 * 2.5 / 100 == 25000.0
+        assert _seed("kelele")["pricing"]["commission"] is None
+
+    def test_the_new_providers_are_never_comparable_as_shipped(self):
+        for pid in ("kenyaescrow", "kelele", "aminitrust", "tumalock"):
+            assert est(_seed(pid), 5000, freshness={"state": "unverified"})["comparable"] is False, pid
+
+    def test_kenya_escrows_published_worked_example_is_unchanged(self):
+        r = est(kenya_escrow(), 5000)
+        assert (r["commission"], r["fixed_charges"], r["total_buyer_payment"]) == (270, 46, 5316)

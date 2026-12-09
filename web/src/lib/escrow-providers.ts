@@ -12,12 +12,51 @@
 // This file has no server-only imports, so it can be tested directly; the
 // fetch itself is in api.ts.
 
+/**
+ * How a provider treats one detail about the other party, in its own words
+ * (the API's transaction_setup): "required", "optional", "not_required", or
+ * "unknown" - not documented. Unknown stays unknown: it is never shown as
+ * optional or as not needed.
+ */
+export type FieldRequirement = 'required' | 'optional' | 'not_required' | 'unknown'
+
+/**
+ * What a provider says it needs about the other party and about accounts
+ * (the API's transaction_setup). These are what the provider publishes, not
+ * something BROKA has checked, unless [verifiedByBroka] is true.
+ */
+export interface SetupRequirements {
+  fullName: FieldRequirement
+  phone: FieldRequirement
+  email: FieldRequirement
+  /** null = not documented. */
+  buyerNeedsAccount: boolean | null
+  sellerNeedsAccount: boolean | null
+  /** The provider's own statements worth knowing before preparing, each attributed to it. */
+  notes: string[]
+  /** True only when an administrator recorded a verified review of the provider's terms. */
+  verifiedByBroka: boolean
+}
+
+/** Nothing documented: what a provider has when the API sent no (or a malformed) setup. */
+export const UNDOCUMENTED_SETUP: SetupRequirements = {
+  fullName: 'unknown',
+  phone: 'unknown',
+  email: 'unknown',
+  buyerNeedsAccount: null,
+  sellerNeedsAccount: null,
+  notes: [],
+  verifiedByBroka: false,
+}
+
 /** What the page needs of a listed provider. The API sends much more. */
 export interface EscrowProvider {
   id: string
   name: string
   /** The provider's official https address, already checked by safeProviders. */
   url: string
+  /** The provider's canonical domain: the only one [url] may be on. */
+  domain: string
   /** Shown beside the name: what is and is not yet known about it. */
   reviewLabel: string
   /** "Fee not publicly specified – confirm before paying", and so on. */
@@ -28,6 +67,10 @@ export interface EscrowProvider {
   warning: string | null
   /** "Not the same company as Escrow Kenya (escrowkenya.com)". */
   notToBeConfusedWith: string | null
+  /** What it needs about the other party, for the step before its site opens. */
+  setup: SetupRequirements
+  /** conditions.registration_required: null when not documented. */
+  registrationRequired: boolean | null
 }
 
 /** The API's answer, as far as this site reads it. */
@@ -79,6 +122,38 @@ function text(value: unknown, limit = 400): string {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, limit) : ''
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+/** One of the four words, or "unknown" for anything else: a value this site cannot read is never read as a softer one. */
+export function requirementOf(value: unknown): FieldRequirement {
+  return value === 'required' || value === 'optional' || value === 'not_required' ? value : 'unknown'
+}
+
+const flag = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null)
+
+const notesOf = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : [])
+    .map((n) => text(n, 300))
+    .filter(Boolean)
+    .slice(0, 4)
+
+/** The API's transaction_setup as the page reads it. Never throws: a missing or malformed object is "not documented". */
+export function setupOf(raw: unknown): SetupRequirements {
+  if (!isRecord(raw)) return UNDOCUMENTED_SETUP
+  const fields = isRecord(raw.counterparty_fields) ? raw.counterparty_fields : {}
+  const accounts = isRecord(raw.account_registration) ? raw.account_registration : {}
+  return {
+    fullName: requirementOf(fields.full_name),
+    phone: requirementOf(fields.phone),
+    email: requirementOf(fields.email),
+    buyerNeedsAccount: flag(accounts.buyer),
+    sellerNeedsAccount: flag(accounts.seller),
+    notes: notesOf(raw.notes),
+    verifiedByBroka: raw.verified_by_broka === true,
+  }
+}
+
 /**
  * The providers in [response] that are safe to show, in the shape the page
  * needs. A provider whose id, name, domain or address is missing or not
@@ -99,6 +174,9 @@ export function safeProviders(response: DirectoryResponse | null | undefined): E
       id: p.id,
       name: text(p.name, 60),
       url: p.website_url,
+      domain,
+      setup: setupOf(p.transaction_setup),
+      registrationRequired: flag(p?.conditions?.registration_required),
       reviewLabel: text(p.review_label, 80),
       feeSummary: text(p?.summaries?.fees ?? p?.fee_summary, 240),
       summary: [text(p?.summaries?.limits, 120), text(p?.summaries?.requirements, 120)].filter(Boolean).join(' · '),
@@ -110,6 +188,85 @@ export function safeProviders(response: DirectoryResponse | null | undefined): E
     })
   }
   return out
+}
+
+/** A provider's address as a person types it: "kenyaescrow.com". */
+export function siteOf(url: string): string {
+  return url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
+}
+
+/**
+ * A provider known only from an order's saved copy of it (id, name, address,
+ * domain): the one the buyer chose when they placed the order, which may no
+ * longer be listed. Its address is checked like any other; what it needs of
+ * the other party is not known, so every requirement is "not documented".
+ * Null when the saved address is not on the saved domain.
+ */
+export function providerFromSnapshot(snapshot: {
+  id: string
+  name: string | null
+  url: string | null
+  domain: string | null
+}): EscrowProvider | null {
+  const name = text(snapshot.name, 60)
+  if (!name || !isOfficialUrl(snapshot.url, snapshot.domain)) return null
+  return {
+    id: snapshot.id,
+    name,
+    url: snapshot.url as string,
+    domain: snapshot.domain as string,
+    reviewLabel: '',
+    feeSummary: '',
+    summary: '',
+    warning: null,
+    notToBeConfusedWith: null,
+    setup: UNDOCUMENTED_SETUP,
+    registrationRequired: null,
+  }
+}
+
+/**
+ * The directory as this site's own /api/stores/escrow-providers route sends it
+ * (an EscrowDirectory), read again in the browser: every provider is checked
+ * the way safeProviders checks one - its address must be https on its own
+ * domain - and a malformed one is dropped, never repaired. Null when the
+ * answer is not a directory at all.
+ */
+export function readDirectory(data: unknown): EscrowDirectory | null {
+  if (!isRecord(data) || !Array.isArray(data.providers)) return null
+  const providers: EscrowProvider[] = []
+  for (const raw of data.providers) {
+    if (!isRecord(raw)) continue
+    const { id, name, url, domain } = raw
+    if (typeof id !== 'string' || !id || !text(name) || !isOfficialUrl(url, domain)) continue
+    const setup = isRecord(raw.setup) ? raw.setup : {}
+    providers.push({
+      id,
+      name: text(name, 60),
+      url,
+      domain: domain as string,
+      reviewLabel: text(raw.reviewLabel, 80),
+      feeSummary: text(raw.feeSummary, 240),
+      summary: text(raw.summary, 260),
+      warning: text(raw.warning, 300) || null,
+      notToBeConfusedWith: text(raw.notToBeConfusedWith, 200) || null,
+      setup: {
+        fullName: requirementOf(setup.fullName),
+        phone: requirementOf(setup.phone),
+        email: requirementOf(setup.email),
+        buyerNeedsAccount: flag(setup.buyerNeedsAccount),
+        sellerNeedsAccount: flag(setup.sellerNeedsAccount),
+        notes: notesOf(setup.notes),
+        verifiedByBroka: setup.verifiedByBroka === true,
+      },
+      registrationRequired: flag(raw.registrationRequired),
+    })
+  }
+  return {
+    providers,
+    disclaimer: text(data.disclaimer, 1000) || REQUIRED_NOTICE,
+    notices: (Array.isArray(data.notices) ? data.notices : []).map((n) => text(n, 400)).filter(Boolean),
+  }
 }
 
 /** [response] as the page shows it; the required notice is always present. */

@@ -15,6 +15,17 @@
 // page is open: closing the panel and opening it again keeps the visitor's
 // place - between two steps they will often be on the service's own site, in
 // another tab. "Start over" begins again from the button's own opener.
+//
+// ZENO'S LINK IS NOT A LINK (2026-12-09). On the step that opens a service, the
+// chip under Zeno's reply opens "Prepare your deal" (TransactionPrep.tsx), not
+// the service's own site: the visitor first says which side they are on and
+// gets the other person's details, and the site opens from that step's
+// "Continue to provider". The chip carries the provider, the side and the
+// domain the server named; none is trusted alone. The HOST passes
+// onOpenProvider when it has the provider list (the escrow box, the order
+// page); without one, this fetches the list when the chip is pressed. Either
+// way the link opens nothing unless its id, its address and its domain agree
+// with the list, and says why when it does not.
 import Link from 'next/link'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -24,6 +35,7 @@ import {
   GUIDE_OPENERS,
   GUIDE_PATH,
   type GuideEntry,
+  type GuideLink,
   type GuideTurn,
   guideTurn,
   replyBlocks,
@@ -32,6 +44,7 @@ import {
 } from '@/lib/zeno-guide'
 
 import { Icon } from './Icon'
+import { useProviderPrep } from './TransactionPrep'
 import styles from './ZenoGuide.module.css'
 
 interface Message {
@@ -83,6 +96,7 @@ export function ZenoGuide({
   variant = 'primary',
   servicesHref,
   className,
+  onOpenProvider,
 }: {
   /** What the visitor says to Zeno when the panel first opens. */
   prompt?: string
@@ -92,7 +106,18 @@ export function ZenoGuide({
   /** Where the walkthrough's "See escrow services" goes: the list on this page, or the store's. */
   servicesHref?: string
   className?: string
+  /**
+   * What the "Open <provider>" chip does: the host opens its preparation step
+   * for the provider the link names and answers null, or answers why it did not
+   * (a sentence shown under the chip). A host without the provider list passes
+   * none, and this asks for the list when the chip is pressed.
+   */
+  onOpenProvider?: (link: GuideLink) => Promise<string | null> | string | null
 }) {
+  // Used only when the host passes no onOpenProvider (it holds its own dialog then).
+  const ownPrep = useProviderPrep()
+  const [linkProblem, setLinkProblem] = useState<string | null>(null)
+  const [opening, setOpening] = useState(false)
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
   const [pending, setPending] = useState(false)
@@ -106,11 +131,22 @@ export function ZenoGuide({
 
   const close = () => setOpen(false)
 
+  /** The chip: open the preparation step for the provider the link names, or say why not. */
+  const openLink = async (link: GuideLink) => {
+    if (opening) return
+    setOpening(true)
+    setLinkProblem(null)
+    const refusal = await (onOpenProvider ?? ownPrep.openLink)(link)
+    setOpening(false)
+    setLinkProblem(refusal)
+  }
+
   /** Says [text] to Zeno after [history] (the conversation as it stands). */
   const send = async (text: string, history: GuideEntry[] = historyOf(messages)) => {
     const said = text.trim().slice(0, 1000)
     if (!said || pending) return
     setFailed(null)
+    setLinkProblem(null)
     const mine: Message = { id: nextId.current++, role: 'user', text: said }
     setMessages((m) => [...m, mine])
     setPending(true)
@@ -231,9 +267,15 @@ export function ZenoGuide({
                 {m === newest && !pending && m.turn && (m.turn.link || m.turn.suggestions.length > 0) && (
                   <div className={styles.replies} data-testid="zeno-guide-replies">
                     {m.turn.link && (
-                      <a className={styles.linkChip} href={m.turn.link.url} target="_blank" rel="noopener noreferrer nofollow">
+                      <button
+                        type="button"
+                        className={styles.linkChip}
+                        onClick={() => void openLink(m.turn!.link!)}
+                        aria-disabled={opening || undefined}
+                        data-testid="zeno-guide-link"
+                      >
                         {m.turn.link.label} <Icon name="arrow" size={15} />
-                      </a>
+                      </button>
                     )}
                     {m.turn.suggestions.map((s) =>
                       s === SEE_SERVICES ? (
@@ -268,6 +310,12 @@ export function ZenoGuide({
                 <i aria-hidden="true" />
                 <i aria-hidden="true" />
               </p>
+            </div>
+          )}
+          {linkProblem && !pending && (
+            <div className={styles.failed} role="alert" data-testid="zeno-guide-link-problem">
+              <Icon name="alert" size={16} />
+              <p>{linkProblem}</p>
             </div>
           )}
           {failed && !pending && (
@@ -332,6 +380,7 @@ export function ZenoGuide({
         )}
       </button>
       {open && createPortal(panel, document.body)}
+      {ownPrep.modal}
     </>
   )
 }
