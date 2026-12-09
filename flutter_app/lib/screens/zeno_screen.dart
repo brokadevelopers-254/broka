@@ -77,7 +77,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../services/broka_tts.dart';
 import '../services/photo_capture.dart';
 import '../services/realtime_stt.dart';
@@ -103,6 +102,8 @@ import '../features/buy_agent/presentation/widgets/agent_hud.dart';
 import '../features/buy_agent/presentation/widgets/agent_motion.dart';
 import '../features/premium/presentation/premium_upsell.dart';
 import '../features/safe_payment/payments_shown.dart';
+import '../features/safe_payment/counterparty_details.dart' show TransactionRole;
+import '../features/safe_payment/transaction_preparation.dart' show PreparationServices, openProviderFromLink;
 import '../features/zeno_assistant/data/zeno_assistant_repository.dart';
 import '../features/zeno_assistant/domain/zeno_about_listing.dart';
 import '../features/zeno_assistant/domain/zeno_action.dart';
@@ -222,6 +223,11 @@ class ZenoScreen extends StatefulWidget {
   /// it null for BROKA's camera or the gallery (PhotoCapture).
   final Future<Uint8List?> Function(BuildContext context)? photoPicker;
 
+  /// How a provider's website is opened once the person has prepared and pressed
+  /// "Continue to provider". Tests pass a recorder; the app leaves it null for the
+  /// external browser.
+  final Future<bool> Function(Uri uri)? openUrl;
+
   const ZenoScreen({
     super.key,
     this.mode = ZenoMode.assistant,
@@ -233,6 +239,7 @@ class ZenoScreen extends StatefulWidget {
     this.startInVoice = false,
     @visibleForTesting this.voiceService,
     @visibleForTesting this.photoPicker,
+    @visibleForTesting this.openUrl,
   });
 
   @override
@@ -2127,13 +2134,19 @@ class _ZenoScreenState extends State<ZenoScreen>
     );
   }
 
-  Future<void> _openLink(ZenoLink link) async {
-    final opened = await launchUrl(link.url, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Open ${link.url.host} in your browser.')));
-    }
-  }
+  /// Zeno's "Open <provider>" link. It does not launch the address: it names
+  /// a provider and the side the person is on, and opens the preparation step
+  /// for that provider - after finding it in the directory and checking that
+  /// its id, this address and its canonical domain agree. The provider itself
+  /// opens only on the person's "Continue to provider" there.
+  Future<void> _openLink(ZenoLink link) => openProviderFromLink(
+        context,
+        url: link.url,
+        providerId: link.providerId,
+        canonicalDomain: link.canonicalDomain,
+        role: TransactionRole.fromWire(link.role),
+        services: PreparationServices(openUrl: widget.openUrl),
+      );
 
   /// Openers as chips floating over the constellation, like a Zone's
   /// subcategory rail - not a grey band across the screen. They fly in from

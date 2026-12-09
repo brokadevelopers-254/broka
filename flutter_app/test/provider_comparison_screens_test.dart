@@ -6,12 +6,13 @@
 //     "Official website";
 //   * the required notice, on every screen, in the owner's words;
 //   * a fee for a provider that publishes none is NEVER shown - its own
-//     wording is ("Check live quotation in Lipasafe before paying");
+//     wording is ("Pricing under review – confirm before paying");
 //   * no total where a charge is missing; no "cheapest" unless the server
 //     allows it; saved copies say so and are dated;
 //   * no ratings, reviews, user counts, "approved", "safe" or "guaranteed";
-//   * links open in the external browser, and only if they are on the
-//     provider's own domain.
+//   * the provider's website opens in the external browser, by way of the
+//     preparation step and only on its Continue button, and only if it is on
+//     the provider's own domain; its terms and privacy policy open directly.
 import 'dart:convert';
 import 'dart:io';
 
@@ -21,13 +22,16 @@ import 'package:broka/features/safe_payment/provider_comparison_screen.dart';
 import 'package:broka/features/safe_payment/provider_detail_screen.dart';
 import 'package:broka/features/safe_payment/provider_directory.dart';
 import 'package:broka/features/safe_payment/provider_directory_repository.dart';
+import 'package:broka/features/safe_payment/counterparty_details.dart';
 import 'package:broka/features/safe_payment/provider_widgets.dart';
+import 'package:broka/features/safe_payment/transaction_preparation_screen.dart';
 import 'package:broka/features/safe_payment/report_scam_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'support/fake_api.dart';
+import 'support/preparation_harness.dart';
 
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('test/fixtures/$name').readAsStringSync()) as Map<String, dynamic>;
@@ -141,12 +145,36 @@ void main() {
       }
     });
 
-    testWidgets('a fee a provider does not publish is shown in its own words, never as a number', (tester) async {
+    testWidgets('a fee a provider does not publish as a formula is shown in its own words, never as a number', (tester) async {
       await _open(tester, _repoOf('directory_plain.json'));
-      await _scrollTo(tester, find.byKey(const ValueKey('card-lipasafe')));
-      expect(find.textContaining('Check live quotation in Lipasafe before paying', findRichText: true), findsOneWidget);
-      await _scrollTo(tester, find.byKey(const ValueKey('card-shikilia')));
-      expect(find.textContaining('Fee not publicly specified – confirm before paying', findRichText: true), findsOneWidget);
+      for (final id in ['kelele', 'tumalock']) {
+        await _scrollTo(tester, find.byKey(ValueKey('card-$id')));
+        final card = find.byKey(ValueKey('card-$id'));
+        expect(find.descendant(of: card, matching: find.textContaining('Pricing under review – confirm before paying', findRichText: true)),
+            findsOneWidget, reason: id);
+      }
+    });
+
+    testWidgets('only the four listed providers have a card, and no retired provider is named anywhere', (tester) async {
+      await _open(tester, _repoOf('directory_plain.json'));
+      for (final id in ['kenyaescrow', 'kelele', 'aminitrust', 'tumalock']) {
+        await _scrollTo(tester, find.byKey(ValueKey('card-$id')));
+        expect(find.byKey(ValueKey('card-$id')), findsOneWidget, reason: id);
+      }
+      for (final id in ['econfirm', 'lipasafe', 'shikilia', 'escrowkenya']) {
+        expect(find.byKey(ValueKey('card-$id')), findsNothing, reason: id);
+      }
+      final all = StringBuffer();
+      for (var i = 0; i < 8; i++) {
+        for (final w in tester.widgetList<Text>(find.byType(Text))) {
+          all.write('${w.data ?? w.textSpan?.toPlainText() ?? ''}\n');
+        }
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
+        await tester.pump();
+      }
+      for (final retired in ['eConfirm', 'E-Confirm', 'Lipasafe', 'Shikilia']) {
+        expect(all.toString().contains(retired), isFalse, reason: retired);
+      }
     });
 
     testWidgets('no rating, review, user count, approval or guarantee appears anywhere', (tester) async {
@@ -184,23 +212,23 @@ void main() {
       expect(find.textContaining('quotation on the provider'), findsWidgets);   // the checkout is the authority
     });
 
-    testWidgets('eConfirm shows its commission, not a total, and says what is missing', (tester) async {
+    testWidgets('AminiTrust shows its commission, not a total, and says what is missing', (tester) async {
       await _open(tester, _FakeRepo((q) => Success(_dir('directory_calc_5000.json'))));
       await _typeAmount(tester, '5000');
       await tester.pump(const Duration(seconds: 1));
-      await _scrollTo(tester, find.byKey(const ValueKey('card-econfirm')));
-      final card = find.byKey(const ValueKey('card-econfirm'));
+      await _scrollTo(tester, find.byKey(const ValueKey('card-aminitrust')));
+      final card = find.byKey(const ValueKey('card-aminitrust'));
       expect(find.descendant(of: card, matching: find.text('NO TOTAL SHOWN')), findsOneWidget);
-      expect(find.descendant(of: card, matching: find.text('KSh 50')), findsWidgets);          // 1% commission
+      expect(find.descendant(of: card, matching: find.text('KSh 125')), findsWidgets);         // 2.5% commission
       expect(find.descendant(of: card, matching: find.textContaining('no total is shown')), findsOneWidget);
       expect(find.descendant(of: card, matching: find.text('Not available')), findsWidgets);   // total and reserve
     });
 
-    testWidgets('Lipasafe and Shikilia get no estimate figures', (tester) async {
+    testWidgets('Kelele and TumaLock get no estimate figures', (tester) async {
       await _open(tester, _FakeRepo((q) => Success(_dir('directory_calc_5000.json'))));
       await _typeAmount(tester, '5000');
       await tester.pump(const Duration(seconds: 1));
-      for (final id in ['lipasafe', 'shikilia']) {
+      for (final id in ['kelele', 'tumalock']) {
         await _scrollTo(tester, find.byKey(ValueKey('card-$id')));
         final card = find.byKey(ValueKey('card-$id'));
         expect(find.descendant(of: card, matching: find.textContaining('KSh 5,000')), findsNothing, reason: id);
@@ -226,7 +254,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await _scrollTo(tester, find.byKey(const Key('ranking-claim')));
       expect(find.byKey(const Key('ranking-claim')), findsOneWidget);
-      expect(find.textContaining('Lowest estimated total among providers with verified, complete pricing: eConfirm'), findsOneWidget);
+      expect(find.textContaining('Lowest estimated total among providers with verified, complete pricing: AminiTrust'), findsOneWidget);
     });
 
     testWidgets('filters are sent to the server and excluded providers are listed with the reason', (tester) async {
@@ -235,8 +263,8 @@ void main() {
         if (q.noAccount) {
           (j['results'] as List).removeWhere((p) => p['id'] != 'kenyaescrow');
           j['excluded'] = [
-            {'id': 'econfirm', 'name': 'eConfirm', 'reason': 'whether an account is needed is not documented'},
-            {'id': 'lipasafe', 'name': 'Lipasafe', 'reason': 'needs an account'},
+            {'id': 'kelele', 'name': 'Kelele', 'reason': 'whether an account is needed is not documented'},
+            {'id': 'aminitrust', 'name': 'AminiTrust', 'reason': 'needs an account'},
           ];
         }
         return Success(ProviderDirectory.tryParse(j, fetchedAt: _fetched)!);
@@ -247,10 +275,10 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(repo.asked.last.noAccount, isTrue);
       expect(find.byKey(const ValueKey('card-kenyaescrow')), findsOneWidget);
-      expect(find.byKey(const ValueKey('card-econfirm')), findsNothing);
+      expect(find.byKey(const ValueKey('card-kelele')), findsNothing);
       await _scrollTo(tester, find.text('Not shown for these filters'));
-      expect(find.textContaining('eConfirm: whether an account is needed is not documented'), findsOneWidget);
-      expect(find.textContaining('Lipasafe: needs an account'), findsOneWidget);
+      expect(find.textContaining('Kelele: whether an account is needed is not documented'), findsOneWidget);
+      expect(find.textContaining('AminiTrust: needs an account'), findsOneWidget);
     });
 
     testWidgets('choosing where the seller is paid is sent along with the amount', (tester) async {
@@ -283,7 +311,7 @@ void main() {
       expect(find.byKey(const Key('disclosure-box')), findsOneWidget, reason: 'the notice is shown even then');
       await _scrollTo(tester, find.byKey(const Key('no-list')));
       expect(find.byKey(const Key('no-list')), findsOneWidget);
-      for (final name in ['eConfirm', 'E-Confirm', 'Kenya Escrow', 'Escrow Kenya', 'Lipasafe', 'Shikilia']) {
+      for (final name in ['eConfirm', 'E-Confirm', 'Kenya Escrow', 'Escrow Kenya', 'Lipasafe', 'Shikilia', 'Kelele', 'AminiTrust', 'TumaLock']) {
         expect(find.text(name), findsNothing, reason: name);
       }
     });
@@ -295,12 +323,16 @@ void main() {
       expect(find.byKey(const ValueKey('card-escrowkenya')), findsNothing);
     });
 
-    testWidgets('Official website opens the external browser at the provider\u2019s own address', (tester) async {
+    testWidgets('Official website opens the preparation step, and only Continue opens the provider\u2019s own address', (tester) async {
       final opened = <Uri>[];
       await _open(tester, _repoOf('directory_plain.json'), opened: opened);
       await _scrollTo(tester, find.byKey(const Key('visit-kenyaescrow')));
       await tester.tap(find.byKey(const Key('visit-kenyaescrow')));
-      await tester.pump();
+      await settle(tester);
+      expect(find.byType(TransactionPreparationScreen), findsOneWidget);
+      expect(find.byKey(const Key('prep-provider-name')), findsOneWidget);
+      expect(opened, isEmpty, reason: 'the website is not opened by the button on the card');
+      await prepareAndContinue(tester, role: TransactionRole.selling);
       expect(opened, [Uri.parse('https://kenyaescrow.com/')]);
     });
 
@@ -313,11 +345,18 @@ void main() {
         return const SizedBox();
       }))));
       for (final url in ['https://kenyaescrow.com.evil.example/', 'http://kenyaescrow.com/', 'https://evil.example/kenyaescrow.com']) {
-        final ok = await openProviderSite(ctx, p, url, openUrl: (u) async {
+        // Neither entry point launches it, and the preparation step does not even appear for it.
+        await openProviderSite(ctx, p, url, openUrl: (u) async {
           opened.add(u);
           return true;
         });
-        expect(ok, isFalse, reason: url);
+        final doc = await openProviderDocument(ctx, p, url, openUrl: (u) async {
+          opened.add(u);
+          return true;
+        });
+        expect(doc, isFalse, reason: url);
+        await tester.pump();
+        expect(find.byType(TransactionPreparationScreen), findsNothing, reason: url);
       }
       expect(opened, isEmpty);
       await tester.pump();
@@ -386,21 +425,31 @@ void main() {
     });
 
     testWidgets('what the research did not give says Not documented, and what it gave is attributed', (tester) async {
-      await openDetail(tester, 'shikilia');
+      await openDetail(tester, 'kelele');
       await _scrollTo(tester, find.byKey(const Key('section-8')));
       expect(find.textContaining('Not documented', findRichText: true), findsWidgets);
-      expect(find.textContaining('24 to 48 hours'), findsOneWidget);          // its stated dispute review window
-      await _scrollTo(tester, find.byKey(const Key('section-6')));
-      expect(find.textContaining('24-hour buyer protection window'), findsOneWidget);
+      expect(find.textContaining('3 to 5 business days'), findsOneWidget);     // its stated dispute review window
+      await _scrollTo(tester, find.byKey(const Key('section-5')));
+      expect(find.textContaining('released to the seller automatically'), findsOneWidget);   // its stated auto-release
       await _scrollTo(tester, find.byKey(const Key('section-1')));
-      expect(find.textContaining('Jeno-tech Solutions'), findsOneWidget);      // the unresolved entity, shown as unresolved
+      expect(find.textContaining('Kelele Entertainment'), findsWidgets);       // the operator it names, as named
+      expect(find.textContaining('has not confirmed who operates it'), findsOneWidget);
     });
 
-    testWidgets('eConfirm\u2019s "fully functional beta" and its separate payout reserve are shown', (tester) async {
-      await openDetail(tester, 'econfirm');
-      expect(find.textContaining('fully functional beta'), findsOneWidget);
+    testWidgets('Kelele\u2019s fee is shown as published text, not as a number the calculator could not compute', (tester) async {
+      await openDetail(tester, 'kelele');
       await _scrollTo(tester, find.byKey(const Key('section-2')));
-      expect(find.textContaining('not the total fee'), findsOneWidget);
+      expect(find.textContaining('2.5% of the transaction value'), findsOneWidget);
+      expect(find.textContaining('cannot apply a minimum and a maximum'), findsOneWidget);
+      expect(find.textContaining('Pricing under review – confirm before paying', findRichText: true), findsWidgets);
+    });
+
+    testWidgets('a provider\u2019s own risk notes are shown as notes, not as BROKA\u2019s claims', (tester) async {
+      await openDetail(tester, 'kelele');
+      await _scrollTo(tester, find.byKey(const Key('section-1')));
+      expect(find.textContaining('final and binding'), findsOneWidget);
+      await _scrollTo(tester, find.byKey(const Key('section-3')));
+      expect(find.textContaining('type the M-Pesa reference code'), findsOneWidget);   // how its funding step works
     });
 
     testWidgets('the section about BROKA\u2019s role says it holds no money and cannot recover any', (tester) async {
@@ -411,22 +460,39 @@ void main() {
       expect(find.textContaining('not a recommendation'), findsOneWidget);
     });
 
-    testWidgets('Visit official website opens the external browser', (tester) async {
+    testWidgets('Visit official website opens the preparation step; only Continue opens the browser', (tester) async {
       final opened = <Uri>[];
       await openDetail(tester, 'kenyaescrow', opened: opened);
       await _scrollTo(tester, find.byKey(const Key('detail-visit')));
       await tester.tap(find.byKey(const Key('detail-visit')));
-      await tester.pump();
+      await settle(tester);
+      expect(find.byType(TransactionPreparationScreen), findsOneWidget);
+      expect(opened, isEmpty);
+      await prepareAndContinue(tester);
       expect(opened, [Uri.parse('https://kenyaescrow.com/')]);
     });
 
+    testWidgets('its terms and privacy policy are documents to read: they open directly, on the provider\u2019s own domain',
+        (tester) async {
+      final opened = <Uri>[];
+      await openDetail(tester, 'aminitrust', opened: opened);
+      await _scrollTo(tester, find.text('Read its terms'));
+      await tester.tap(find.text('Read its terms'));
+      await tester.pump();
+      await _scrollTo(tester, find.text('Read its privacy policy'));
+      await tester.tap(find.text('Read its privacy policy'));
+      await tester.pump();
+      expect(opened, [Uri.parse('https://aminitrust.com/terms'), Uri.parse('https://aminitrust.com/privacy')]);
+      expect(find.byType(TransactionPreparationScreen), findsNothing);
+    });
+
     testWidgets('a legal operator that is not confirmed is labelled as such', (tester) async {
-      await openDetail(tester, 'lipasafe');
+      await openDetail(tester, 'aminitrust');
       // Named twice on purpose: in the identity block, with its status, and in the
       // sentence that says where the name came from. Both must say it is unconfirmed.
-      expect(find.textContaining('Holda Fintech Technologies Limited'), findsNWidgets(2));
+      expect(find.textContaining('Amini Vertex Limited'), findsNWidgets(2));
       expect(find.textContaining('not yet verified by Broka', findRichText: true), findsWidgets);
-      expect(find.textContaining('has not yet confirmed this independently'), findsOneWidget);
+      expect(find.textContaining("has not confirmed the company's registration"), findsOneWidget);
       expect(find.textContaining('Operator confirmed by Broka'), findsNothing);
     });
   });

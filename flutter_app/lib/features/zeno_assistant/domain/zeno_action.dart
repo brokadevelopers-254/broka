@@ -265,15 +265,38 @@ class ZenoAction {
   }
 }
 
-/// A link under one of Zeno's replies - "Open E-Confirm" in the escrow
+/// A link under one of Zeno's replies - "Open Kenya Escrow" in the escrow
 /// walkthrough (backend zeno_assistant/escrow_walkthrough.py). The server
 /// writes it from its own provider list, never from the model or another
 /// user; this side opens nothing but https.
 class ZenoLink {
-  const ZenoLink({required this.label, required this.url});
+  const ZenoLink({
+    required this.label,
+    required this.url,
+    this.providerId,
+    this.role,
+    this.canonicalDomain,
+  });
 
   final String label;
   final Uri url;
+
+  /// Which escrow provider the link opens (the directory's id), and which side
+  /// of the deal the person is on ("buying" or "selling"), and the provider's
+  /// canonical domain. The server writes all three from its catalogue. None of
+  /// them is trusted on its own: the app finds [providerId] in the provider
+  /// directory and opens nothing unless the directory, this address and this
+  /// domain agree (transaction_preparation.dart openProviderFromLink). Null
+  /// from a server that predates them.
+  final String? providerId;
+
+  /// "buying" or "selling"; anything else is read as not stated.
+  final String? role;
+  final String? canonicalDomain;
+
+  // A provider's id, as the directory spells it. Anything else is dropped, so
+  // a malformed id is "no provider named" rather than a lookup key.
+  static final _id = RegExp(r'^[a-z][a-z0-9_]{1,39}$');
 
   static ZenoLink? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -282,7 +305,16 @@ class ZenoLink {
     if (label is! String || label.trim().isEmpty || url == null || url.scheme != 'https' || url.host.isEmpty) {
       return null;
     }
-    return ZenoLink(label: label.trim(), url: url);
+    final id = json['provider_id'];
+    final role = json['role'];
+    final domain = json['canonical_domain'];
+    return ZenoLink(
+      label: label.trim(),
+      url: url,
+      providerId: id is String && _id.hasMatch(id) ? id : null,
+      role: role == 'buying' || role == 'selling' ? role as String : null,
+      canonicalDomain: domain is String && domain.trim().isNotEmpty ? domain.trim().toLowerCase() : null,
+    );
   }
 }
 

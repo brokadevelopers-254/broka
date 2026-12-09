@@ -37,10 +37,17 @@ void main() {
   group('reading the server answer', () {
     test('every listed provider parses, with its official address and its freshness', () {
       final dir = _parse('directory_plain.json');
-      expect(dir.providers.map((p) => p.id), ['econfirm', 'kenyaescrow', 'lipasafe', 'shikilia']);
+      // Sorted by name, as the server returns the plain list: exactly the four listed providers.
+      expect(dir.providers.map((p) => p.id), ['aminitrust', 'kelele', 'kenyaescrow', 'tumalock']);
       expect(dir.byId('kenyaescrow')!.websiteUrl, 'https://kenyaescrow.com/');
       expect(dir.byId('kenyaescrow')!.site, 'kenyaescrow.com');
-      expect(dir.byId('shikilia')!.websiteUrl, 'https://www.shikilia.co.ke/');
+      expect(dir.byId('tumalock')!.websiteUrl, 'https://www.tumalock.com/');
+      expect(dir.byId('tumalock')!.domain, 'tumalock.com');
+      expect(dir.byId('kelele')!.websiteUrl, 'https://kelele.co.ke/escrow.html');
+      expect(dir.byId('aminitrust')!.domain, 'aminitrust.com');
+      for (final retired in ['econfirm', 'lipasafe', 'shikilia']) {
+        expect(dir.byId(retired), isNull, reason: '$retired is retired from the directory');
+      }
       for (final p in dir.providers) {
         expect(p.pricingFreshness.state, 'unverified', reason: '${p.id}: nothing starts verified');
         expect(p.pricingFreshness.isCurrent, isFalse);
@@ -61,21 +68,24 @@ void main() {
       expect(ke.notToBeConfusedWith.single.text, 'Not the same company as Escrow Kenya (escrowkenya.com).');
     });
 
-    test('a fee Zeno or the app cannot know is worded as the owner specified, not invented', () {
+    test('a fee the app cannot calculate is worded as under review, not invented', () {
       final dir = _parse('directory_plain.json');
-      expect(dir.byId('lipasafe')!.feeSummary, 'Check live quotation in Lipasafe before paying');
-      expect(dir.byId('shikilia')!.feeSummary, 'Fee not publicly specified – confirm before paying');
-      expect(dir.byId('econfirm')!.feeSummary, contains('1%'));
-      expect(dir.byId('econfirm')!.feeSummary, contains('charged separately'));
-      expect(dir.byId('econfirm')!.feeSummary.toLowerCase(), isNot(contains('total')));
+      // Kelele and TumaLock publish fees only in words the calculator cannot apply.
+      for (final id in ['kelele', 'tumalock']) {
+        expect(dir.byId(id)!.feeSummary, 'Pricing under review – confirm before paying', reason: id);
+      }
+      expect(dir.byId('aminitrust')!.feeSummary, 'Platform commission 2.5% (published).');
+      expect(dir.byId('kenyaescrow')!.feeSummary, contains('published bands'));
+      expect(dir.byId('aminitrust')!.feeSummary.toLowerCase(), isNot(contains('total')));
     });
 
     test('protection facts the research did not give are null, so the screen says Not documented', () {
-      final shikilia = _parse('directory_plain.json').byId('shikilia')!;
-      expect(shikilia.protectionText('refund_conditions'), isNull);
-      expect(shikilia.protectionText('seller_protection'), isNull);
-      expect(shikilia.protectionText('dispute_timeframe'), contains('24 to 48 hours'));
-      expect(shikilia.protectionText('buyer_protection'), contains('24-hour'));
+      final tumalock = _parse('directory_plain.json').byId('tumalock')!;
+      expect(tumalock.protectionText('refund_conditions'), isNull);
+      expect(tumalock.protectionText('seller_protection'), isNull);
+      expect(tumalock.protectionText('dispute_timeframe'), isNull);
+      expect(tumalock.protectionText('how_funds_are_held'), contains('secure trust bank account'));
+      expect(_parse('directory_plain.json').byId('kelele')!.protectionText('dispute_timeframe'), contains('3 to 5 business days'));
     });
 
     test('the required notice is the owner\u2019s wording, and is present even when the server sent none', () {
@@ -136,9 +146,9 @@ void main() {
       final json = _fixture('directory_plain.json');
       final results = (json['results'] as List).cast<Map<String, dynamic>>();
       results.firstWhere((p) => p['id'] == 'kenyaescrow')['website_url'] = 'https://kenyaescrow.com.evil.example/';
-      results.firstWhere((p) => p['id'] == 'econfirm')['status'] = 'suspended';
+      results.firstWhere((p) => p['id'] == 'kelele')['status'] = 'suspended';
       final dir = ProviderDirectory.tryParse(json, fetchedAt: _fetched)!;
-      expect(dir.providers.map((p) => p.id), ['lipasafe', 'shikilia']);
+      expect(dir.providers.map((p) => p.id), ['aminitrust', 'tumalock']);
     });
 
     test('source links off the provider\u2019s domain are dropped', () {
@@ -178,21 +188,18 @@ void main() {
       expect(e.comparable, isFalse, reason: 'unverified pricing is never comparable');
     });
 
-    test('eConfirm shows its commission but no total - the reserve is not loaded', () {
-      final e = _parse('directory_calc_5000.json').byId('econfirm')!.estimate!;
+    test('AminiTrust shows its commission but no total - it does not say whether M-Pesa charges are extra', () {
+      final e = _parse('directory_calc_5000.json').byId('aminitrust')!.estimate!;
       expect(e.status, 'partial');
-      expect(e.commission, 50);
+      expect(e.commission, 125);
       expect(e.hasTotal, isFalse);
       expect(e.totalBuyerPayment, isNull);
-      // Not "true": the server asks where the seller is paid only for a charge that
-      // depends on it, and eConfirm's reserve bands are not loaded, so there is no
-      // such charge yet (the fixture is real server output). It turns true when
-      // the bands are loaded.
+      // Not "true": no charge here depends on where the seller is paid.
       expect(e.needsPayoutDestination, isFalse);
     });
 
-    test('Lipasafe and Shikilia get no number at all', () {
-      for (final id in ['lipasafe', 'shikilia']) {
+    test('Kelele and TumaLock get no number at all', () {
+      for (final id in ['kelele', 'tumalock']) {
         final e = _parse('directory_calc_5000.json').byId(id)!.estimate!;
         expect(e.status, 'unavailable');
         expect([e.commission, e.fixedCharges, e.otherCharges, e.totalBuyerPayment, e.effectivePercent], everyElement(isNull));
@@ -205,14 +212,14 @@ void main() {
       expect(r.claimAllowed, isFalse);
       expect(r.rankedIds, isEmpty);
       expect(r.headline, contains('Not enough comparable'));
-      expect(r.notRanked.keys, containsAll(['econfirm', 'kenyaescrow', 'lipasafe', 'shikilia']));
+      expect(r.notRanked.keys, containsAll(['aminitrust', 'kelele', 'kenyaescrow', 'tumalock']));
     });
 
     test('when the server allows a ranking, the app carries it unchanged', () {
       final r = _parse('directory_ranked_5000.json').ranking!;
       expect(r.claimAllowed, isTrue);
-      expect(r.rankedIds, ['econfirm', 'kenyaescrow']);
-      expect(r.notRanked.keys, containsAll(['lipasafe', 'shikilia']));
+      expect(r.rankedIds, ['aminitrust', 'kenyaescrow']);
+      expect(r.notRanked.keys, containsAll(['kelele', 'tumalock']));
     });
   });
 

@@ -3,6 +3,7 @@ import Flutter
 import AVFoundation
 import CallKit
 import PushKit
+import ContactsUI
 
 /// BROKA - iOS call integration.
 ///
@@ -28,6 +29,9 @@ import PushKit
 @objc class AppDelegate: FlutterAppDelegate {
 
   private var callChannel: FlutterMethodChannel?
+  /// Choosing the other person from contacts for the escrow preparation step.
+  /// Held here so the picker's delegate outlives the call that opened it.
+  private var contactPicker: ContactPickerChannel?
   private var provider: CXProvider?
   private let callController = CXCallController()
   private var voipRegistry: PKPushRegistry?
@@ -68,6 +72,10 @@ import PushKit
         name: "com.broka.app/call_service",
         binaryMessenger: controller.binaryMessenger
       ).setMethodCallHandler { _, result in result(nil) }
+
+      let picker = ContactPickerChannel(presenter: controller)
+      picker.register(with: controller.binaryMessenger)
+      contactPicker = picker
     }
 
     configureCallKit()
@@ -334,5 +342,98 @@ extension AppDelegate: CXProviderDelegate {
     } catch {
       NSLog("[BROKA] audio session configuration failed: \(error.localizedDescription)")
     }
+  }
+}
+
+// MARK: - Choosing the other person from contacts
+
+/// The system contact picker, for the escrow preparation step
+/// (lib/features/safe_payment/contact_picker.dart).
+///
+/// NO CONTACTS PERMISSION. CNContactPickerViewController runs out of process:
+/// the person browses their contacts in the system's own UI, taps ONE phone
+/// number or ONE email address, and this app is handed that value and the
+/// contact's name - not the address book. It needs no authorisation, so
+/// NSContactsUsageDescription is not declared and the Podfile keeps
+/// PERMISSION_CONTACTS=0 (permission_handler's contacts support compiled out).
+///
+/// Only the property being asked for is shown (displayedPropertyKeys), so a
+/// tap on a contact's name alone does nothing: the person must choose a
+/// number or an address. Answers {name, value}; null when the picker was
+/// closed. Nothing is kept: the delegate holds one pending result, once.
+final class ContactPickerChannel: NSObject, CNContactPickerDelegate {
+  private weak var presenter: UIViewController?
+  private var pending: FlutterResult?
+  private var field: String?
+
+  init(presenter: UIViewController) {
+    self.presenter = presenter
+  }
+
+  func register(with messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: "com.broka.app/contact_picker", binaryMessenger: messenger)
+      .setMethodCallHandler { [weak self] call, result in
+        guard call.method == "pick" else { result(FlutterMethodNotImplemented); return }
+        let args = call.arguments as? [String: Any]
+        self?.pick(field: args?["field"] as? String, result: result)
+      }
+  }
+
+  private func pick(field: String?, result: @escaping FlutterResult) {
+    // A second tap while the picker is up: it is not a second pick.
+    if pending != nil { result(nil); return }
+    let key: String
+    switch field {
+    case "phone": key = CNContactPhoneNumbersKey
+    case "email": key = CNContactEmailAddressesKey
+    default:
+      result(FlutterError(code: "failed", message: "Unknown contact field", details: nil))
+      return
+    }
+    guard var top = presenter else {
+      result(FlutterError(code: "unavailable", message: "No screen to show the picker on", details: nil))
+      return
+    }
+    while let next = top.presentedViewController { top = next }
+
+    let picker = CNContactPickerViewController()
+    picker.delegate = self
+    picker.displayedPropertyKeys = [key]
+    pending = result
+    self.field = field
+    top.present(picker, animated: true)
+  }
+
+  func contactPicker(_ picker: CNContactPickerViewController, didSelect contactProperty: CNContactProperty) {
+    let answer: [String: Any]?
+    let value: String?
+    switch contactProperty.value {
+    case let number as CNPhoneNumber: value = number.stringValue
+    case let address as String: value = address
+    default: value = nil
+    }
+    if let value = value, !value.trimmingCharacters(in: .whitespaces).isEmpty {
+      var map: [String: Any] = ["value": value]
+      let contact = contactProperty.contact
+      if contact.areKeysAvailable([CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]),
+         let name = CNContactFormatter.string(from: contact, style: .fullName), !name.isEmpty {
+        map["name"] = name
+      }
+      answer = map
+    } else {
+      answer = nil
+    }
+    finish(answer)
+  }
+
+  func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
+    finish(nil)
+  }
+
+  private func finish(_ answer: [String: Any]?) {
+    let result = pending
+    pending = nil
+    field = nil
+    result?(answer)
   }
 }

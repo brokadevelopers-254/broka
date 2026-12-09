@@ -198,7 +198,7 @@ class ProviderDetailScreen extends StatelessWidget {
                 if (url is String && url.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(onPressed: () => openProviderSite(context, p, url, openUrl: openUrl), child: Text(label)),
+                    child: TextButton(onPressed: () => openProviderDocument(context, p, url, openUrl: openUrl), child: Text(label)),
                   ),
             ]),
 

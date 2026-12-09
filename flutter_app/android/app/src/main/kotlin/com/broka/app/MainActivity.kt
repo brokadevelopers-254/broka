@@ -23,6 +23,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val SHARE_CHANNEL = "com.broka.app/share"
     private val LINKS_CHANNEL = "com.broka.app/links"
     private val DOCUMENTS_CHANNEL = "com.broka.app/documents"
+    private val CONTACT_PICKER_CHANNEL = "com.broka.app/contact_picker"
     private val GALLERY_CHANNEL = "com.broka.app/gallery"
     private val CONNECTIVITY_EVENTS = "com.broka.app/connectivity"
     private val KEEP_SCREEN_ON_CHANNEL = "com.broka.app/keep_screen_on"
@@ -48,6 +49,23 @@ class MainActivity : FlutterFragmentActivity() {
             } else {
                 chatDocuments.copyPicked(uris, pendingPickMaxBytes, result)
             }
+        }
+
+    // ── Choosing the other person from contacts (ContactPicker.kt) ───────
+    // The system contact picker, for the escrow preparation step. Registered
+    // here for the same reason as pickDocuments. No contacts permission: the
+    // picker grants this app the one row that is tapped.
+    private var pendingContact: MethodChannel.Result? = null
+    private var pendingContactField: String? = null
+    private val pickContact =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { outcome ->
+            val result = pendingContact ?: return@registerForActivityResult
+            val field = pendingContactField
+            pendingContact = null
+            pendingContactField = null
+            // Closed without choosing: not an error.
+            val uri = if (outcome.resultCode == RESULT_OK) outcome.data?.data else null
+            ContactPicker.answer(contentResolver, field, uri, result)
         }
 
     private var linksChannel: MethodChannel? = null
@@ -240,6 +258,41 @@ class MainActivity : FlutterFragmentActivity() {
                             result.success("missing")
                         } else {
                             chatDocuments.open(path, call.argument<String>("mime"), result)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // ── Choosing the other person from contacts
+        // (lib/features/safe_payment/contact_picker.dart) ───────────────
+        //   pick {field: "phone"|"email"} - the system contact picker; answers
+        //     {name, value} for the ONE number or address tapped, null if it
+        //     was closed, or an error: "unavailable" (no picker on this
+        //     phone), "permission_denied" or "failed". No contacts permission.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CONTACT_PICKER_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pick" -> {
+                        if (pendingContact != null) {
+                            // The picker is already up: a second tap.
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        val field = call.argument<String>("field")
+                        val intent = ContactPicker.intentFor(field)
+                        if (intent == null) {
+                            result.error("failed", "Unknown contact field", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingContact = result
+                        pendingContactField = field
+                        try {
+                            pickContact.launch(intent)
+                        } catch (e: ActivityNotFoundException) {
+                            pendingContact = null
+                            pendingContactField = null
+                            result.error("unavailable", "No contact picker on this phone", null)
                         }
                     }
                     else -> result.notImplemented()

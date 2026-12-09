@@ -13,14 +13,14 @@
 // BROKA stands behind a provider will blame BROKA when it fails them.
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-
 import '../../core/network/api_client.dart';
 import '../../main.dart';
 import '../../screens/zeno_screen.dart';
 import '../../utils/auth_gate.dart';
+import 'counterparty_details.dart';
 import 'escrow_explainer_card.dart';
 import 'escrow_services_screen.dart';
+import 'transaction_preparation.dart';
 
 /// The `code` a payment route answers with while payments are paused.
 const String paymentsOffCode = 'IN_APP_PAYMENTS_OFF';
@@ -35,6 +35,9 @@ class EscrowProvider {
     required this.url,
     required this.note,
     this.id = '',
+    this.domain = '',
+    this.reviewLabel = '',
+    this.setup = SetupRequirements.undocumented,
     this.tagline = '',
     this.bestFor = '',
     this.pay = '',
@@ -49,6 +52,17 @@ class EscrowProvider {
   final String id;
   final String name;
   final String url;
+
+  /// The provider's canonical domain, as the server records it. Empty from a
+  /// server that predates it; [officialDomain] then falls back to the address.
+  final String domain;
+
+  /// "Under review: not yet verified by Broka", as the server words it.
+  final String reviewLabel;
+
+  /// What the provider needs about the other party (transaction_setup): the
+  /// same object GET /escrow-providers sends.
+  final SetupRequirements setup;
 
   /// One line under the name - what older builds showed, and the fallback.
   final String note;
@@ -69,10 +83,34 @@ class EscrowProvider {
   /// Where the site lives, as a person would type it.
   String get site => url.replaceFirst(RegExp(r'^https?://(www\.)?'), '').replaceFirst(RegExp(r'/$'), '');
 
+  /// This provider as the preparation step shows it. The "Not the same company
+  /// as ..." lines of the server's note are the caution about a look-alike site.
+  ProviderTarget get target => ProviderTarget(
+        id: id,
+        name: name,
+        domain: officialDomain,
+        websiteUrl: url,
+        requirements: setup,
+        reviewLabel: reviewLabel,
+        caveats: [for (final m in RegExp(r'Not the same company as [^.]+\.').allMatches(note)) m.group(0)!],
+      );
+
+  /// The domain [url] must be on to be opened: the server's own canonical
+  /// domain, or - from a server that sends none - the address's own host
+  /// without "www.". The first is a real check; the second only the old one.
+  String get officialDomain {
+    if (domain.isNotEmpty) return domain;
+    final host = Uri.tryParse(url)?.host ?? '';
+    return host.startsWith('www.') ? host.substring(4) : host;
+  }
+
   factory EscrowProvider.fromJson(Map<String, dynamic> j) {
     String s(String k) => (j[k] as String? ?? '').trim();
     return EscrowProvider(
       id: s('id'),
+      domain: s('canonical_domain'),
+      reviewLabel: s('review_label'),
+      setup: SetupRequirements.fromJson(j['transaction_setup']),
       name: s('name'),
       url: s('url'),
       note: s('note'),
@@ -208,15 +246,25 @@ Future<void> openEscrowServices(BuildContext context, {SafePaymentRepository? re
       builder: (_) => EscrowServicesScreen(repository: repository),
     ));
 
-/// Opens [url] in the browser; says where to go when it can't.
-Future<void> openEscrowSite(BuildContext context, String url, {Future<bool> Function(Uri)? openUrl}) async {
-  final uri = Uri.tryParse(url);
-  if (uri == null || uri.scheme != 'https') return;
-  final ok = await (openUrl ?? (u) => launchUrl(u, mode: LaunchMode.externalApplication))(uri);
-  if (!ok && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Open ${uri.host} in your browser.')));
-  }
-}
+/// Opens an escrow provider's website - by way of the preparation step. The
+/// address is not launched from here: the person is first offered the chance
+/// to prepare the other party's details (transaction_preparation.dart), and
+/// the provider opens only when they press "Continue to provider", after the
+/// address is checked against the provider's own domain.
+///
+/// This used to launch any https address it was given.
+Future<void> openEscrowSite(
+  BuildContext context,
+  EscrowProvider provider, {
+  Future<bool> Function(Uri)? openUrl,
+  TransactionRole? role,
+}) =>
+    openProviderWithPreparation(
+      context,
+      provider.target,
+      role: role,
+      services: PreparationServices(openUrl: openUrl),
+    );
 
 /// Shown where the app would have taken a payment: escrow, loudly, then
 /// what else keeps a buyer safe.
@@ -324,7 +372,7 @@ class SafePaymentView extends StatelessWidget {
                     style: const TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w700)),
                 subtitle: Text(p.tagline.isNotEmpty ? '${p.tagline} · ${p.site}' : p.note, style: body),
                 trailing: const Icon(Icons.open_in_new, size: 18, color: BrokaColors.neonBlue),
-                onTap: () => openEscrowSite(context, p.url, openUrl: openUrl),
+                onTap: () => openEscrowSite(context, p, openUrl: openUrl),
               ),
             Align(
               alignment: Alignment.centerLeft,
