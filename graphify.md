@@ -1526,6 +1526,8 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ### `flutter_app/lib/features/safe_payment/`
 
+- `contact_picker.dart` — Choosing the other person from the phone's own contacts, without BROKA ever reading the address book.
+- `counterparty_details.dart` — What a person prepares about the OTHER party before opening an escrow provider's own website: their name, phone and email - and the rules f…
 - `escrow_callout.dart` — "Pay with escrow" - the callout every place a deal is struck carries (2026-10-08): Home, a listing, both deal chats, the store cart, the Me…
 - `escrow_explainer_card.dart` — BROKA's escrow explainer as a card (2026-12-05): a large 16:9 preview of the 1:15 video with a play button and its length, on the escrow sc…
 - `escrow_explainer_media.dart` — Where BROKA's escrow explainer is, and how long it is (2026-12-05).
@@ -1538,6 +1540,8 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `provider_widgets.dart` — Small pieces the escrow comparison screens share: the required notice, a provider's logo, how current its information is, and the link rule…
 - `report_scam_screen.dart` — Report a suspected scam: who or what, why, the transaction reference, and optional screenshots - sent to POST /scam-reports and /{id}/evide…
 - `safe_payment.dart` — BROKA - paying a seller safely while BROKA handles no deal payments (backend: GET /pricing/safe-payment, api/domains/pricing/safe_payment.p…
+- `transaction_preparation.dart` — Transaction preparation: the step between "I want to use this escrow provider" and its own website.
+- `transaction_preparation_screen.dart` — Prepare the other party's details before opening an escrow provider's own website (transaction_preparation.dart is the way in).
 
 ### `flutter_app/lib/features/seller_dashboard/`
 
@@ -1924,6 +1928,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `stt_refused_connection_test.dart` — Voice input that said "Connecting…" and never anything else (2026-09-26).
 - `subcategory_screen_test.dart` — Types of item on screens of their own (2026-10-08): a category's types are photo cards, each opening a SubcategoryScreen that leads with th…
 - `terms_screen_test.dart` — The Terms of Use (assets/legal/terms.md) as the app shows them.
+- `transaction_preparation_test.dart` — Transaction preparation (lib/features/safe_payment/): before an escrow provider's website opens, the person can prepare the other party's n…
 - `user_facing_error_test.dart` — What a failure shows on screen (2026-10-09).
 - `user_profile_screen_test.dart` — The user profile (2026-09-30): on Home's visual system, showing only figures the API returns, and reviews that load - with "Write a review"…
 - `voip_call_permissions_test.dart` — The app closed the moment a call was placed or answered.
@@ -1955,6 +1960,7 @@ Routes under `web/src/app/` (`:name` is a dynamic segment):
 | `/api/stores/:id/share` | route | A share-button tap on the web storefront, counted for the store owner. |
 | `/api/stores/:id/visit` | route | A store visit from the web storefront, passed on to the API with the visitor's own user agent (the API skips crawlers). |
 | `/api/stores/conversations` | route | The signed-in buyer's conversations with stores, newest first (GET ?user=<their id>, the id /api/stores/session gave the page): the website… |
+| `/api/stores/escrow-providers` | route | The escrow providers BROKA lists (GET), as the page reads them (lib/escrow-providers.ts directoryView): for a page that has no list of its… |
 | `/api/stores/links/chat/:code` | route | Where a reminder text's conversation link goes (GET /store/account/chat/<code> asks this): the signed-in account's own side of that convers… |
 | `/api/stores/links/order/:reference` | route | Where a text's order link goes (GET /store/order/<reference> asks this): the signed-in account's own page for that order - the buyer's, or… |
 | `/api/stores/notifications/feed` | route | The signed-in account's order updates, newest first (GET ?unread=1&offset=): the same feed the app shows, for orders placed and orders rece… |
@@ -2013,6 +2019,7 @@ Modules:
 - `web/src/lib/config.ts` — Public deployment settings, read from the environment (see .env.example).
 - `web/src/lib/constellation.ts` — The layout of the connected-dots background: the same sky the app draws behind its home and sign-up screens (flutter_app/lib/widgets conste…
 - `web/src/lib/conversations.ts` — The buyer's conversations with stores, as the website lists them: one per conversation a store page can open - a store's own thread, or the…
+- `web/src/lib/device-actions.ts` — What the browser lets the preparation step do on the person's behalf: copy text, offer it to the system share sheet, and - where the browse…
 - `web/src/lib/escrow-providers.ts` — The escrow providers BROKA lists, as the API serves them (GET /escrow-providers, backend/api/domains/escrow_directory).
 - `web/src/lib/format.ts` — Display formatting shared by the storefront's pages and components.
 - `web/src/lib/forward.ts` — Passing the storefront's visit and share counts on to the API.
@@ -2036,6 +2043,7 @@ Modules:
 - `web/src/lib/store-nav.ts` — The sections of a store's website and where each one is, as its navigation shows them: the row under the header on a wide screen (StoreHead…
 - `web/src/lib/storefront.ts` — Server-side view data for the store and product pages: images resolved against the API, link previews, and structured data for search engin…
 - `web/src/lib/thread-shape.ts` — A conversation's history as the website shows it - to the buyer on a store's page, and to the store in its workspace: only the direct conve…
+- `web/src/lib/transaction-prep.ts` — What a person prepares about the OTHER party before opening an escrow provider's own website: their name, phone and email - and the rules f…
 - `web/src/lib/types.ts` — The shapes the BROKA API returns, as far as the storefront reads them.
 - `web/src/lib/visitor.ts` — This browser's anonymous visitor id, and the campaign link that brought it to a store - for the owner's counts (visits, cart additions) and…
 - `web/src/lib/web-api.ts` — The browser's calls to this site's own /api/stores routes - the only API the pages talk to.
@@ -2098,6 +2106,7 @@ Modules:
 - `web/src/components/StoreHero.tsx` — The store's cover-led opening card: its own sign and name, what and where it sells, a compact trust row, then the two useful next actions.
 - `web/src/components/StoreLanding.tsx` — A store's home: an inventory-aware shopfront, not a dashboard of widgets.
 - `web/src/components/StorefrontShell.tsx` — Shared, store-agnostic canvas over BROKA's connected constellation background: every store page and the buyer's account pages.
+- `web/src/components/TransactionPrep.tsx` — "Prepare your deal": the step between "I want to use this escrow provider" and the provider's own website, in a dialog over the page.
 - `web/src/components/TrustChips.tsx` — The seller's real record: verified, completed deals, rating, deal time, since.
 - `web/src/components/VisitBeacon.tsx` — Counts this page view as a store visit, for the owner's stats, from the visitor's own browser (so crawlers that don't run scripts aren't co…
 - `web/src/components/WebCheckout.tsx` — Sending a store an order request from the website - on any phone, tablet or computer, with no app.
@@ -2128,7 +2137,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Guest buyers, codes that stay private, the buyer's text after an acceptance, order conversations, and an orders dashboard that opens on eve…
+- `CHANGES.md` — Four listed escrow providers, three retired, and a "Prepare your deal" step before any provider's site opens (2026-12-09)
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
