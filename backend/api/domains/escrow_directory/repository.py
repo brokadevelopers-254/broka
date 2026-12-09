@@ -58,7 +58,11 @@ async def load_stored(db: AsyncSession) -> list[dict]:
     rows = (await db.execute(select(EscrowProviderRow))).scalars().all()
     out = []
     for row in rows:
-        record = copy.deepcopy(row.record)
+        # A row saved before a section existed reads as "not documented" for
+        # it (schema.with_defaults) rather than failing validation and taking
+        # the whole record - and the review an administrator did on it - off
+        # the list. The stored JSON itself is not rewritten here.
+        record = schema.with_defaults(copy.deepcopy(row.record))
         problems = schema.validate_record(record, allowlist())
         if problems:
             logger.error("[escrow_directory] stored record %s is not valid and is not served: %s",
@@ -150,7 +154,9 @@ async def create_provider(db: AsyncSession, record: dict, *, actor_id: str, reas
     reason = _clean_reason(reason)
     if not isinstance(record, dict):
         raise DirectoryError(422, ["record must be an object"])
-    record = copy.deepcopy(record)
+    # An admin client written before transaction_setup existed omits it: that
+    # means "not documented", not "invalid".
+    record = schema.with_defaults(record)
     record["status"] = "draft"
     trust = record.get("trust")
     if isinstance(trust, dict):

@@ -580,7 +580,11 @@ def fraud_policy(records: Iterable[dict]) -> str:
     for r in records:
         if r["status"] in ("approved", "under_review"):
             shown.append(r)
-        elif r["status"] == "suspended" or r.get("public_notice"):
+        elif r["status"] in ("suspended", "rejected") or r.get("public_notice"):
+            # Rejected too: a provider taken off the directory is one a user
+            # may still name (a seller sent its link, or an old guide did),
+            # and a model that has never heard of it has nothing to refuse
+            # with. A draft is not named: nobody has seen it.
             not_listed.append(r)
     lines = []
     for r in shown:

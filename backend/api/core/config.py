@@ -655,10 +655,17 @@ class Settings:
     # a domain only after checking the provider's own site and terms; a
     # look-alike domain on this list is how a buyer is sent to a fake escrow
     # site (links.py). Plain lower-case domains, no "www.", comma-separated.
+    # The four listed providers first, then the domains of records that are
+    # recognised and never listed (escrowkenya.com suspended; econfirm,
+    # lipasafe and shikilia retired as `rejected`): every record, and the
+    # admin call that changes its status, is validated against this list.
+    # A deployment that sets ESCROW_PROVIDER_DOMAINS replaces this default, so
+    # the setting must be updated wherever it is set (seed.py).
     escrow_provider_domains: tuple = field(default_factory=lambda: tuple(
         d.strip().lower() for d in os.getenv(
             "ESCROW_PROVIDER_DOMAINS",
-            "econfirm.co.ke,kenyaescrow.com,lipasafe.co.ke,shikilia.co.ke,escrowkenya.com",
+            "kenyaescrow.com,kelele.co.ke,aminitrust.com,tumalock.com,escrowkenya.com,"
+            "econfirm.co.ke,lipasafe.co.ke,shikilia.co.ke",
         ).split(",") if d.strip()))
     # How long a provider's checked pricing counts as current, and the rest
     # of its record (identity, terms, protection). Past that the app says

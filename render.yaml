@@ -182,9 +182,14 @@ services:
         value: "false"       # true: auctions are back - creating, bidding, the Auction House. Off for
                              # launch: a winning bid needs in-app escrow (AUCTIONS.md).
       - key: ESCROW_PROVIDER_DOMAINS
-        value: "econfirm.co.ke,kenyaescrow.com,lipasafe.co.ke,shikilia.co.ke,escrowkenya.com"
+        value: "kenyaescrow.com,kelele.co.ke,aminitrust.com,tumalock.com,escrowkenya.com,econfirm.co.ke,lipasafe.co.ke,shikilia.co.ke"
                              # The ONLY websites an escrow provider record may link to. Adding a
                              # domain is a reviewed deploy, not an admin action (ESCROW_PROVIDERS.md).
+                             # The first four are listed providers; the rest are recognised and never
+                             # listed (escrowkenya.com suspended; econfirm, lipasafe, shikilia retired).
+                             # This REPLACES the code default, so it must be updated wherever the
+                             # variable is set: Render (here) and the Railway environment, which
+                             # sync-render-env-to-railway.yml copies from Render's live values.
       - key: ESCROW_PRICING_MAX_AGE_DAYS
         value: "30"          # How long checked pricing counts as current before it is shown as outdated.
       - key: ESCROW_RECORD_MAX_AGE_DAYS

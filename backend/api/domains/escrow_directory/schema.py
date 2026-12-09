@@ -63,6 +63,16 @@ CATEGORIES = {
 BASES = ("seller_receives", "transaction_value", "not_stated")
 COUNTRIES = ("KE", "UG", "TZ", "RW")
 
+# What a provider needs to know about the OTHER person before a deal can be
+# set up on its own site (transaction_setup). "unknown" is a state of its own,
+# never a softer "optional": the app tells a person which details to collect,
+# and a gap dressed up as "optional" sends them to the provider unprepared.
+FIELD_REQUIREMENTS = ("required", "optional", "not_required", "unknown")
+COUNTERPARTY_FIELDS = ("full_name", "phone", "email")
+ACCOUNT_ROLES = ("buyer", "seller")
+SETUP_KEYS = ("counterparty_fields", "account_registration", "notes")
+MAX_SETUP_NOTES = 4
+
 # Dotted paths an ordinary edit may not set: they record that BROKA checked
 # something, and only the review/status endpoints may say so.
 PROTECTED_PATHS = frozenset({
@@ -82,6 +92,44 @@ MAX_NOTES = 4000
 
 
 # ── A blank record ───────────────────────────────────────────────────────
+
+def blank_transaction_setup() -> dict:
+    """What nobody has documented: every requirement "unknown", no notes."""
+    return {
+        "counterparty_fields": {name: "unknown" for name in COUNTERPARTY_FIELDS},
+        "account_registration": {role: None for role in ACCOUNT_ROLES},
+        "notes": [],
+    }
+
+
+def with_defaults(record: Any) -> Any:
+    """[record] with any part that did not exist when it was saved filled in as
+    "not documented".
+
+    A row an administrator saved before transaction_setup existed has no such
+    section. Rejecting it would drop the whole record - including a pricing
+    review someone did - from the public list the next time it is read, and
+    importing the seed's values into it would show text nobody verified under
+    a review that never covered it. So an absent part is blank, and an
+    administrator fills it in (which clears the terms review: changed_areas).
+    Only absent keys are filled; a malformed value is left for the validator
+    to refuse."""
+    if not isinstance(record, dict):
+        return record
+    out = copy.deepcopy(record)
+    blank = blank_transaction_setup()
+    setup = out.get("transaction_setup")
+    if setup is None:
+        out["transaction_setup"] = blank
+    elif isinstance(setup, dict):
+        for key, value in blank.items():
+            if key not in setup:
+                setup[key] = value
+            elif isinstance(value, dict) and isinstance(setup[key], dict):
+                for inner, default in value.items():
+                    setup[key].setdefault(inner, default)
+    return out
+
 
 def blank_record(provider_id: str, display_name: str, canonical_domain: str) -> dict:
     """A draft with every field present and nothing claimed."""
@@ -114,6 +162,7 @@ def blank_record(provider_id: str, display_name: str, canonical_domain: str) -> 
             "evidence_required": None, "dispute_timeframe": None, "refund_conditions": None,
             "cancellation_policy": None, "deposit_insurance": None, "notable_terms": [],
         },
+        "transaction_setup": blank_transaction_setup(),
         "trust": {
             "identity_verification": "not_started", "terms_review": "not_started",
             "pricing_review": "not_started", "operational_test": "not_started",
@@ -204,12 +253,74 @@ def _rule_errors(rule: Any, where: str, errors: list[str]) -> None:
         errors.append(f"{where}: needs percent, fixed or tiers (or documented=false)")
 
 
+def _setup_errors(setup: Any, conditions: dict, errors: list[str]) -> None:
+    """transaction_setup: what the app asks a person to prepare about the other
+    party before it opens this provider. Every value is the provider's own
+    published requirement or "unknown"; nothing here is BROKA's rule."""
+    where = "transaction_setup"
+    if not isinstance(setup, dict):
+        errors.append(f"{where}: must be an object")
+        return
+    for key in setup:
+        if key not in SETUP_KEYS:
+            errors.append(f"{where}.{key}: unknown field")
+
+    fields = setup.get("counterparty_fields")
+    if not isinstance(fields, dict):
+        errors.append(f"{where}.counterparty_fields: must be an object")
+    else:
+        for key, value in fields.items():
+            if key not in COUNTERPARTY_FIELDS:
+                errors.append(f"{where}.counterparty_fields.{key}: unknown field")
+            elif not isinstance(value, str) or value not in FIELD_REQUIREMENTS:
+                errors.append(f"{where}.counterparty_fields.{key}: must be one of {list(FIELD_REQUIREMENTS)}")
+        # Each one stated, "unknown" if need be: a field left out would read
+        # the same as one nobody looked at.
+        for key in COUNTERPARTY_FIELDS:
+            if key not in fields:
+                errors.append(f"{where}.counterparty_fields.{key}: required (use \"unknown\" if not documented)")
+
+    accounts = setup.get("account_registration")
+    buyer = seller = None
+    if not isinstance(accounts, dict):
+        errors.append(f"{where}.account_registration: must be an object")
+    else:
+        for key in accounts:
+            if key not in ACCOUNT_ROLES:
+                errors.append(f"{where}.account_registration.{key}: unknown field")
+        for key in ACCOUNT_ROLES:
+            if key not in accounts:
+                errors.append(f"{where}.account_registration.{key}: required (use null if not documented)")
+            else:
+                _tri(accounts[key], f"{where}.account_registration.{key}", errors)
+        buyer, seller = accounts.get("buyer"), accounts.get("seller")
+
+    notes = setup.get("notes")
+    if not isinstance(notes, list) or not all(isinstance(x, str) for x in notes):
+        errors.append(f"{where}.notes: must be a list of text lines")
+    else:
+        if len(notes) > MAX_SETUP_NOTES:
+            errors.append(f"{where}.notes: at most {MAX_SETUP_NOTES} lines")
+        for i, line in enumerate(notes, 1):
+            _text(line, f"{where}.notes[{i}]", errors, limit=240)
+
+    # A record cannot say "no account is needed" and "the buyer needs one".
+    # (null never contradicts anything: it says nothing.)
+    registration = conditions.get("registration_required") if isinstance(conditions, dict) else None
+    if registration is False and (buyer is True or seller is True):
+        errors.append(f"{where}.account_registration: conditions.registration_required says no account is "
+                      "needed, but a role is marked as needing one")
+    if registration is True and buyer is False and seller is False:
+        errors.append(f"{where}.account_registration: conditions.registration_required says an account is "
+                      "needed, but both roles are marked as not needing one")
+
+
 def validate_record(record: Any, allowlist: Iterable[str]) -> list[str]:
     """Every reason [record] is not acceptable, or [] when it is."""
     errors: list[str] = []
     if not isinstance(record, dict):
         return ["record must be an object"]
-    for section in ("identity", "pricing", "conditions", "protection", "trust"):
+    for section in ("identity", "pricing", "conditions", "protection", "transaction_setup", "trust"):
         if not isinstance(record.get(section), dict):
             errors.append(f"{section}: required object missing")
     if errors:
@@ -356,6 +467,9 @@ def validate_record(record: Any, allowlist: Iterable[str]) -> list[str]:
         else:
             _text(value, f"protection.{key}", errors)
 
+    # ── transaction setup ──
+    _setup_errors(record["transaction_setup"], conditions, errors)
+
     # ── trust ──
     for key, states in (("identity_verification", IDENTITY_STATES), ("terms_review", REVIEW_STATES),
                         ("pricing_review", REVIEW_STATES), ("operational_test", OPERATIONAL_STATES)):
@@ -499,6 +613,12 @@ def changed_areas(before: dict, after: dict) -> set[str]:
         areas.add("terms")
     if differs(before["conditions"], after["conditions"]) or differs(before["protection"], after["protection"]):
         areas.add("terms")
+    # What the provider needs from the other party is a statement about its
+    # terms of use like its limits are: a changed requirement means the terms
+    # check no longer covers what is shown. A record that predates the section
+    # is read as blank (with_defaults), so "before" and "after" are comparable.
+    if differs(with_defaults(before).get("transaction_setup"), with_defaults(after).get("transaction_setup")):
+        areas.add("terms")
     if differs(before["trust"].get("sources"), after["trust"].get("sources")):
         areas.add("terms")
     if any(differs(before.get(k), after.get(k)) for k in _COSMETIC):
@@ -510,8 +630,8 @@ def apply_edit_consequences(before: dict, after: dict) -> tuple[dict, list[str]]
     """[after], with the checks that no longer stand cleared, and what was cleared.
 
     Changed pricing clears the pricing check and its date; changed identity
-    clears the identity check; changed terms/conditions/protection clears
-    the terms check; any of these clears the record's verification date and
+    clears the identity check; changed terms/conditions/protection/transaction
+    setup clears the terms check; any of these clears the record's verification date and
     drops an `approved` provider back to `under_review`. A provider is
     never shown as verified for text nobody verified."""
     out = copy.deepcopy(after)
