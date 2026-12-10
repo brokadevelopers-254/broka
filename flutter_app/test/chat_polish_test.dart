@@ -444,9 +444,15 @@ void main() {
       expect(find.text('Seen'), findsOneWidget);
       expect(find.text('Delivered'), findsOneWidget);
       expect(find.text('Sent'), findsOneWidget);
-      expect(find.text(clock(seenAt.toLocal())), findsOneWidget);
-      expect(find.text(clock(deliveredAt.toLocal())), findsOneWidget);
-      expect(find.text(clock(sentAt.toLocal())), findsOneWidget);
+      // A message from the day before shows "Yesterday 23:52", not "23:52". The
+      // "30 minutes ago" above is yesterday for the first half hour after local
+      // midnight, so the clock is looked for inside the label. That the day is
+      // named is checked by 'message times yesterday and older name the day'.
+      // (Without this the test failed in CI at 00:22 UTC: "Found 0 widgets with
+      // text 23:52".)
+      expect(find.textContaining(clock(seenAt.toLocal())), findsOneWidget);
+      expect(find.textContaining(clock(deliveredAt.toLocal())), findsOneWidget);
+      expect(find.textContaining(clock(sentAt.toLocal())), findsOneWidget);
       expect(find.byKey(const Key('message-time')), findsNWidgets(3));
     });
   });
