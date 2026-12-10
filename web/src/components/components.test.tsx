@@ -181,6 +181,32 @@ describe('StoreLanding', () => {
     expect(screen.getByRole('link', { name: /Browse departments/ }).getAttribute('href')).toBe('#collections-title')
     expect(screen.getByRole('link', { name: /Electronics/ }).getAttribute('href')).toBe('/store/clanix/shop?category=Electronics')
   })
+
+  it('shows the merchant’s configured categories and keeps every eligible department discoverable', () => {
+    const categories = [
+      'Electronics', 'Fashion', 'Home & Furniture', 'Agriculture', 'Food & Beverages',
+      'Beauty & Personal Care', 'Health & Medical', 'Baby & Kids', 'Gaming', 'Construction',
+      'Sports & Fitness', 'Business & Industrial', 'Books & Education', 'Music & Instruments',
+      'Arts & Crafts', 'Pets & Animals',
+    ]
+    render(
+      <StoreLanding
+        view={storeView(shop({ categories: ['Electronics', 'Gaming'], listing_count: 0 }))}
+        storeId="s1"
+        products={[]}
+        categories={categories.map((name) => ({ name, count: 0 }))}
+      />,
+    )
+
+    const identity = screen.getByRole('list', { name: 'Store categories: Electronics, Gaming' })
+    expect(within(identity).getByText('Electronics')).toBeTruthy()
+    expect(within(identity).getByText('Gaming')).toBeTruthy()
+    const departments = screen.getByRole('navigation', { name: 'Store departments' })
+    for (const name of categories) {
+      expect(within(departments).getByRole('link', { name: new RegExp(name) })).toBeTruthy()
+    }
+    expect(within(departments).getAllByRole('link')).toHaveLength(16)
+  })
 })
 
 describe('StoreHero', () => {

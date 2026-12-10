@@ -14,6 +14,7 @@ import type { CSSProperties } from 'react'
 import { storeCategoryTiles } from '@/components/CategoryPills'
 import { type ProductCardData, filtersQuery } from '@/lib/catalogue'
 import { categoryArtPath } from '@/lib/category-art'
+import { categoryVisual } from '@/lib/categories'
 import { plural } from '@/lib/format'
 import { storeDetailsPath, storeMessagesPath, storeShopPath } from '@/lib/links'
 import { buyerStars, replyTimeLabel, reviewCountLabel, reviewDate } from '@/lib/ratings'
@@ -76,7 +77,7 @@ export function StoreLanding({
     subcategoryId: null,
     art: categoryArtPath(name),
   }))
-  const shownTiles = tiles.slice(0, 5)
+  const shownTiles = tiles
   const shownProducts = moreProducts.slice(0, 8)
   const hasNoProducts = products.length === 0
   const emptyStore = store.is_active && hasNoProducts
@@ -96,6 +97,9 @@ export function StoreLanding({
   // the readout's "<1" figure read "about <1 min" there.
   const replyLine = replyTimeLabel(store.response_minutes)
   const fallbackArt = categoryArtPath(store.category)
+  const identityCategories = [...new Set([store.category, ...view.sellCategories].map((name) => name?.trim()).filter((name): name is string => Boolean(name)))]
+  const shownIdentityCategories = identityCategories.slice(0, 3)
+  const additionalIdentityCategories = identityCategories.length - shownIdentityCategories.length
   // With store orders on, a question needs no app: the conversation is on
   // the website, so it is the hero's second action. Without them it opens
   // the app, and stays with the store's story further down.
@@ -158,6 +162,18 @@ export function StoreLanding({
             <h1 id="landing-title" className={styles.title} data-long={store.name.length > 16 || undefined}>
               {store.name}
             </h1>
+            {identityCategories.length > 1 && (
+              <ul className={styles.heroCategories} aria-label={`Store categories: ${identityCategories.join(', ')}`}>
+                {shownIdentityCategories.map((name) => (
+                  <li key={name} className={styles.heroCategory}>
+                    <span aria-hidden="true">{categoryVisual(name).emoji}</span>{name}
+                  </li>
+                ))}
+                {additionalIdentityCategories > 0 && (
+                  <li className={styles.heroCategoryMore}>+{additionalIdentityCategories} more</li>
+                )}
+              </ul>
+            )}
             {context && (
               <p className={styles.context}>
                 <Icon name={view.isVirtual ? 'truck' : 'pin'} size={15} />
@@ -392,7 +408,14 @@ export function StoreLanding({
 
           {emptyStore && (
             <section className={`${styles.newStore} reveal`} aria-labelledby="inventory-title">
-              <span className={styles.newStoreMark} aria-hidden="true">{view.initial}</span>
+              <span className={styles.newStoreMark} aria-hidden="true">
+                {fallbackArt && (
+                  // Static category artwork is already served in the exact dimensions the tile needs.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className={styles.newStoreArt} src={fallbackArt} alt="" loading="lazy" decoding="async" />
+                )}
+                <span className={styles.newStoreInitial}>{view.initial}</span>
+              </span>
               <div>
                 <p className={styles.sectionEyebrow}>Need help finding something?</p>
                 <h2 id="inventory-title">Ask about availability.</h2>
