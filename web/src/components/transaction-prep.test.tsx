@@ -1121,6 +1121,10 @@ describe("Zeno's \"Open <provider>\" link", () => {
       render(<ZenoGuide />)
       pressChip(await openZeno())
       await screen.findByTestId('prep-modal')
+      // The list came from a request, so the dialog can be in the page a moment before it has taken focus
+      // and started listening for Escape. A person cannot press Escape before then, so wait for the focus.
+      // Without this the key went to the Zeno chip and the dialog stayed open (it failed in CI, under load).
+      await waitFor(() => expect(document.activeElement).toBe(inDialog().getByRole('button', { name: 'Close' })))
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
       expect(screen.queryByTestId('prep-modal')).toBeNull()
       pressChip(screen.getByTestId('zeno-guide-link'))
