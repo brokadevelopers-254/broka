@@ -1,13 +1,17 @@
 // A store's home: an inventory-aware shopfront, not a dashboard of widgets.
-// The hero identifies the seller, shows the store's own cover and offers the
-// next useful action. Its readout contains only measured facts. One concise
-// trust strip leads into departments and products; when the catalogue is
-// empty, that status appears beside the real departments instead of after a
-// long run of promotional bands. Nothing here invents inventory or metrics.
+// The hero identifies the seller, shows the store's own cover (or its
+// category's art when it uploaded none) and offers the next useful action.
+// Its readout contains only measured facts. Departments come next, then the
+// products themselves, then what buying here means; when the catalogue is
+// empty, a designed invitation to ask what is available takes the place of
+// the product grid. Nothing here invents inventory, discounts or metrics.
 //
-// Each store's hero is lit in its category's colours (lib/categories.ts,
-// the same pair the app uses), so a food shop and a phone shop don't open
-// on the same violet (STORES_UI_REVIEW.md M3).
+// The page is category-adaptive rather than 16 templates: one system reads
+// the store's own category, colours it with that category's palette
+// (lib/categories.ts, the same pair the app uses) and draws every
+// illustration from the real department art (lib/category-art.ts). A food
+// shop and a phone shop therefore open on different light, and neither ever
+// shows a department the store does not sell.
 import Link from 'next/link'
 import type { CSSProperties } from 'react'
 
@@ -15,7 +19,7 @@ import { storeCategoryTiles } from '@/components/CategoryPills'
 import { type ProductCardData, filtersQuery } from '@/lib/catalogue'
 import { categoryArtPath } from '@/lib/category-art'
 import { plural } from '@/lib/format'
-import { storeDetailsPath, storeMessagesPath, storeShopPath } from '@/lib/links'
+import { asset, storeDetailsPath, storeMessagesPath, storeShopPath } from '@/lib/links'
 import { buyerStars, replyTimeLabel, reviewCountLabel, reviewDate } from '@/lib/ratings'
 import { ESCROW_EXPLAINER } from '@/lib/safety'
 import type { StoreCategory, StoreReviews } from '@/lib/types'
@@ -31,6 +35,11 @@ import { ProductCard } from './ProductCard'
 import { Stars } from './Stars'
 import styles from './store-landing.module.css'
 import { ZenoGuide } from './ZenoGuide'
+
+// BROKA's own empty-catalogue artwork (generated for this page, 11 KB): a
+// lit bag on a dark plinth, tinted by the store's category in CSS. It is
+// illustration only - it never stands in for a product photograph.
+const EMPTY_ART = asset('/landing/empty-catalogue.webp')
 
 const HEX = /^#[0-9a-f]{6}$/i
 
@@ -76,7 +85,10 @@ export function StoreLanding({
     subcategoryId: null,
     art: categoryArtPath(name),
   }))
-  const shownTiles = tiles.slice(0, 5)
+  // The shelves a buyer can see at a glance. A long list scrolls on a phone
+  // and wraps into even columns on a wide screen; "See all" is the way into
+  // the rest of the catalogue.
+  const shownTiles = tiles.slice(0, 8)
   const shownProducts = moreProducts.slice(0, 8)
   const hasNoProducts = products.length === 0
   const emptyStore = store.is_active && hasNoProducts
@@ -92,8 +104,7 @@ export function StoreLanding({
   // already on the line under its name.)
   const status = !view.isVirtual && view.hours.length > 0 ? view.openLabel : null
   const reply = replyFigure(store.response_minutes)
-  // The same reply time as a sentence, in the store details page's words:
-  // the readout's "<1" figure read "about <1 min" there.
+  // The same reply time as a sentence, in the store details page's words.
   const replyLine = replyTimeLabel(store.response_minutes)
   const fallbackArt = categoryArtPath(store.category)
   // With store orders on, a question needs no app: the conversation is on
@@ -101,20 +112,17 @@ export function StoreLanding({
   // the app, and stays with the store's story further down.
   const webMessages = store.is_active && Boolean(owner) && store.orders_enabled === true
   const appMessages = store.is_active && Boolean(owner) && store.orders_enabled !== true
+  const departmentsHref = tiles.length > 0 ? '#collections-title' : shopPath
   const primaryHref = products.length > 0
     ? shopPath
     : webMessages
-      ? storeMessagesPath(store.slug)
-      : tiles.length > 0
-        ? '#collections-title'
-        : shopPath
+      ? departmentsHref
+      : shopPath
   const primaryLabel = products.length > 0
-    ? 'Shop all products'
+    ? 'Browse products'
     : webMessages
-      ? 'Message this store'
-      : tiles.length > 0
-        ? 'Browse departments'
-        : 'Visit the shop'
+      ? 'Browse departments'
+      : 'Visit the shop'
   // Buyer reviews worth quoting: the ones with words in them, newest first
   // as the API sends them.
   const quoted = (reviews?.reviews ?? [])
@@ -149,267 +157,277 @@ export function StoreLanding({
     <div className={styles.landing} style={lit}>
       <main id="main-content" className={styles.main}>
         <section className={styles.hero} data-empty={emptyStore || undefined} aria-labelledby="landing-title">
-          <span className={styles.heroAtmos} aria-hidden="true" />
-          <div className={styles.heroCopy}>
-            <p className={styles.eyebrow}>
-              <span className={styles.eyebrowDot} aria-hidden="true" />
-              {store.category || 'Independent store'} <span>·</span> On BROKA
-            </p>
-            <h1 id="landing-title" className={styles.title} data-long={store.name.length > 16 || undefined}>
-              {store.name}
-            </h1>
-            {context && (
-              <p className={styles.context}>
-                <Icon name={view.isVirtual ? 'truck' : 'pin'} size={15} />
-                <span>{context}</span>
-              </p>
-            )}
-            <p className={styles.description}>{description}</p>
-            {emptyStore && (
-              <p className={styles.inventoryNote} role="status">
-                <span className={styles.inventoryDot} aria-hidden="true" />
-                <span><strong>Catalogue is empty for now</strong><small>Message the store to ask what is available.</small></span>
-              </p>
-            )}
-            <div className={styles.actions}>
-              {store.is_active && (
-                <Link href={primaryHref} className={styles.primaryAction}>
-                  {primaryLabel} <Icon name="arrow" size={18} />
-                </Link>
-              )}
-              {emptyStore && webMessages ? (
-                <Link href={tiles.length > 0 ? '#collections-title' : shopPath} className={styles.secondaryAction}>
-                  <Icon name="store" size={18} /> {tiles.length > 0 ? 'Browse departments' : 'Visit the shop'}
-                </Link>
-              ) : webMessages ? (
-                <Link href={storeMessagesPath(store.slug)} className={styles.secondaryAction} data-testid="message-store">
-                  <Icon name="chat" size={18} /> Message this store
-                </Link>
-              ) : (
-                <Link href={storeDetailsPath(store.slug)} className={styles.secondaryAction}>
-                  <Icon name="info" size={18} /> Store details
-                </Link>
-              )}
-            </div>
-            <ul className={styles.proof} aria-label="This store's record">
-              {owner?.verified && (
-                <li className={styles.proofVerified}>
-                  <Icon name="verified" size={15} /> Verified seller
-                </li>
-              )}
-              {store.is_active && owner?.online && (
-                <li className={styles.proofOpen}>
-                  <span className={styles.liveDot} aria-hidden="true" /> Seller online now
-                </li>
-              )}
-              {status && store.is_active && (
-                <li className={view.openNow ? styles.proofOpen : undefined}>
-                  {view.openNow ? <span className={styles.liveDot} aria-hidden="true" /> : <Icon name="clock" size={14} />}
-                  {status}
-                </li>
-              )}
-              {store.rating == null && !owner?.verified && deals === 0 && store.is_active && (
-                <li>
-                  <Icon name="store" size={14} /> Shop directly with the store
-                </li>
-              )}
-            </ul>
-            {!store.is_active && <p className={styles.paused} role="status">This store is taking a break right now.</p>}
-          </div>
+          <div className={styles.heroCard}>
+            <span className={styles.heroGlow} aria-hidden="true" />
 
-          <div className={styles.stage}>
-            <Link
-              href={emptyStore && tiles.length > 0 ? '#collections-title' : shopPath}
-              className={styles.heroVisual}
-              aria-label={emptyStore ? `View ${store.name} store cover` : `Browse ${store.name} products`}
-            >
-              {heroImage ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={heroImage}
-                  srcSet={heroSrcSet}
-                  sizes="(max-width: 860px) 100vw, 56vw"
-                  alt=""
-                  fetchPriority="high"
-                />
-              ) : (
-                // No cover yet: the store's initial, lit, over its
-                // category's art held back in the dark - the store's own
-                // sign first, not a stock picture passed off as its shop.
-                <span className={styles.visualFallback} aria-hidden="true">
-                  {fallbackArt && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={fallbackArt} alt="" className={styles.visualFallbackArt} />
-                  )}
-                  <span className={styles.visualMonogram}>{view.initial}</span>
+            <div className={styles.heroCopy}>
+              <p className={styles.welcome}>
+                <span className={styles.welcomeStar} aria-hidden="true">
+                  <Icon name="store" size={13} />
                 </span>
+                Welcome to {store.name}
+              </p>
+              <h1 id="landing-title" className={styles.title} data-long={store.name.length > 16 || undefined}>
+                {store.name}
+              </h1>
+              {context && (
+                <p className={styles.context}>
+                  <Icon name={view.isVirtual ? 'truck' : 'pin'} size={15} />
+                  <span>{context}</span>
+                </p>
               )}
-              <span className={styles.visualShade} />
-              <span className={styles.visualScan} />
-              <span className={styles.visualFrame} />
-              <span className={styles.visualTag}>
-                <span className={styles.eyebrowDot} aria-hidden="true" /> {emptyStore ? 'Store cover' : 'A look inside this store'}
-              </span>
-              <span className={styles.visualCaption}>
-                <strong>{emptyStore ? 'Store photo' : store.listing_count > 0 ? plural(store.listing_count, 'product') : 'Collections'}</strong>
-                <span>{emptyStore ? 'not a product listing' : store.listing_count > 0 ? 'to explore' : 'to discover'}</span>
-                <span className={styles.visualArrow} aria-hidden="true">
-                  <Icon name="arrow" size={16} />
-                </span>
-              </span>
-            </Link>
-            {spotlight && (
-              <div className={styles.spotlight} data-spot>
-                <Link href={spotlight.href} className={styles.spotlightLink}>
-                  <span className={styles.spotlightImage}>
-                    {spotlight.image ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={spotlight.image} srcSet={spotlight.imageSrcSet ?? undefined} sizes="96px" alt="" />
-                    ) : (
-                      <span aria-hidden="true">{spotlight.emoji}</span>
-                    )}
-                  </span>
-                  <span className={styles.spotlightText}>
-                    <small>Featured</small>
-                    <strong>{spotlight.name}</strong>
-                    <Price label={spotlight.priceLabel} className={styles.spotlightPrice} />
-                  </span>
-                  <span className={styles.spotlightGo} aria-hidden="true">
-                    <Icon name="chevron" size={18} />
-                  </span>
-                </Link>
-                {spotlightBuyable && (
-                  <div className={styles.spotlightBuy}>
-                    <AddToCart storeId={storeId} product={spotlight} />
-                  </div>
+              <p className={styles.description}>{description}</p>
+              <div className={styles.actions}>
+                {store.is_active && (
+                  <Link href={primaryHref} className={styles.primaryAction}>
+                    {primaryLabel} <Icon name="arrow" size={18} />
+                  </Link>
+                )}
+                {emptyStore && webMessages ? (
+                  <Link href={storeMessagesPath(store.slug)} className={styles.secondaryAction}>
+                    <Icon name="chat" size={18} /> Message this store
+                  </Link>
+                ) : webMessages ? (
+                  <Link href={storeMessagesPath(store.slug)} className={styles.secondaryAction} data-testid="message-store">
+                    <Icon name="chat" size={18} /> Message this store
+                  </Link>
+                ) : (
+                  <Link href={storeDetailsPath(store.slug)} className={styles.secondaryAction}>
+                    <Icon name="info" size={18} /> Store details
+                  </Link>
                 )}
               </div>
+              <ul className={styles.proof} aria-label="This store's record">
+                {owner?.verified && (
+                  <li className={styles.proofVerified}>
+                    <Icon name="verified" size={15} /> Verified seller
+                  </li>
+                )}
+                {store.is_active && owner?.online && (
+                  <li className={styles.proofOpen}>
+                    <span className={styles.liveDot} aria-hidden="true" /> Seller online now
+                  </li>
+                )}
+                {status && store.is_active && (
+                  <li className={view.openNow ? styles.proofOpen : undefined}>
+                    {view.openNow ? <span className={styles.liveDot} aria-hidden="true" /> : <Icon name="clock" size={14} />}
+                    {status}
+                  </li>
+                )}
+                {view.delivery && (
+                  <li>
+                    <Icon name="truck" size={14} /> {view.delivery}
+                  </li>
+                )}
+                {store.rating == null && !owner?.verified && deals === 0 && store.is_active && !view.delivery && (
+                  <li>
+                    <Icon name="store" size={14} /> Shop directly with the store
+                  </li>
+                )}
+              </ul>
+              {emptyStore && (
+                <p className={styles.inventoryNote} role="status">
+                  <span className={styles.inventoryDot} aria-hidden="true" />
+                  <span><strong>Catalogue is empty for now</strong><small>Message the store to ask what is available.</small></span>
+                </p>
+              )}
+              {!store.is_active && <p className={styles.paused} role="status">This store is taking a break right now.</p>}
+            </div>
+
+            <div className={styles.stage}>
+              <Link
+                href={shopPath}
+                className={styles.heroVisual}
+                aria-label={`Browse ${store.name} products`}
+              >
+                {heroImage ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={heroImage}
+                    srcSet={heroSrcSet}
+                    sizes="(max-width: 900px) 100vw, 62vw"
+                    alt=""
+                    fetchPriority="high"
+                  />
+                ) : (
+                  // No cover yet: the store's category art, held back in the
+                  // dark, with the store's own initial lit over it - the
+                  // shop's own sign first, not a stock picture passed off as
+                  // its shop.
+                  <span className={styles.visualFallback} aria-hidden="true">
+                    {fallbackArt && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={fallbackArt} alt="" className={styles.visualFallbackArt} />
+                    )}
+                    {/* With a product card floating here, the store's initial
+                        would sit behind it: the card is the better sign. */}
+                    {!spotlight && <span className={styles.visualMonogram}>{view.initial}</span>}
+                  </span>
+                )}
+                <span className={styles.visualShade} />
+                <span className={styles.visualScan} aria-hidden="true" />
+                <span className={styles.visualTag}>
+                  <span className={styles.eyebrowDot} aria-hidden="true" />
+                  {context || 'On BROKA'}
+                </span>
+                <span className={styles.visualCaption}>
+                  <span className={styles.visualCaptionText}>
+                    <strong>{!heroImage ? 'Category art' : emptyStore ? 'Store photo' : store.listing_count > 0 ? plural(store.listing_count, 'product') : 'Collections'}</strong>
+                    <span>{!heroImage ? 'no cover uploaded yet' : emptyStore ? 'not a product listing' : store.listing_count > 0 ? 'to explore' : 'to discover'}</span>
+                  </span>
+                  <span className={styles.visualArrow} aria-hidden="true">
+                    <Icon name="arrow" size={16} />
+                  </span>
+                </span>
+              </Link>
+              {spotlight && (
+                <div className={styles.spotlight} data-spot>
+                  <Link href={spotlight.href} className={styles.spotlightLink}>
+                    <span className={styles.spotlightImage}>
+                      {spotlight.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={spotlight.image} srcSet={spotlight.imageSrcSet ?? undefined} sizes="96px" alt="" />
+                      ) : (
+                        <span aria-hidden="true">{spotlight.emoji}</span>
+                      )}
+                    </span>
+                    <span className={styles.spotlightText}>
+                      <small>{spotlight.isAuction ? 'Auction' : 'Just in'}</small>
+                      <strong>{spotlight.name}</strong>
+                      <Price label={spotlight.priceLabel} className={styles.spotlightPrice} />
+                    </span>
+                    <span className={styles.spotlightGo} aria-hidden="true">
+                      <Icon name="chevron" size={18} />
+                    </span>
+                  </Link>
+                  {spotlightBuyable && (
+                    <div className={styles.spotlightBuy}>
+                      <AddToCart storeId={storeId} product={spotlight} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {readout.length > 0 && (
+              <dl className={styles.readout} data-count={readout.length}>
+                {readout.map((r) => (
+                  <div key={r.key} className={styles.reading}>
+                    <dt>{r.label}</dt>
+                    <dd>
+                      {r.gauge != null && (
+                        // The score's dial: decoration beside the figure,
+                        // which says it in words.
+                        <svg className={styles.gauge} viewBox="0 0 44 44" aria-hidden="true" focusable="false">
+                          <circle cx="22" cy="22" r="18" pathLength={100} className={styles.gaugeTrack} />
+                          <circle
+                            cx="22"
+                            cy="22"
+                            r="18"
+                            pathLength={100}
+                            className={styles.gaugeFill}
+                            style={{ strokeDasharray: `${Math.round(r.gauge * 100)} 100` }}
+                          />
+                        </svg>
+                      )}
+                      <span className={styles.readingValue}>{r.value}</span>
+                      {r.unit && <span className={styles.readingUnit}>{r.unit}</span>}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             )}
           </div>
-
-          {readout.length > 0 && (
-            <dl className={styles.readout} data-count={readout.length}>
-              {readout.map((r) => (
-                <div key={r.key} className={styles.reading}>
-                  <dt>{r.label}</dt>
-                  <dd>
-                    {r.gauge != null && (
-                      // The score's dial: decoration beside the figure,
-                      // which says it in words.
-                      <svg className={styles.gauge} viewBox="0 0 44 44" aria-hidden="true" focusable="false">
-                        <circle cx="22" cy="22" r="18" pathLength={100} className={styles.gaugeTrack} />
-                        <circle
-                          cx="22"
-                          cy="22"
-                          r="18"
-                          pathLength={100}
-                          className={styles.gaugeFill}
-                          style={{ strokeDasharray: `${Math.round(r.gauge * 100)} 100` }}
-                        />
-                      </svg>
-                    )}
-                    <span className={styles.readingValue}>{r.value}</span>
-                    {r.unit && <span className={styles.readingUnit}>{r.unit}</span>}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
         </section>
 
-        {store.is_active && (
-          <div className={`${styles.perks} reveal`}>
-            <Perks verified={Boolean(owner?.verified)} />
-          </div>
-        )}
-
-        {/* Escrow, before the shopping (2026-12-05): a visitor who has never
-            used it can watch how it goes here, not only on the page that asks
-            them to pay. The card is the picture and a play button, full
-            width - the video is fetched only when it is pressed - and it
-            needs nothing from this page's loader: the escrow services
-            themselves are the store details page's, one link away, not a
-            second copy of the list here. Un-numbered, so the sections after
-            it keep the numbers they had. */}
-        {store.is_active && (
-          <section className={`${styles.escrowEntry} reveal`} aria-labelledby="escrow-explainer-title">
+        {shownTiles.length > 0 && (
+          <section className={`${styles.section} reveal`} aria-labelledby="collections-title">
             <div className={styles.sectionHead}>
               <div>
-                <p className={styles.sectionEyebrow}>Before you shop</p>
-                <h2 id="escrow-explainer-title">New to escrow?</h2>
+                <p className={styles.sectionEyebrow}>
+                  <span className={styles.sectionIndex} aria-hidden="true">{index(++section)}</span>
+                  {emptyStore ? 'Start with a department' : 'Explore the store'}
+                </p>
+                <h2 id="collections-title">Shop by department</h2>
               </div>
-              <Link href={`${storeDetailsPath(store.slug)}#safety-title`} className={styles.textLink}>
-                Escrow services <Icon name="arrow" size={15} />
+              <Link href={shopPath} className={styles.textLink}>
+                See all <Icon name="arrow" size={15} />
               </Link>
             </div>
-            <EscrowExplainerVideo note={`A ${ESCROW_EXPLAINER.length} video from BROKA. Watch it before you pay anyone.`} />
-            {/* ...and Zeno to walk them through it, on this page (ZenoGuide.tsx). */}
-            <ZenoGuide className={styles.escrowGuide} servicesHref={`${storeDetailsPath(store.slug)}#safety-title`} />
-          </section>
-        )}
-
-        <div className={styles.discovery} data-empty={emptyStore || undefined} data-tile-count={shownTiles.length}>
-          {shownTiles.length > 0 && (
-            <section className={`${styles.section} ${styles.collectionSection} reveal`} aria-labelledby="collections-title">
-              <div className={styles.sectionHead}>
-                <div>
-                  <p className={styles.sectionEyebrow}>
-                    <span className={styles.sectionIndex} aria-hidden="true">{index(++section)}</span>
-                    {emptyStore ? 'Start with a department' : 'Explore the store'}
-                  </p>
-                  <h2 id="collections-title">{emptyStore ? 'Browse departments' : 'Shop by collection'}</h2>
-                </div>
-                <Link href={shopPath} className={styles.textLink}>View all <Icon name="arrow" size={15} /></Link>
-              </div>
-              <nav className={styles.collections} aria-label={emptyStore ? 'Store departments' : 'Shop collections'} data-count={shownTiles.length}>
-                {shownTiles.map((tile, i) => {
-                  const href = `${shopPath}${filtersQuery({ category: tile.category, subcategoryId: tile.subcategoryId })}`
-                  return (
-                    <Link key={tile.subcategoryId ?? tile.name} href={href} className={styles.collection} data-spot>
+            <nav className={styles.departments} aria-label="Store departments" data-count={shownTiles.length}>
+              {shownTiles.map((tile) => {
+                const href = `${shopPath}${filtersQuery({ category: tile.category, subcategoryId: tile.subcategoryId })}`
+                return (
+                  <Link
+                    key={tile.subcategoryId ?? tile.name}
+                    href={href}
+                    className={styles.department}
+                    aria-label={`${tile.name}, ${tile.count} ${tile.count === 1 ? 'product' : 'products'}`}
+                  >
+                    <span className={styles.departmentArt}>
                       {tile.art ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={tile.art} alt="" loading="lazy" decoding="async" />
-                      ) : <span className={styles.collectionMonogram} aria-hidden="true">{tile.parent.slice(0, 1)}</span>}
-                      <span className={styles.collectionShade} />
-                      <span className={styles.collectionIndex} aria-hidden="true">{index(i + 1)}</span>
-                      <span className={styles.collectionText}>
-                        <strong>{tile.name}</strong>
-                        {tile.count > 0 ? (
-                          <small>{tile.count} {tile.count === 1 ? 'item' : 'items'}</small>
-                        ) : emptyStore ? (
-                          <small>No products yet</small>
-                        ) : null}
-                      </span>
-                      <span className={styles.collectionArrow} aria-hidden="true">
-                        <Icon name="arrow" size={15} />
-                      </span>
-                    </Link>
-                  )
-                })}
-              </nav>
-            </section>
-          )}
+                      ) : (
+                        <span className={styles.departmentMonogram} aria-hidden="true">{tile.parent.slice(0, 1)}</span>
+                      )}
+                    </span>
+                    <span className={styles.departmentName}>{tile.name}</span>
+                    <span className={styles.departmentCount}>
+                      {tile.count > 0
+                        ? `${tile.count} ${tile.count === 1 ? 'item' : 'items'}`
+                        : emptyStore ? 'No products yet' : 'Browse'}
+                    </span>
+                  </Link>
+                )
+              })}
+              <Link href={shopPath} className={`${styles.department} ${styles.departmentAll}`}>
+                <span className={styles.departmentArt}>
+                  <span className={styles.departmentAllMark} aria-hidden="true">
+                    <Icon name="arrow" size={22} />
+                  </span>
+                </span>
+                <span className={styles.departmentName}>All products</span>
+                <span className={styles.departmentCount}>Full catalogue</span>
+              </Link>
+            </nav>
+          </section>
+        )}
 
-          {emptyStore && (
-            <section className={`${styles.newStore} reveal`} aria-labelledby="inventory-title">
-              <span className={styles.newStoreMark} aria-hidden="true">{view.initial}</span>
-              <div>
-                <p className={styles.sectionEyebrow}>Need help finding something?</p>
-                <h2 id="inventory-title">Ask about availability.</h2>
-                <p>
-                  Browse the department above, or message {store.name} to ask what is available.
-                </p>
+        {emptyStore && (
+          <section className={`${styles.emptyCard} reveal`} aria-labelledby="inventory-title">
+            <span className={styles.emptyArt} aria-hidden="true">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={EMPTY_ART} alt="" loading="lazy" decoding="async" width={1200} height={648} />
+            </span>
+            <span className={styles.emptyGlow} aria-hidden="true" />
+            <div className={styles.emptyBody}>
+              <p className={styles.sectionEyebrow}>Catalogue in progress</p>
+              <h2 id="inventory-title">Ask about availability.</h2>
+              <p>
+                {store.name} is still adding products to this catalogue. Send a message to ask what is
+                available now, or browse the departments above.
+              </p>
+              <div className={styles.emptyActions}>
+                {webMessages ? (
+                  <Link href={storeMessagesPath(store.slug)} className={styles.primaryAction}>
+                    <Icon name="chat" size={18} /> Contact seller
+                  </Link>
+                ) : (
+                  <AppButton label="Message this store" storeChat className={styles.primaryAction} />
+                )}
               </div>
-            </section>
-          )}
-        </div>
+            </div>
+            <span className={styles.emptyMark} aria-hidden="true">{view.initial}</span>
+          </section>
+        )}
 
         {shownProducts.length > 0 && (
           <section className={`${styles.section} reveal`} aria-labelledby="products-title">
             <div className={styles.sectionHead}>
               <div>
                 <p className={styles.sectionEyebrow}>
-                  <span className={styles.sectionIndex} aria-hidden="true">{index(++section)}</span> Selected from the shop
+                  <span className={styles.sectionIndex} aria-hidden="true">{index(++section)}</span> Featured products
                 </p>
                 <h2 id="products-title">More to discover</h2>
               </div>
@@ -420,6 +438,42 @@ export function StoreLanding({
                 <ProductCard key={product.id} product={product} storeId={storeId} />
               ))}
             </div>
+          </section>
+        )}
+
+        {store.is_active && (
+          <section className={`${styles.confidence} reveal`} aria-labelledby="confidence-title">
+            <div className={styles.sectionHead}>
+              <div>
+                <p className={styles.sectionEyebrow}>
+                  <span className={styles.sectionIndex} aria-hidden="true">{index(++section)}</span> How buying works here
+                </p>
+                <h2 id="confidence-title">Shop with confidence</h2>
+              </div>
+              <Link href={`${storeDetailsPath(store.slug)}#safety-title`} className={styles.textLink}>
+                Escrow services <Icon name="arrow" size={15} />
+              </Link>
+            </div>
+            <div className={styles.perks}>
+              <Perks verified={Boolean(owner?.verified)} />
+            </div>
+
+            {/* Escrow, before the shopping (2026-12-05): a visitor who has
+                never used it can watch how it goes here, not only on the page
+                that asks them to pay. The card is the picture and a play
+                button - the video is fetched only when it is pressed. */}
+            <section className={styles.escrowEntry} aria-labelledby="escrow-explainer-title">
+              <div className={styles.escrowCopy}>
+                <p className={styles.sectionEyebrow}>Before you pay anyone</p>
+                <h2 id="escrow-explainer-title">New to escrow?</h2>
+                <p>
+                  A {ESCROW_EXPLAINER.length} video from BROKA on how escrow works and how to
+                  check the services yourself before you pay.
+                </p>
+                <ZenoGuide className={styles.escrowGuide} servicesHref={`${storeDetailsPath(store.slug)}#safety-title`} />
+              </div>
+              <EscrowExplainerVideo note={`A ${ESCROW_EXPLAINER.length} video from BROKA. Watch it before you pay anyone.`} />
+            </section>
           </section>
         )}
 
@@ -485,7 +539,7 @@ export function StoreLanding({
               )}
             </span>
             <div className={styles.aboutBody}>
-              <p className={styles.sectionEyebrow}>A note from the shop</p>
+              <p className={styles.sectionEyebrow}>About this store</p>
               <h2 id="about-store-title">About {store.name}</h2>
               {view.description && <p>{view.description}</p>}
               {(view.place || view.delivery || replyLine) && (
@@ -509,7 +563,9 @@ export function StoreLanding({
               )}
             </div>
             <div className={styles.aboutActions}>
-              <Link href={storeDetailsPath(store.slug)} className={styles.textLink}>Read the store story <Icon name="arrow" size={15} /></Link>
+              <Link href={storeDetailsPath(store.slug)} className={styles.textLink}>
+                Learn more <Icon name="arrow" size={15} />
+              </Link>
               {appMessages && <AppButton storeChat label="Message this store" className={styles.aboutChat} />}
             </div>
           </section>
