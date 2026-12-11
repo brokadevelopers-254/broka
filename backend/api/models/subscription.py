@@ -90,7 +90,9 @@ class FeatureUsage(Base):
     user_id    = sa.Column(sa.String, sa.ForeignKey("users.id"), nullable=False, index=True)
     feature    = sa.Column(sa.String(32), nullable=False)
     # Which allowance: "<subscription start>:<month n>" for a plan's month,
-    # "trial" for what someone without a plan may try once.
+    # "day:<YYYY-MM-DD>" (the day in Kenya) for a daily one - voice requests,
+    # with a plan or without - and "trial" for what someone without a plan
+    # may try once.
     period_key = sa.Column(sa.String(64), nullable=False)
     used       = sa.Column(sa.Integer, nullable=False, default=0)
     updated_at = sa.Column(sa.DateTime, nullable=False, default=datetime.utcnow)
