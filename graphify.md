@@ -1989,6 +1989,8 @@ Routes under `web/src/app/` (`:name` is a dynamic segment):
 | `/download` | page |  |
 | `/og/:file` | route | Link-preview images: https://broka.co.ke/og/<image id>.jpg |
 | `/` | page |  |
+| `/preview/arnx` | page |  |
+| `/preview` | page |  |
 | `/store/:name/about` | page | A store's details on the web: https://broka.co.ke/store/<name>/about. |
 | `/store/:name/cart` | page | A store's cart and checkout on the web: https://broka.co.ke/store/<name>/cart. |
 | `/store/:name/messages` | page | Messaging a store from its website: https://broka.co.ke/store/<name>/messages, or ?product=<id> to ask about one of its products. |
