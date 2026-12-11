@@ -63,7 +63,7 @@ import 'zeno_action_runner.dart';
 import 'zeno_check_ins.dart';
 import 'zeno_tour.dart';
 
-enum ZenoSessionView { closed, expanded, docked }
+enum ZenoSessionView { closed, expanded, docked, textOverlay }
 
 /// The Zeno tab's conversation, as the session sees it while the tab is
 /// open.
@@ -191,6 +191,12 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
 
   /// The context sent with each turn when the chat isn't open to ask.
   final List<Map<String, String>> _history = [];
+  final List<ZenoStoredTurn> _textTurns = [];
+  List<String> _suggestions = const [];
+  bool _selectorOpen = false;
+  Alignment? _selectorOrigin;
+  bool _voiceExhausted = false;
+  String? _voiceExhaustedMessage;
   Future<void>? _seeding;
   Future<void> _storeWrites = Future.value();
   Future<void>? _closing;
@@ -270,6 +276,13 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   bool get isActive => _view != ZenoSessionView.closed;
   bool get expanded => _view == ZenoSessionView.expanded;
   bool get docked => _view == ZenoSessionView.docked;
+  bool get textOverlayOpen => _view == ZenoSessionView.textOverlay;
+  bool get selectorOpen => _selectorOpen;
+  Alignment? get selectorOrigin => _selectorOrigin;
+  List<ZenoStoredTurn> get textTurns => List.unmodifiable(_textTurns);
+  List<String> get suggestions => List.unmodifiable(_suggestions);
+  bool get voiceExhausted => _voiceExhausted;
+  String? get voiceExhaustedMessage => _voiceExhaustedMessage;
   ZenoVoiceController? get voice => _voice;
   bool get listening => _voice?.isOpen ?? false;
   String? get heard => _heard;
@@ -310,13 +323,33 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
 
   /// Opens voice mode, or brings it back if it is docked. [docked] opens it
   /// straight into the pill - the tour's demo, asked over Home.
-  Future<void> start({
-    RealtimeSttProvider? service,
-    Alignment from = fromMic,
-    bool? muted,
-    bool docked = false,
-  }) async {
-    if (isActive) return docked ? resumeMic() : expand(from: from);
+  /// Opens the floating mode selector over the current screen.
+  void openSelector({Alignment? from}) {
+    if (_selectorOpen) return;
+    _selectorOpen = true;
+    _selectorOrigin = from;
+    notifyListeners();
+  }
+
+  /// Dismisses the floating mode selector.
+  void closeSelector() {
+    if (!_selectorOpen) return;
+    _selectorOpen = false;
+    notifyListeners();
+  }
+
+  /// Opens floating Text Mode directly without constructing or opening a
+  /// microphone controller.
+  Future<void> openTextMode() async {
+    _selectorOpen = false;
+    if (_view == ZenoSessionView.textOverlay) {
+      notifyListeners();
+      return;
+    }
+    if (isActive) {
+      switchToTextMode();
+      return;
+    }
     _epoch++;
     _heard = null;
     _reply = null;
@@ -326,18 +359,102 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     _nudges = 0;
     _action = null;
     _phase = null;
+    _suggestions = const [];
+    _thinking = false;
+    _typing = true;
+    _paused = false;
+    _voiceExhausted = false;
+    _voiceExhaustedMessage = null;
+    _opened = null;
+    _guideVisited.clear();
+    _view = ZenoSessionView.textOverlay;
+    _history.clear();
+    _textTurns.clear();
+    final chat = _chat;
+    _seeding = chat == null ? _seedFromStore() : null;
+    if (chat != null) {
+      final recent = chat.recentHistory(40);
+      _history.addAll(recent);
+      _textTurns.addAll(recent.map((m) => ZenoStoredTurn(
+            role: m['role'] == 'user' ? 'user' : 'broker',
+            content: m['content'] ?? '',
+          )));
+    }
+    notifyListeners();
+    await _seeding;
+    if (!_disposed && _view == ZenoSessionView.textOverlay) notifyListeners();
+  }
+
+  /// Transitions an active session (e.g. from Voice Mode's keyboard button or
+  /// after voice allowance exhaustion) into floating Text Mode without
+  /// navigating away.
+  void switchToTextMode() {
+    final chat = _chat;
+    if (chat != null && chat.isFrontmost) {
+      end();
+      chat.focusComposer();
+      return;
+    }
+    _selectorOpen = false;
+    _paused = false;
+    _typing = true;
+    _view = ZenoSessionView.textOverlay;
+    interrupt();
+    pauseMic();
+  }
+
+  /// Collapses the floating text panel into the docked pill without opening
+  /// the microphone.
+  void minimizeTextOverlay() {
+    if (_view != ZenoSessionView.textOverlay) return;
+    _origin = dockOrigin;
+    _view = ZenoSessionView.docked;
+    _typing = false;
+    notifyListeners();
+  }
+
+  Future<void> start({
+    RealtimeSttProvider? service,
+    Alignment from = fromMic,
+    bool? muted,
+    bool docked = false,
+  }) async {
+    _selectorOpen = false;
+    if (isActive && _view != ZenoSessionView.textOverlay) {
+      return docked ? resumeMic() : expand(from: from);
+    }
+    _epoch++;
+    _heard = null;
+    _reply = null;
+    _holdReply = false;
+    _answered = null;
+    _queued = null;
+    _nudges = 0;
+    _action = null;
+    _phase = null;
+    _suggestions = const [];
     _thinking = false;
     _typing = false;
     _paused = false;
+    _voiceExhausted = false;
+    _voiceExhaustedMessage = null;
     _opened = null;
     _guideVisited.clear();
     if (muted != null) _muted = muted;
     _origin = docked ? dockOrigin : from;
     _view = docked ? ZenoSessionView.docked : ZenoSessionView.expanded;
     _history.clear();
+    _textTurns.clear();
     final chat = _chat;
     _seeding = chat == null ? _seedFromStore() : null;
-    if (chat != null) _history.addAll(chat.recentHistory(40));
+    if (chat != null) {
+      final recent = chat.recentHistory(40);
+      _history.addAll(recent);
+      _textTurns.addAll(recent.map((m) => ZenoStoredTurn(
+            role: m['role'] == 'user' ? 'user' : 'broker',
+            content: m['content'] ?? '',
+          )));
+    }
     final voice = _voice ??= _makeVoice(service);
     unawaited(_tts.init());
     _tts.playing.addListener(_onTtsPlaying);
@@ -357,11 +474,31 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     if (saved == null) return;
     final h = saved.history;
     _history.insertAll(0, h.length > 40 ? h.sublist(h.length - 40) : h);
+    if (saved.turns.isNotEmpty) {
+      final t = saved.turns;
+      _textTurns.insertAll(0, t.length > 60 ? t.sublist(t.length - 60) : t);
+    } else if (h.isNotEmpty) {
+      final mapped = [
+        for (final m in h)
+          ZenoStoredTurn(
+            role: m['role'] == 'user' ? 'user' : 'broker',
+            content: m['content'] ?? '',
+          ),
+      ];
+      _textTurns.insertAll(0, mapped.length > 60 ? mapped.sublist(mapped.length - 60) : mapped);
+    }
   }
 
-  /// Full screen again, listening.
+  /// Full screen again, listening (or back to the floating text panel if
+  /// the session has no voice controller).
   Future<void> expand({Alignment? from}) async {
     if (!isActive) return;
+    if (_voice == null) {
+      _view = ZenoSessionView.textOverlay;
+      _typing = true;
+      notifyListeners();
+      return;
+    }
     _origin = from ?? dockOrigin;
     _view = ZenoSessionView.expanded;
     _typing = false;
@@ -373,12 +510,13 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     _touch();
   }
 
-  /// Down to the pill, still listening.
+  /// Down to the pill, still listening (or collapsed from text mode).
   void dock() {
-    if (_view != ZenoSessionView.expanded) return;
+    if (_view != ZenoSessionView.expanded && _view != ZenoSessionView.textOverlay) return;
     _origin = dockOrigin;
     _view = ZenoSessionView.docked;
     _paused = false;
+    _typing = false;
     notifyListeners();
     // Over a screen, a silence is someone reading: the longer wait.
     _touch();
@@ -386,13 +524,20 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
 
   /// Ends the session: the microphone closes and Zeno leaves the screen.
   void end() {
-    if (!isActive) return;
+    _selectorOpen = false;
+    if (!isActive) {
+      notifyListeners();
+      return;
+    }
     _epoch++;
     if (_view == ZenoSessionView.docked) _origin = dockOrigin;
     _view = ZenoSessionView.closed;
     _typing = false;
     _paused = false;
     _thinking = false;
+    _voiceExhausted = false;
+    _voiceExhaustedMessage = null;
+    _suggestions = const [];
     _queued = null;
     _cancelTimers();
     _tts.playing.removeListener(_onTtsPlaying);
@@ -445,11 +590,11 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
       chat.focusComposer();
       return;
     }
-    _typing = true;
     if (_view == ZenoSessionView.expanded) {
-      _origin = dockOrigin;
-      _view = ZenoSessionView.docked;
+      switchToTextMode();
+      return;
     }
+    _typing = true;
     pauseMic();
   }
 
@@ -531,7 +676,10 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     final chat = _chat;
     final history = _context(chat, 20);
     _history.add({'role': 'user', 'content': text});
+    _textTurns.add(ZenoStoredTurn(role: 'user', content: text));
+    _suggestions = const [];
     chat?.sessionHeard(text);
+    notifyListeners();
 
     final result = await _repository.turn(
       message: text,
@@ -548,6 +696,8 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
       case Success(:final data):
         final reply = data.reply.isEmpty && data.action != null ? ZenoActionRunner.label(data.action!) : data.reply;
         _history.add({'role': 'assistant', 'content': reply});
+        _textTurns.add(ZenoStoredTurn(role: 'broker', content: reply));
+        _suggestions = data.suggestions;
         // Recorded even when the session has ended meanwhile: the user
         // asked, and the answer belongs in the conversation.
         if (identical(_chat, chat) && chat != null) {
@@ -572,13 +722,16 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
             : Duration.zero);
       case Failure(:final message, :final statusCode):
         _history.removeLast();
+        if (_textTurns.isNotEmpty) _textTurns.removeLast();
         if (identical(_chat, chat)) chat?.sessionFailed(text);
         if (epoch != _epoch) return;
         _thinking = false;
         if (statusCode == 402) {
-          // Voice mode needs a plan (or this month's requests are used):
+          // Voice mode needs a plan (or today's free voice turns are used):
           // say so in the server's words, and stop listening - every
           // further sentence would be refused the same way.
+          _voiceExhausted = true;
+          _voiceExhaustedMessage = message;
           _reply = message;
           _queued = null;
           pauseMic();

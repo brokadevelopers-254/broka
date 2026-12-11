@@ -35,6 +35,7 @@ import 'package:broka/screens/listing_search_screen.dart';
 import 'package:broka/screens/zeno_screen.dart';
 import 'package:broka/services/deepgram_stt_service.dart';
 import 'package:broka/services/realtime_stt.dart';
+import 'package:broka/services/api_service.dart';
 import 'package:broka/services/zeno_chat_store.dart';
 import 'package:broka/services/zeno_voice_controller.dart';
 
@@ -1211,6 +1212,151 @@ void main() {
           {'type': 'CALL', 'contact': 'jane', 'target': jane, 'requires_confirmation': false})!;
       expect(a.requiresConfirmation, isTrue);
       expect(a.runsByItself, isFalse);
+    });
+  });
+
+  group('mode selector & floating text mode', () {
+    testWidgets('tapping launcher opens mode selector without starting voice or navigating', (tester) async {
+      ApiService.currentUserId = 'u1';
+      addTearDown(() => ApiService.currentUserId = null);
+      final mic = FakeRecorder();
+      session = ZenoSession(
+        voiceService: () => DeepgramSttService(
+          microphone: MicrophoneSource(recorder: mic),
+          fetchToken: () async => 't',
+          connect: (_, __) => FakeSocket(),
+        ),
+      );
+      await tester.pumpWidget(MaterialApp(
+        home: const Scaffold(body: Text('Home screen')),
+        navigatorObservers: [session.routes],
+        builder: (context, child) => ZenoSessionHost(session: session, child: child!),
+        onGenerateRoute: (s) => MaterialPageRoute(
+          settings: s,
+          builder: (_) => Scaffold(body: Text('route ${s.name}')),
+        ),
+      ));
+      await run(tester, const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const Key('zeno-launcher')));
+      await run(tester, const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('zeno-mode-selector')), findsOneWidget);
+      expect(session.isActive, isFalse);
+      expect(mic.running, isFalse);
+      expect(find.text('route /zeno'), findsNothing);
+
+      // Cancel dismisses selector.
+      await tester.tap(find.byKey(const Key('zeno-mode-cancel')));
+      await run(tester, const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('zeno-mode-selector')), findsNothing);
+      expect(session.isActive, isFalse);
+    });
+
+    testWidgets('Text Mode sends turns, reuses history, preserves scroll, and avoids mic', (tester) async {
+      ApiService.currentUserId = 'u1';
+      addTearDown(() => ApiService.currentUserId = null);
+      await tester.runAsync(() => ZenoChatStore.save(
+            'assistant',
+            ZenoConversation(
+              turns: const [ZenoStoredTurn(role: 'user', content: 'Previous question')],
+              history: const [{'role': 'user', 'content': 'Previous question'}],
+              savedAt: DateTime.now().toUtc(),
+            ),
+          ));
+      answer('Here is your inbox.', {'type': 'NAVIGATE', 'destination': 'inbox'});
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      session = ZenoSession();
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ListView.builder(
+            controller: scroll,
+            itemCount: 40,
+            itemBuilder: (_, i) => SizedBox(height: 80, child: Text('Item $i')),
+          ),
+        ),
+        navigatorObservers: [session.routes],
+        builder: (context, child) => ZenoSessionHost(session: session, child: child!),
+        onGenerateRoute: (s) => MaterialPageRoute(
+          settings: s,
+          builder: (_) => Scaffold(body: Text('route ${s.name}')),
+        ),
+      ));
+      scroll.jumpTo(500);
+      await run(tester, const Duration(milliseconds: 400));
+
+      await tester.tap(find.byKey(const Key('zeno-launcher')));
+      await run(tester, const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('zeno-mode-text')));
+      await run(tester, const Duration(milliseconds: 400));
+
+      expect(find.byKey(const Key('zeno-text-overlay')), findsOneWidget);
+      expect(session.voice, isNull);
+      expect(find.text('Previous question'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('zeno-text-field')), 'open my inbox');
+      await tester.tap(find.byKey(const Key('zeno-text-send')));
+      await run(tester, const Duration(milliseconds: 400));
+      final body = sent('/zeno/assistant/turn').last.json as Map;
+      expect(body['mode'], 'text');
+      expect(body['message'], 'open my inbox');
+      expect(find.text('Here is your inbox.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('zeno-text-close')));
+      await run(tester, const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('zeno-text-overlay')), findsNothing);
+      expect(scroll.offset, 500);
+    });
+
+    testWidgets('Voice Mode keeps orb centered, fixed Pause/Resume & End, no phone icon, and keyboard transition', (tester) async {
+      ApiService.currentUserId = 'u1';
+      addTearDown(() => ApiService.currentUserId = null);
+      final mic = FakeRecorder();
+      session = ZenoSession(
+        voiceService: () => DeepgramSttService(
+          microphone: MicrophoneSource(recorder: mic),
+          fetchToken: () async => 't',
+          connect: (_, __) => FakeSocket(),
+        ),
+      );
+      await tester.pumpWidget(MaterialApp(
+        home: const Scaffold(body: Text('Home')),
+        navigatorObservers: [session.routes],
+        builder: (context, child) => ZenoSessionHost(session: session, child: child!),
+      ));
+      await run(tester, const Duration(milliseconds: 400));
+      await session.start();
+      await run(tester, const Duration(milliseconds: 800));
+
+      expect(find.byType(ZenoLiveOverlay), findsOneWidget);
+      expect(find.byIcon(Icons.call_end), findsNothing);
+      expect(find.byIcon(Icons.call_end_rounded), findsNothing);
+      expect(find.byIcon(Icons.phone), findsNothing);
+
+      final orbCenterIdle = tester.getCenter(find.byKey(const Key('zeno-voice-orb')));
+      final pauseRectBefore = tester.getRect(find.byKey(const Key('zeno-voice-pause-resume')));
+
+      // Pause & Resume keep exact same orb center and control position.
+      await tester.tap(find.byKey(const Key('zeno-voice-pause-resume')));
+      await run(tester, const Duration(milliseconds: 300));
+      expect(session.paused, isTrue);
+      expect(mic.running, isFalse);
+      expect(find.text('Resume'), findsOneWidget);
+      expect(tester.getCenter(find.byKey(const Key('zeno-voice-orb'))), orbCenterIdle);
+      expect(tester.getRect(find.byKey(const Key('zeno-voice-pause-resume'))), pauseRectBefore);
+
+      await tester.tap(find.byKey(const Key('zeno-voice-pause-resume')));
+      await run(tester, const Duration(milliseconds: 500));
+      expect(session.paused, isFalse);
+      expect(mic.running, isTrue);
+      expect(find.text('Pause'), findsOneWidget);
+
+      // Keyboard transition stops mic and opens floating text overlay.
+      await tester.tap(find.byKey(const Key('zeno-voice-keyboard')));
+      await run(tester, const Duration(milliseconds: 400));
+      expect(mic.running, isFalse);
+      expect(find.byKey(const Key('zeno-text-overlay')), findsOneWidget);
+      session.end();
+      await run(tester, const Duration(milliseconds: 400));
     });
   });
 }

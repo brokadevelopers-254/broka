@@ -149,6 +149,7 @@ async def assistant_turn(
     admission = None
     if access == listing_context.VISIBLE and not service.is_free_turn(body.message, body.history, image):
         admission = await zeno_sessions.admit_listing(db, uid, listing_id)
+    voice_consumed = False
     if body.mode == "voice":
         # Voice mode is premium (PRICING.md). The microphone streams from
         # the phone straight to the speech provider, where BROKA cannot
@@ -157,16 +158,17 @@ async def assistant_turn(
         from api.domains.premium import entitlements
         try:
             await entitlements.consume(db, uid, entitlements.Feature.VOICE)
+            voice_consumed = True
         except HTTPException:
             # Refused: the session this turn opened was not used.
             await zeno_sessions.release(db, admission)
             raise
-    if persist:
-        from . import persistence as _persistence
-
-        await _persistence.append_turn(db, uid, sticky_mode, listing_id, "user", body.message,
-                                       sticky_client_id)
     try:
+        if persist:
+            from . import persistence as _persistence
+
+            await _persistence.append_turn(db, uid, sticky_mode, listing_id, "user", body.message,
+                                           sticky_client_id)
         turn = await service.assistant_turn(
             db=db,
             user_id=uid,
@@ -179,11 +181,17 @@ async def assistant_turn(
         )
     except Exception:
         await zeno_sessions.release(db, admission)
+        if voice_consumed:
+            from api.domains.premium import entitlements
+            await entitlements.release(db, uid, entitlements.Feature.VOICE)
         raise
     if isinstance(turn, dict) and turn.get("source") == "fallback":
         # No model answered ("Sorry, that wasn't successful"): the user got
         # nothing for the session this turn opened, so it is given back.
         await zeno_sessions.release(db, admission)
+        if voice_consumed:
+            from api.domains.premium import entitlements
+            await entitlements.release(db, uid, entitlements.Feature.VOICE)
     if persist:
         from . import persistence as _persistence
 

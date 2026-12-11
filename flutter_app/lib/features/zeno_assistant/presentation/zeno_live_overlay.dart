@@ -77,6 +77,9 @@ class ZenoLiveOverlay extends StatefulWidget {
     this.onMinimize,
     this.hints = defaultHints,
     this.thinkingLabel = 'Zeno is thinking',
+    this.voiceExhausted = false,
+    this.voiceExhaustedMessage,
+    this.onSwitchToText,
   });
 
   /// What the assistant can be asked, a new one every few seconds while
@@ -154,6 +157,11 @@ class ZenoLiveOverlay extends StatefulWidget {
   /// What Zeno is doing while it works on a reply - "Zeno is hunting" while
   /// the Buying Agent searches.
   final String thinkingLabel;
+
+  /// True when the daily voice allowance has been reached (402).
+  final bool voiceExhausted;
+  final String? voiceExhaustedMessage;
+  final VoidCallback? onSwitchToText;
 
   @override
   State<ZenoLiveOverlay> createState() => _ZenoLiveOverlayState();
@@ -314,22 +322,93 @@ class _LiveViewState extends State<_LiveView> {
       {required bool thinking,
       required bool hearing,
       bool paused = false,
+      bool voiceExhausted = false,
       String thinkingLabel = 'Zeno is thinking'}) {
-    // "Zeno is hunting" -> "Hunting…".
-    final working = thinkingLabel.startsWith('Zeno is ')
-        ? '${thinkingLabel[8].toUpperCase()}${thinkingLabel.substring(9)}…'
-        : 'Thinking…';
+    final working = thinkingLabel.endsWith('...') || thinkingLabel.endsWith('…')
+        ? thinkingLabel
+        : '$thinkingLabel...';
+    if (voiceExhausted) return 'Voice limit reached';
     if (paused) return 'Paused';
     if (thinking) return working;
     return switch (s) {
-      VoiceSessionState.idle || VoiceSessionState.connecting => 'Waking up…',
-      VoiceSessionState.reconnecting => 'Reconnecting…',
-      VoiceSessionState.listening => hearing ? "I'm listening" : 'Listening…',
-      VoiceSessionState.processing || VoiceSessionState.readyToSend => 'Got it…',
+      VoiceSessionState.idle || VoiceSessionState.connecting => 'Waking up...',
+      VoiceSessionState.reconnecting => 'Reconnecting...',
+      VoiceSessionState.listening => 'Zeno is listening...',
+      VoiceSessionState.processing || VoiceSessionState.readyToSend => 'Zeno is thinking...',
       VoiceSessionState.sendingToZeno => working,
-      VoiceSessionState.speaking => 'Speaking',
+      VoiceSessionState.speaking => 'Zeno is speaking...',
       VoiceSessionState.error => 'Voice stopped',
     };
+  }
+
+  void _openSettings() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return SafeArea(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xF7111A33), Color(0xF7070B16)],
+                ),
+                border: Border.all(color: BrokaColors.neonPurple.withOpacity(0.42)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Voice Settings',
+                    style: TextStyle(
+                      color: BrokaColors.textHigh,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    key: const Key('zeno-settings-captions'),
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: BrokaColors.neonPurple,
+                    title: const Text('Show captions',
+                        style: TextStyle(color: BrokaColors.textHigh, fontSize: 14.5)),
+                    subtitle: const Text('Display live speech and replies over the orb',
+                        style: TextStyle(color: BrokaColors.textMid, fontSize: 12)),
+                    value: _captions,
+                    onChanged: (v) {
+                      setState(() => _captions = v);
+                      setSheetState(() {});
+                    },
+                  ),
+                  if (overlay.onToggleMute != null)
+                    SwitchListTile.adaptive(
+                      key: const Key('zeno-settings-mute'),
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: BrokaColors.neonPurple,
+                      title: const Text('Voice playback',
+                          style: TextStyle(color: BrokaColors.textHigh, fontSize: 14.5)),
+                      subtitle: const Text('Read Zeno replies aloud',
+                          style: TextStyle(color: BrokaColors.textMid, fontSize: 12)),
+                      value: !overlay.muted,
+                      onChanged: (_) {
+                        overlay.onToggleMute?.call();
+                        setSheetState(() {});
+                      },
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   /// The glow behind the orb: the colour of what Zeno is doing.
@@ -350,47 +429,46 @@ class _LiveViewState extends State<_LiveView> {
       type: MaterialType.transparency,
       child: ConstellationBackground(
         animate: !BrokaMotion.reduced(context),
+        intensity: 0.45,
         child: DecoratedBox(
-          // Zeno's colour washing down from the top, as on Zeno's chat.
           decoration: BoxDecoration(
             gradient: RadialGradient(
-              center: const Alignment(0, -0.35),
-              radius: 1.0,
-              colors: [BrokaColors.neonPurple.withOpacity(0.16), Colors.transparent],
-              stops: const [0.0, 0.7],
+              center: const Alignment(0, -0.15),
+              radius: 1.05,
+              colors: [
+                BrokaColors.neonPurple.withOpacity(0.11),
+                BrokaColors.neonBlue.withOpacity(0.05),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.45, 0.85],
             ),
           ),
           child: SafeArea(
             child: LayoutBuilder(builder: (context, box) {
-              // Short screens (and large text) give the stage less room; the
-              // orb takes whatever is left, so nothing is ever pushed off.
               final tall = box.maxHeight >= 640;
               return AnimatedBuilder(
                 animation: c,
                 builder: (context, _) {
                   final state = c.state;
-                  // Paused is the owner's word, but only while the
-                  // microphone really is closed: resuming opens it before
-                  // the owner has said so, and the view must not show
-                  // "Paused" over a microphone that is already coming back.
                   final paused = overlay.paused && !c.isOpen;
                   final heard = '${c.transcript.text} ${c.interim}'.trim();
                   final thinking = overlay.thinking || state == VoiceSessionState.sendingToZeno;
+                  final statusText = status(
+                    state,
+                    thinking: overlay.thinking,
+                    hearing: heard.isNotEmpty || c.level > 0.2,
+                    paused: paused,
+                    voiceExhausted: overlay.voiceExhausted,
+                    thinkingLabel: overlay.thinkingLabel,
+                  );
+                  final isLive = !paused &&
+                      !overlay.voiceExhausted &&
+                      (state == VoiceSessionState.listening ||
+                          thinking ||
+                          state == VoiceSessionState.speaking);
                   return Column(children: [
                     _TopBar(
-                      status: status(state,
-                          thinking: overlay.thinking,
-                          hearing: heard.isNotEmpty || c.level > 0.2,
-                          paused: paused,
-                          thinkingLabel: overlay.thinkingLabel),
-                      live: !paused &&
-                          (state == VoiceSessionState.listening ||
-                              thinking ||
-                              state == VoiceSessionState.speaking),
-                      muted: overlay.muted,
-                      onToggleMute: overlay.onToggleMute,
-                      captions: _captions,
-                      onToggleCaptions: () => setState(() => _captions = !_captions),
+                      onSettings: _openSettings,
                       onClose: overlay.onMinimize ?? overlay.onClose,
                       minimizes: overlay.onMinimize != null,
                     ),
@@ -401,11 +479,17 @@ class _LiveViewState extends State<_LiveView> {
                           ? const SizedBox(key: ValueKey('none'), height: 0, width: double.infinity)
                           : Padding(
                               key: const ValueKey('card'),
-                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
                               child: overlay.actionCard,
                             ),
                     ),
-                    SizedBox(height: tall ? 12 : 6),
+                    _StatusCapsule(
+                      status: statusText,
+                      live: isLive,
+                      thinking: thinking,
+                      error: state == VoiceSessionState.error || overlay.voiceExhausted,
+                    ),
+                    SizedBox(height: tall ? 14 : 8),
                     _Controls(
                       paused: paused,
                       canPause: overlay.onPause != null,
@@ -466,22 +550,18 @@ class _LiveViewState extends State<_LiveView> {
           _ => null,
         },
         child: Stack(alignment: Alignment.center, children: [
-          // The glow, and the orb in it (a hologram at the heart, not Zeno's
-          // face: voice mode is the assistant at work, and a mascot in the
-          // middle read as a toy). Raised while the hints are under it.
-          AnimatedAlign(
-            duration: BrokaMotion.of(context, BrokaMotion.standard),
-            curve: BrokaMotion.enter,
-            alignment: Alignment(0.0, idle ? -0.3 : 0.0),
+          // Position-stable central luminous orb: always centered regardless of state.
+          Align(
+            alignment: Alignment.center,
             child: Stack(alignment: Alignment.center, children: [
               IgnorePointer(
                 child: Container(
-                  width: orb * 1.12,
-                  height: orb * 1.12,
+                  width: orb * 1.16,
+                  height: orb * 1.16,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: RadialGradient(colors: [
-                      _glow(mode).withOpacity(paused ? 0.10 : 0.16 + 0.2 * c.level.clamp(0.0, 1.0)),
+                      _glow(mode).withOpacity(paused ? 0.08 : 0.14 + 0.16 * c.level.clamp(0.0, 1.0)),
                       _glow(mode).withOpacity(0.0),
                     ]),
                   ),
@@ -489,13 +569,32 @@ class _LiveViewState extends State<_LiveView> {
               ),
               AnimatedOpacity(
                 duration: BrokaMotion.of(context, BrokaMotion.standard),
-                opacity: paused ? 0.4 : (showWords ? 0.32 : 1.0),
+                opacity: paused ? 0.55 : (showWords ? 0.78 : 1.0),
                 child: ZenoOrb(
-                    mode: mode, level: paused ? 0.0 : c.level, burst: overlay.burst, size: orb, hologram: true),
+                  key: const Key('zeno-voice-orb'),
+                  mode: mode,
+                  level: paused ? 0.0 : c.level,
+                  burst: overlay.burst,
+                  size: orb,
+                  hologram: true,
+                ),
               ),
             ]),
           ),
-          if (showWords)
+          if (overlay.voiceExhausted)
+            Positioned.fill(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: _VoiceExhaustedPrompt(
+                    message: overlay.voiceExhaustedMessage ??
+                        'You have used today\'s voice turns. They renew at midnight.',
+                    onSwitchToText: overlay.onSwitchToText ?? overlay.onKeyboard,
+                  ),
+                ),
+              ),
+            )
+          else if (showWords)
             Positioned.fill(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 6),
@@ -567,89 +666,193 @@ class _LiveViewState extends State<_LiveView> {
 /// what it is doing beside a live dot, and square controls on the right.
 class _TopBar extends StatelessWidget {
   const _TopBar({
-    required this.status,
-    required this.muted,
+    required this.onSettings,
     required this.onClose,
-    required this.captions,
-    required this.onToggleCaptions,
-    this.live = false,
-    this.onToggleMute,
     this.minimizes = false,
   });
 
-  final String status;
-  final bool muted;
-  final bool live;
-  final bool minimizes;
-  final bool captions;
-  final VoidCallback onToggleCaptions;
-  final VoidCallback? onToggleMute;
+  final VoidCallback onSettings;
   final VoidCallback onClose;
+  final bool minimizes;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.fromLTRB(6, 6, 12, 10),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: BrokaColors.border.withOpacity(0.6))),
-        ),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 14, 6),
         child: Row(children: [
-          IconButton(
-            tooltip: minimizes ? 'Keep Zeno on while you browse' : 'Close voice',
-            onPressed: onClose,
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: BrokaColors.textHigh, size: 30),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: const [BrokaColors.glowGold],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset('assets/images/broka_icon.png', fit: BoxFit.cover),
+            ),
           ),
-          const ZenoAvatar(size: 34, glow: true),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              const ZoneGlowText('Zeno',
-                  gradient: [BrokaColors.neonPurple, BrokaColors.neonBlue],
-                  fontSize: 19,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ShaderMask(
+                  shaderCallback: (b) => const LinearGradient(
+                    colors: [BrokaColors.neonPurple, BrokaColors.neonCyan],
+                  ).createShader(b),
+                  child: const Text(
+                    'BROKA',
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      height: 1.0,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2.0,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'INTELLIGENT COMMERCE',
                   maxLines: 1,
-                  letterSpacing: 1.6),
-              const SizedBox(height: 3),
-              Row(children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: live ? BrokaColors.neonGreen : BrokaColors.textMid,
-                    boxShadow: live ? [BoxShadow(color: BrokaColors.neonGreen.withOpacity(0.7), blurRadius: 6)] : null,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: BrokaColors.textMid,
+                    fontSize: 7.5,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 2.0,
                   ),
                 ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: AnimatedSwitcher(
-                    duration: BrokaMotion.quick,
-                    layoutBuilder: (current, previous) => Stack(
-                        alignment: Alignment.centerLeft, children: [...previous, if (current != null) current]),
-                    child: Text(status,
-                        key: ValueKey(status),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: BrokaColors.textMid, fontSize: 12, letterSpacing: 0.3)),
-                  ),
-                ),
-              ]),
-            ]),
+              ],
+            ),
+          ),
+          BrokaHeaderButton(
+            key: const Key('zeno-voice-settings'),
+            icon: Icons.tune_rounded,
+            tooltip: 'Voice settings',
+            onTap: onSettings,
           ),
           const SizedBox(width: 8),
           BrokaHeaderButton(
-            icon: captions ? Icons.subtitles_rounded : Icons.subtitles_off_rounded,
-            active: captions,
-            tooltip: captions ? 'Hide captions' : 'Show captions',
-            onTap: onToggleCaptions,
-          ),
-          const SizedBox(width: 8),
-          BrokaHeaderButton(
-            icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-            active: !muted,
-            tooltip: muted ? "Read Zeno's replies aloud" : 'Mute Zeno',
-            onTap: onToggleMute ?? () {},
+            key: const Key('zeno-voice-minimize'),
+            icon: minimizes ? Icons.keyboard_arrow_down_rounded : Icons.close_rounded,
+            tooltip: minimizes ? 'Keep Zeno on while you browse' : 'Close voice',
+            onTap: onClose,
           ),
         ]),
       );
+}
+
+class _StatusCapsule extends StatelessWidget {
+  const _StatusCapsule({
+    required this.status,
+    required this.live,
+    required this.thinking,
+    required this.error,
+  });
+
+  final String status;
+  final bool live;
+  final bool thinking;
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final dotColor = error
+        ? BrokaColors.danger
+        : (thinking
+            ? BrokaColors.neonPurple
+            : (live ? BrokaColors.neonCyan : BrokaColors.textMid));
+    return Container(
+      key: const Key('zeno-voice-status'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: BrokaColors.bgCard.withOpacity(0.55),
+        border: Border.all(
+          color: (live ? BrokaColors.neonBlue : BrokaColors.border).withOpacity(0.5),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: dotColor,
+              boxShadow: live || error
+                  ? [BoxShadow(color: dotColor.withOpacity(0.75), blurRadius: 8)]
+                  : null,
+            ),
+          ),
+          const SizedBox(width: 8),
+          AnimatedSwitcher(
+            duration: BrokaMotion.of(context, BrokaMotion.quick),
+            child: Text(
+              status,
+              key: ValueKey(status),
+              style: const TextStyle(
+                color: BrokaColors.textHigh,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VoiceExhaustedPrompt extends StatelessWidget {
+  const _VoiceExhaustedPrompt({
+    required this.message,
+    required this.onSwitchToText,
+  });
+
+  final String message;
+  final VoidCallback onSwitchToText;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: BrokaColors.bgMid.withOpacity(0.92),
+        border: Border.all(color: BrokaColors.neonPurple.withOpacity(0.5)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: BrokaColors.textHigh, fontSize: 15, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          ElevatedButton.icon(
+            key: const Key('zeno-voice-switch-to-text'),
+            onPressed: onSwitchToText,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: BrokaColors.neonPurple,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            ),
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+            label: const Text('Switch to Text Mode', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// What the stage shows in words. One enum so the stage and the transcript
@@ -885,6 +1088,7 @@ class _SendNow extends StatelessWidget {
   Widget build(BuildContext context) => Material(
         color: Colors.transparent,
         child: InkWell(
+          key: const Key('zeno-voice-keyboard'),
           onTap: onTap,
           borderRadius: BorderRadius.circular(20),
           child: Container(
@@ -999,29 +1203,65 @@ class _Controls extends StatelessWidget {
   final VoidCallback onClose;
 
   @override
-  Widget build(BuildContext context) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        if (canPause) ...[
-          _LabelledButton(
-            icon: paused ? Icons.mic_rounded : Icons.pause_rounded,
-            label: paused ? 'Resume' : 'Pause',
-            tooltip: paused ? 'Resume listening' : 'Pause voice',
-            lit: paused,
-            onTap: paused ? onResume : onPause,
-          ),
-          const SizedBox(width: 56),
-        ],
-        _LabelledButton(
-          icon: Icons.close_rounded,
-          label: 'End',
-          tooltip: 'End voice',
-          danger: true,
-          onTap: onClose,
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('zeno-voice-controls'),
+      margin: const EdgeInsets.symmetric(horizontal: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+      constraints: const BoxConstraints(maxWidth: 340),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(36),
+        color: BrokaColors.bgMid.withOpacity(0.82),
+        border: Border.all(
+          color: BrokaColors.neonPurple.withOpacity(0.45),
+          width: 1.1,
         ),
-      ]);
+        boxShadow: [
+          BoxShadow(
+            color: BrokaColors.neonPurple.withOpacity(0.16),
+            blurRadius: 24,
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          if (canPause) ...[
+            Expanded(
+              child: _LabelledButton(
+                key: const Key('zeno-voice-pause-resume'),
+                icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                label: paused ? 'Resume' : 'Pause',
+                tooltip: paused ? 'Resume listening' : 'Pause voice',
+                lit: paused,
+                onTap: paused ? onResume : onPause,
+              ),
+            ),
+            Container(
+              width: 1,
+              height: 44,
+              color: BrokaColors.border.withOpacity(0.8),
+            ),
+          ],
+          Expanded(
+            child: _LabelledButton(
+              key: const Key('zeno-voice-end'),
+              icon: Icons.stop_rounded,
+              label: 'End',
+              tooltip: 'End voice',
+              danger: true,
+              onTap: onClose,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _LabelledButton extends StatelessWidget {
   const _LabelledButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.tooltip,
@@ -1034,16 +1274,12 @@ class _LabelledButton extends StatelessWidget {
   final String label;
   final String tooltip;
   final VoidCallback onTap;
-
-  /// The brand gradient, for the button that carries on (Resume).
   final bool lit;
-
-  /// The warm edge of the one that ends something.
   final bool danger;
 
   @override
   Widget build(BuildContext context) {
-    final edge = danger ? BrokaColors.danger.withOpacity(0.7) : BrokaColors.border;
+    final edge = danger ? BrokaColors.danger.withOpacity(0.55) : BrokaColors.border;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Tooltip(
         message: tooltip,
@@ -1055,11 +1291,13 @@ class _LabelledButton extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             child: AnimatedContainer(
               duration: BrokaMotion.quick,
-              width: 64,
-              height: 64,
+              width: 56,
+              height: 56,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: lit ? null : (danger ? BrokaColors.danger.withOpacity(0.14) : BrokaColors.bgCard.withOpacity(0.8)),
+                color: lit
+                    ? null
+                    : (danger ? BrokaColors.danger.withOpacity(0.14) : BrokaColors.bgCard.withOpacity(0.85)),
                 gradient: lit
                     ? const LinearGradient(
                         begin: Alignment.topLeft,
@@ -1069,16 +1307,16 @@ class _LabelledButton extends StatelessWidget {
                     : null,
                 border: lit ? null : Border.all(color: edge),
                 boxShadow: lit
-                    ? [BoxShadow(color: BrokaColors.neonBlue.withOpacity(0.45), blurRadius: 20, spreadRadius: 1)]
+                    ? [BoxShadow(color: BrokaColors.neonBlue.withOpacity(0.4), blurRadius: 16)]
                     : null,
               ),
-              child: Icon(icon, color: danger ? BrokaColors.danger : BrokaColors.textHigh, size: 28),
+              child: Icon(icon, color: danger ? BrokaColors.danger : BrokaColors.textHigh, size: 26),
             ),
           ),
         ),
       ),
-      const SizedBox(height: 7),
-      Text(label, style: const TextStyle(color: BrokaColors.textHigh, fontSize: 13.5, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      Text(label, style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w600)),
     ]);
   }
 }

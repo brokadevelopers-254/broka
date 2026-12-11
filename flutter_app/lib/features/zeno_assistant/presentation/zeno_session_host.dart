@@ -26,7 +26,9 @@ import '../zeno_tour.dart';
 import 'zeno_action_card.dart';
 import 'zeno_launcher.dart';
 import 'zeno_live_overlay.dart';
+import 'zeno_mode_selector.dart';
 import 'zeno_orb.dart';
+import 'zeno_text_overlay.dart';
 import 'zeno_tour_layer.dart';
 
 class ZenoSessionHost extends StatefulWidget {
@@ -73,6 +75,14 @@ class _ZenoSessionHostState extends State<ZenoSessionHost> with WidgetsBindingOb
     }
     if (tour.active) {
       tour.end();
+      return true;
+    }
+    if (widget.session.selectorOpen) {
+      widget.session.closeSelector();
+      return true;
+    }
+    if (widget.session.textOverlayOpen) {
+      widget.session.minimizeTextOverlay();
       return true;
     }
     return false;
@@ -125,14 +135,28 @@ class _SessionLayer extends StatelessWidget {
                 onToggleMute: session.toggleMute,
                 onPause: session.pauseListening,
                 onResume: session.resumeListening,
+                voiceExhausted: session.voiceExhausted,
+                voiceExhaustedMessage: session.voiceExhaustedMessage,
+                onSwitchToText: session.switchToTextMode,
                 onClose: session.end,
                 onMinimize: session.dock,
                 onKeyboard: session.typeInstead,
                 onInterrupt: session.interrupt,
                 child: const SizedBox.shrink(),
               ),
+            if (session.textOverlayOpen)
+              ZenoTextOverlay(
+                session: session,
+                actionCard: _card(context, large: false),
+              ),
             _Dock(session: session, card: session.docked ? _card(context, large: false) : null),
             ZenoLauncher(session: session),
+            if (session.selectorOpen)
+              ZenoModeSelector(
+                onVoice: () => session.start(from: session.selectorOrigin ?? ZenoSession.fromMic),
+                onText: () => session.openTextMode(),
+                onCancel: session.closeSelector,
+              ),
             ZenoTourLayer(session: session),
           ]);
         },

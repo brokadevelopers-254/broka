@@ -807,7 +807,7 @@ void main() {
   group("Zeno's orb", () {
     final orb = find.byKey(const Key('zeno-launcher'));
 
-    testWidgets('signed in, it is on the screen, and a tap opens voice', (tester) async {
+    testWidgets('signed in, tapping opens the mode selector and Voice Mode starts voice', (tester) async {
       ApiService.currentUserId = 'u1';
       final mic = FakeRecorder();
       await tester.pumpWidget(app(
@@ -821,6 +821,11 @@ void main() {
       expect(orb, findsOneWidget);
 
       await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('zeno-mode-selector')), findsOneWidget);
+      expect(session.isActive, isFalse, reason: 'selector must not start voice immediately');
+
+      await tester.tap(find.byKey(const Key('zeno-mode-voice')));
       await run(tester, const Duration(milliseconds: 900));
       expect(session.isActive, isTrue);
       expect(session.expanded, isTrue);
@@ -830,14 +835,17 @@ void main() {
       await letTeardownFinish(tester);
     });
 
-    testWidgets('held, it opens the typed conversation', (tester) async {
+    testWidgets('tapping Text Mode opens the floating text overlay without leaving the screen', (tester) async {
       ApiService.currentUserId = 'u1';
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 600));
-      await tester.longPress(orb);
-      await run(tester, const Duration(milliseconds: 600));
-      expect(find.text('route /zeno '), findsOneWidget);
-      expect(orb, findsNothing, reason: 'the Zeno tab has its own microphone');
+      await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('zeno-mode-text')));
+      await run(tester, const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('zeno-text-overlay')), findsOneWidget);
+      expect(find.text('route /zeno '), findsNothing);
+      expect(session.voice, isNull, reason: 'Text Mode must not open a voice controller');
     });
 
     testWidgets('not when signed out, over sign-in or a call, over a dialog - or switched off', (tester) async {

@@ -388,23 +388,164 @@ class _OrbPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
     final full = size.shortestSide / 2;
+    final pal = _palette;
+    if (hologram) {
+      _softOrb(canvas, c, full, pal);
+      _shockwaves(canvas, c, full * 0.62, full, pal);
+      return;
+    }
     // The plasma's resting radius; everything else is measured from it.
     final r = full * 0.42 * (1 + 0.1 * m.energy + 0.06 * m.mix[ZenoOrbMode.speaking]! * m.voice);
-    final pal = _palette;
 
     _aura(canvas, c, full, pal);
     _ripples(canvas, c, r, pal);
     _spectrum(canvas, c, r, pal);
     _particles(canvas, c, r, pal);
-    if (hologram) {
-      _hologram(canvas, c, r, pal);
-    } else {
-      _plasma(canvas, c, r, pal);
-    }
-    _core(canvas, c, r * (hologram ? 0.55 : 1.0), pal);
+    _plasma(canvas, c, r, pal);
+    _core(canvas, c, r, pal);
     _comet(canvas, c, r, pal);
     _waking(canvas, c, r, full, pal);
     _shockwaves(canvas, c, r, full, pal);
+  }
+
+  /// Approved Broka soft luminous orb for Voice Mode:
+  /// diffuse indigo/violet/blue glow fading smoothly into the dark sky,
+  /// restrained orbital light trails, and a subtle central audio waveform.
+  void _softOrb(Canvas canvas, Offset c, double full, _Palette pal) {
+    final breathe = 0.5 + 0.5 * math.sin(m.t * 1.4);
+    final speak = m.mix[ZenoOrbMode.speaking]!;
+    final listen = m.mix[ZenoOrbMode.listening]!;
+    final think = m.mix[ZenoOrbMode.thinking]!;
+    final err = m.mix[ZenoOrbMode.error]!;
+    final activity = (0.15 + 0.45 * m.energy + 0.25 * speak * m.voice + 0.06 * breathe)
+        .clamp(0.05, 1.0);
+    final orbR = full * (0.84 + 0.03 * breathe + 0.04 * m.energy);
+
+    // 1. Wide outer ambient indigo-violet fade into background.
+    canvas.drawCircle(
+      c,
+      full,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFF1E1B4B).withOpacity(0.55 * (1 - 0.5 * err)),
+            BrokaColors.neonPurple.withOpacity(0.14 + 0.12 * activity),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromCircle(center: c, radius: full)),
+    );
+
+    // 2. Main soft diffuse orb body (deep indigo core fading smoothly).
+    canvas.drawCircle(
+      c,
+      orbR,
+      Paint()
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18)
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFF172554).withOpacity(0.88),
+            const Color(0xFF1E1B4B).withOpacity(0.72),
+            BrokaColors.neonBlue.withOpacity(0.26 + 0.14 * activity),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.42, 0.76, 1.0],
+        ).createShader(Rect.fromCircle(center: c, radius: orbR)),
+    );
+
+    // 3. Luminous electric-blue lobe (upper-left / drifting gently).
+    final blueOffset = Offset(
+      -orbR * 0.24 + math.cos(m.t * 0.45) * orbR * 0.06,
+      -orbR * 0.18 + math.sin(m.t * 0.35) * orbR * 0.06,
+    );
+    canvas.drawCircle(
+      c + blueOffset,
+      orbR * 0.74,
+      Paint()
+        ..blendMode = BlendMode.plus
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16)
+        ..shader = RadialGradient(
+          colors: [
+            (err > 0.5 ? BrokaColors.danger : BrokaColors.neonBlue)
+                .withOpacity(0.36 + 0.24 * activity),
+            BrokaColors.neonCyan.withOpacity(0.12 + 0.12 * speak),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromCircle(center: c + blueOffset, radius: orbR * 0.74)),
+    );
+
+    // 4. Opposite neon-violet glow lobe (lower-right).
+    final violetOffset = Offset(
+      orbR * 0.24 - math.cos(m.t * 0.4) * orbR * 0.05,
+      orbR * 0.20 - math.sin(m.t * 0.3) * orbR * 0.05,
+    );
+    canvas.drawCircle(
+      c + violetOffset,
+      orbR * 0.72,
+      Paint()
+        ..blendMode = BlendMode.plus
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16)
+        ..shader = RadialGradient(
+          colors: [
+            pal.a.withOpacity(0.34 + 0.22 * activity),
+            BrokaColors.neonPurple.withOpacity(0.14 + 0.14 * think),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromCircle(center: c + violetOffset, radius: orbR * 0.72)),
+    );
+
+    // 5. Restrained orbital light trails (two fine curved gradient arcs).
+    final trailR = orbR * 0.86;
+    final trailRect = Rect.fromCircle(center: c, radius: trailR);
+    final speed = 0.28 + 0.55 * think + 0.18 * activity;
+    for (var k = 0; k < 2; k++) {
+      final start = m.t * speed * (k.isEven ? 1 : -0.75) + k * math.pi;
+      const sweep = math.pi * 0.58;
+      canvas.drawArc(
+        trailRect,
+        start,
+        sweep,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 1.4
+          ..shader = SweepGradient(
+            colors: [
+              Colors.transparent,
+              (k.isEven ? BrokaColors.neonCyan : BrokaColors.neonPurple)
+                  .withOpacity(0.28 + 0.22 * activity),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.5, 1.0],
+            transform: GradientRotation(start),
+          ).createShader(trailRect),
+      );
+    }
+
+    // 6. Subtle central audio-waveform visual.
+    const barCount = 9;
+    final spacing = (orbR * 0.075).clamp(4.0, 7.0);
+    final totalW = (barCount - 1) * spacing;
+    final maxH = orbR * 0.24;
+    final barPaint = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = (orbR * 0.028).clamp(2.0, 3.2);
+    for (var i = 0; i < barCount; i++) {
+      final distFromCenter = (i - (barCount - 1) / 2).abs() / ((barCount - 1) / 2);
+      final envelope = 1.0 - 0.58 * distFromCenter;
+      final wave = 0.5 + 0.5 * math.sin(m.t * (4.2 + i * 0.7) + i * 0.9);
+      final dynamicAmp = (listen * m.level * 0.95 + speak * m.voice * 0.85 + think * 0.32 * wave)
+          .clamp(0.0, 1.0);
+      final h = (maxH * (0.14 + 0.86 * dynamicAmp * wave) * envelope)
+          .clamp(3.0, maxH);
+      final x = c.dx - totalW / 2 + i * spacing;
+      barPaint.color = Color.lerp(BrokaColors.neonCyan, BrokaColors.neonPurple, i / (barCount - 1))!
+          .withOpacity((0.28 + 0.52 * activity) * (1 - 0.6 * err));
+      canvas.drawLine(Offset(x, c.dy - h / 2), Offset(x, c.dy + h / 2), barPaint);
+    }
   }
 
   void _aura(Canvas canvas, Offset c, double full, _Palette pal) {
