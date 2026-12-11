@@ -1714,7 +1714,10 @@
 @media (min-width: 901px) {
   .departments {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+    /* Tiles keep a shelf's size even when a store has one department:
+       stretching two tiles across a desktop made 580px postcards. */
+    grid-template-columns: repeat(auto-fit, minmax(118px, 168px));
+    justify-content: start;
     overflow: visible;
     scroll-snap-type: none;
   }
