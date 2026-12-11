@@ -14,7 +14,8 @@ import logging
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.permissions import Permission, require_permission
@@ -244,3 +245,50 @@ async def delete_conversation(
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     return {"deleted": True, "id": conversation_id}
+
+
+class JarvisSpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    language: str = Field(default="english", max_length=32)
+
+
+def _trim_for_tts(text: str, max_chars: int = 500) -> str:
+    cleaned = " ".join(text.split())
+    if len(cleaned) <= max_chars:
+        return cleaned
+    window = cleaned[:max_chars]
+    for sep in (". ", "! ", "? "):
+        idx = window.rfind(sep)
+        if idx >= max_chars // 2:
+            return window[: idx + 1].strip()
+    space = window.rfind(" ")
+    if space >= max_chars // 2:
+        return window[:space].strip() + "..."
+    return window.strip()
+
+
+@router.post("/stt/transcribe")
+async def zeno_stt_transcribe(
+    file: UploadFile = File(...),
+    language: str = Form("english"),
+    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    _enabled: None = Depends(require_enabled),
+):
+    """Speech-to-text for Jarvis voice input, reusing the platform Whisper router."""
+    from api.routers import stt as stt_router
+
+    return await stt_router.transcribe(file=file, language=language, _user={"id": admin.id})
+
+
+@router.post("/tts/speak")
+async def zeno_tts_speak(
+    body: JarvisSpeakRequest,
+    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    _enabled: None = Depends(require_enabled),
+):
+    """Text-to-speech for Jarvis answers, reusing the platform hybrid TTS router."""
+    from api.routers import tts as tts_router
+
+    trimmed = _trim_for_tts(body.text, max_chars=tts_router.MAX_CHARS)
+    req = tts_router.TtsRequest(text=trimmed, language=body.language)
+    return await tts_router.speak(body=req, _user={"id": admin.id})

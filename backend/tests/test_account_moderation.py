@@ -293,3 +293,38 @@ class TestRecord:
         assert expired == "active"
         assert pending == "suspended"
         assert forever == "suspended"
+
+
+@pytest.mark.asyncio
+class TestBanAndFilter:
+    async def test_ban_endpoint_permanently_suspends_and_filters_user_list(self, client):
+        admin = await _user(admin=True)
+        target = await _user()
+        other = await _user()
+
+        r = await client.post(
+            f"/admin/users/{target.id}/ban",
+            json={"reason": "Repeated marketplace fraud", "expected_version": 0},
+            headers=_auth(admin.id),
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert data["status"] == "suspended"
+        assert data["suspended_until"] is None
+
+        login_resp = await client.post("/auth/login", json={"phone": target.phone, "password": PASSWORD})
+        assert login_resp.status_code == 403
+
+        suspended_list = await client.get("/admin/users?account_status=suspended", headers=_auth(admin.id))
+        assert suspended_list.status_code == 200, suspended_list.text
+        suspended_ids = {u["id"]: u for u in suspended_list.json()}
+        assert target.id in suspended_ids
+        assert suspended_ids[target.id]["account_status"] == "suspended"
+        assert suspended_ids[target.id]["suspended_until"] is None
+        assert other.id not in suspended_ids
+
+        active_list = await client.get("/admin/users?account_status=active", headers=_auth(admin.id))
+        assert active_list.status_code == 200
+        active_ids = {u["id"] for u in active_list.json()}
+        assert target.id not in active_ids
+        assert other.id in active_ids

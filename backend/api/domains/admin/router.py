@@ -12,7 +12,7 @@ import logging
 import time
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Optional, Sequence
+from typing import Literal, Optional, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -36,6 +36,7 @@ from api.models.store import Store
 from api.models.store_billing import StorePayment
 from api.models.subscription import SubscriptionPayment
 from api.models.zetupay import ZetuPayPayment, ZetuPayStatus
+from api.core import account_status
 from api.core.audit import record_audit
 from api.core.client_ip import client_ip_or_none
 from api.core.money import money_decimal
@@ -844,8 +845,15 @@ async def admin_stores(
     }
 
 
-def _user_item(user: User) -> dict:
+def _user_item(user: User, now: Optional[datetime] = None) -> dict:
     score = user.trust_score if user.trust_score is not None else 100
+    ref_now = now or datetime.utcnow()
+    eff_status = account_status.effective_status(
+        getattr(user, "account_status", None),
+        getattr(user, "suspended_until", None),
+        ref_now,
+    )
+    suspended_until = getattr(user, "suspended_until", None)
     return {
         "id": user.id,
         "name": user.name,
@@ -856,6 +864,8 @@ def _user_item(user: User) -> dict:
         "trust_score": score,
         "trust_band": trust_band(score),
         "is_flagged": bool(user.is_flagged),
+        "account_status": eff_status,
+        "suspended_until": _iso(suspended_until) if eff_status == "suspended" else None,
         "completed_deals": int(user.completed_deals or 0),
         "rating": user.rating,
         "created_at": _iso(user.created_at),
@@ -871,10 +881,12 @@ async def list_users(
     is_admin: Optional[bool] = None,
     account_type: Optional[AccountType] = None,
     flagged_only: bool = False,
+    account_status_filter: Optional[Literal["active", "restricted", "suspended"]] = Query(None, alias="account_status"),
     admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db),
 ):
     """User directory. X-Total-Count is the filtered total, not the page size."""
+    now = datetime.utcnow()
     conditions = []
     if search and search.strip():
         term = f"%{search.strip()}%"
@@ -892,6 +904,17 @@ async def list_users(
         conditions.append(User.account_type == account_type)
     if flagged_only:
         conditions.append(User.is_flagged == True)  # noqa: E712
+    if account_status_filter == "suspended":
+        conditions.append(User.account_status == "suspended")
+        conditions.append(or_(User.suspended_until.is_(None), User.suspended_until > now))
+    elif account_status_filter == "restricted":
+        conditions.append(User.account_status == "restricted")
+    elif account_status_filter == "active":
+        conditions.append(or_(
+            User.account_status.is_(None),
+            User.account_status == "active",
+            (User.account_status == "suspended") & User.suspended_until.is_not(None) & (User.suspended_until <= now),
+        ))
 
     total = int((await db.execute(
         select(func.count(User.id)).where(*conditions)
@@ -902,7 +925,7 @@ async def list_users(
         .limit(limit).offset(offset)
     )).scalars().all()
     response.headers["X-Total-Count"] = str(total)
-    return [_user_item(user) for user in rows]
+    return [_user_item(user, now) for user in rows]
 
 
 def _validated_choices(values, allowed: Sequence[str], label: str) -> Optional[list[str]]:

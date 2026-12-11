@@ -233,3 +233,21 @@ async def test_market_intelligence_is_admin_only(client, market):
         assert r.status_code == 403, path
     r = await client.post("/admin/intelligence/market/anomalies/scan", headers=_h(market["v1"]))
     assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_market_overview_returns_window_kpis_and_is_admin_only(client, market):
+    forbidden = await client.get("/admin/intelligence/market/overview", headers=_h(market["v1"]))
+    assert forbidden.status_code == 403
+
+    r = await client.get("/admin/intelligence/market/overview?window_days=7", headers=_h(market["admin"]))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    expected_keys = {
+        "window", "live_listings", "new_listings", "deals_agreed",
+        "deals_completed", "gmv_kes", "avg_deal_kes", "disputes_opened",
+        "active_stores", "generated_at",
+    }
+    assert expected_keys <= set(body)
+    assert body["window"]["days"] == 7
+    assert body["live_listings"] >= 2
