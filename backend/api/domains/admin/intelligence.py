@@ -175,7 +175,7 @@ async def market_overview(
     days = max(1, int((end - start).total_seconds() // 86400) or 1)
 
     live_listings = int((await db.execute(
-        select(func.count(Listing.id)).where(Listing.status == ListingStatus.ACTIVE)
+        select(func.count(Listing.id)).where(Listing.status == ListingStatus.active)
     )).scalar() or 0)
 
     new_listings = int((await db.execute(
@@ -194,7 +194,7 @@ async def market_overview(
         if st not in ("negotiating", "cancelled", None):
             deals_agreed += 1
             gmv_kes += float(price or 0)
-        if st == DealStatus.RELEASED.value:
+        if st == DealStatus.released.value:
             deals_completed += 1
 
     disputes_opened = int((await db.execute(

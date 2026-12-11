@@ -290,5 +290,5 @@ async def zeno_tts_speak(
     from api.routers import tts as tts_router
 
     trimmed = _trim_for_tts(body.text, max_chars=tts_router.MAX_CHARS)
-    req = tts_router.SpeakRequest(text=trimmed, language=body.language)
-    return await tts_router.speak(req=req, _user={"id": admin.id})
+    req = tts_router.TtsRequest(text=trimmed, language=body.language)
+    return await tts_router.speak(body=req, _user={"id": admin.id})

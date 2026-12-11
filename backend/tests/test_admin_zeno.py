@@ -673,3 +673,59 @@ async def test_legacy_admin_assistant_endpoint_still_exists():
     paths = app.openapi()["paths"]
     assert "/admin/assistant/ask" in paths
     assert "/admin/zeno/chat" in paths
+
+
+def test_trim_for_tts_respects_sentence_boundaries():
+    from api.domains.admin_zeno.router import _trim_for_tts
+
+    short = "Revenue rose 12%."
+    assert _trim_for_tts(short, max_chars=100) == short
+
+    long_text = "First sentence is clear. Second sentence is also clear. Third sentence pushes over the limit here."
+    trimmed = _trim_for_tts(long_text, max_chars=65)
+    assert len(trimmed) <= 65
+    assert trimmed.endswith(".")
+
+
+async def test_stt_and_tts_require_admin_and_delegate_cleanly(client, actors, monkeypatch):
+    from fastapi.responses import Response
+    from api.routers import stt as stt_router
+    from api.routers import tts as tts_router
+
+    r_unauth_stt = await client.post("/admin/zeno/stt/transcribe", files={"file": ("q.webm", b"audio", "audio/webm")})
+    assert r_unauth_stt.status_code in (401, 403)
+
+    r_buyer_tts = await client.post(
+        "/admin/zeno/tts/speak",
+        headers=_h(actors["buyer"].id),
+        json={"text": "Hello Jarvis", "language": "english"},
+    )
+    assert r_buyer_tts.status_code == 403
+
+    async def fake_transcribe(file, language="english", _user=None):
+        return {"text": "How are escrow deals doing?", "language": language}
+
+    async def fake_speak(body, _user=None):
+        return Response(content=b"ID3fake-mp3", media_type="audio/mpeg")
+
+    monkeypatch.setattr(stt_router, "transcribe", fake_transcribe)
+    monkeypatch.setattr(tts_router, "speak", fake_speak)
+
+    stt_resp = await client.post(
+        "/admin/zeno/stt/transcribe",
+        headers=_h(actors["admin"].id),
+        files={"file": ("q.webm", b"webmbytes", "audio/webm")},
+        data={"language": "swahili"},
+    )
+    assert stt_resp.status_code == 200, stt_resp.text
+    assert stt_resp.json()["text"] == "How are escrow deals doing?"
+    assert stt_resp.json()["language"] == "swahili"
+
+    tts_resp = await client.post(
+        "/admin/zeno/tts/speak",
+        headers=_h(actors["admin"].id),
+        json={"text": "Escrow volume is healthy.", "language": "english"},
+    )
+    assert tts_resp.status_code == 200, tts_resp.text
+    assert tts_resp.headers["content-type"].startswith("audio/mpeg")
+    assert tts_resp.content == b"ID3fake-mp3"
