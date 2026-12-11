@@ -154,6 +154,75 @@ def _market_range(from_raw: Optional[str], to_raw: Optional[str]) -> tuple[Optio
     return start, end
 
 
+@router.get("/intelligence/market/overview")
+async def market_overview(
+    window_days: int = Query(7, ge=1, le=90),
+    from_: Optional[str] = Query(None, alias="from"),
+    to: Optional[str] = Query(None),
+    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Window-level marketplace KPIs: live supply, new listings, deals, GMV, disputes, and stores."""
+    from api.database import Deal, DealStatus, Listing, ListingStatus
+    from api.models.dispute import DisputeCase
+    from api.models.store import Store
+
+    now = datetime.utcnow()
+    start, end = _market_range(from_, to)
+    if start is None or end is None:
+        end = now
+        start = now - timedelta(days=window_days)
+    days = max(1, int((end - start).total_seconds() // 86400) or 1)
+
+    live_listings = int((await db.execute(
+        select(func.count(Listing.id)).where(Listing.status == ListingStatus.ACTIVE)
+    )).scalar() or 0)
+
+    new_listings = int((await db.execute(
+        select(func.count(Listing.id)).where(Listing.created_at >= start, Listing.created_at < end)
+    )).scalar() or 0)
+
+    deal_rows = (await db.execute(
+        select(Deal.agreed_price, Deal.status).where(Deal.created_at >= start, Deal.created_at < end)
+    )).all()
+
+    deals_agreed = 0
+    deals_completed = 0
+    gmv_kes = 0.0
+    for price, status in deal_rows:
+        st = getattr(status, "value", status)
+        if st not in ("negotiating", "cancelled", None):
+            deals_agreed += 1
+            gmv_kes += float(price or 0)
+        if st == DealStatus.RELEASED.value:
+            deals_completed += 1
+
+    disputes_opened = int((await db.execute(
+        select(func.count(DisputeCase.id)).where(DisputeCase.created_at >= start, DisputeCase.created_at < end)
+    )).scalar() or 0)
+
+    active_stores = int((await db.execute(
+        select(func.count(Store.id)).where(Store.deleted_at.is_(None))
+    )).scalar() or 0)
+
+    return {
+        "window": {
+            "start": intelligence.iso(start),
+            "end": intelligence.iso(end),
+            "days": days,
+        },
+        "live_listings": live_listings,
+        "new_listings": new_listings,
+        "deals_agreed": deals_agreed,
+        "deals_completed": deals_completed,
+        "gmv_kes": round(gmv_kes, 2),
+        "avg_deal_kes": round(gmv_kes / deals_agreed, 2) if deals_agreed > 0 else None,
+        "disputes_opened": disputes_opened,
+        "active_stores": active_stores,
+        "generated_at": intelligence.iso(now),
+    }
+
+
 @router.get("/intelligence/market/rankings")
 async def market_rankings(
     window_days: int = Query(7, ge=1, le=90),

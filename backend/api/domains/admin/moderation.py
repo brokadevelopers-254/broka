@@ -209,3 +209,19 @@ async def reinstate_user(
         db, user, admin, action="reinstated", new_status="active",
         suspended_until=None, body=body,
     )
+
+
+@router.post("/users/{user_id}/ban")
+async def ban_user(
+    user_id: str,
+    body: RestrictIn,
+    admin: User = Depends(require_permission(Permission.MANAGE_ACCOUNT_STATUS)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Permanently ban (suspend without expiry) an account."""
+    user = await _target(db, user_id, admin)
+    _expect_version(user, body.expected_version)
+    return await _apply(
+        db, user, admin, action="suspended", new_status="suspended",
+        suspended_until=None, body=body,
+    )
