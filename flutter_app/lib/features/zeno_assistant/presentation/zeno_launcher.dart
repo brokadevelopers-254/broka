@@ -146,7 +146,7 @@ class _ZenoLauncherState extends State<ZenoLauncher> with SingleTickerProviderSt
 
   bool _shown(BuildContext context) {
     if (ApiService.currentUserId == null || !ZenoLauncherPrefs.enabled.value) return false;
-    if (_s.isActive || _s.tour.phase == ZenoTourPhase.welcome ||
+    if (_s.isActive || _s.selectorOpen || _s.tour.phase == ZenoTourPhase.welcome ||
         _s.tour.phase == ZenoTourPhase.language) return false;
     if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
     return ZenoLauncher.allowedOver(_s.routes.top);
@@ -162,15 +162,10 @@ class _ZenoLauncherState extends State<ZenoLauncher> with SingleTickerProviderSt
     return Offset(x, y);
   }
 
-  void _talk(Size box, Offset at) {
+  void _openSelector(Size box, Offset at) {
     HapticFeedback.mediumImpact();
     final c = at + const Offset(ZenoLauncher.size / 2, ZenoLauncher.size / 2);
-    _s.start(from: Alignment(c.dx / box.width * 2 - 1, c.dy / box.height * 2 - 1));
-  }
-
-  void _openChat() {
-    HapticFeedback.selectionClick();
-    _s.routes.navigator?.pushNamed('/zeno');
+    _s.openSelector(from: Alignment(c.dx / box.width * 2 - 1, c.dy / box.height * 2 - 1));
   }
 
   @override
@@ -203,15 +198,14 @@ class _ZenoLauncherState extends State<ZenoLauncher> with SingleTickerProviderSt
                 : Semantics(
                   key: const ValueKey('on'),
                   button: true,
-                  label: 'Talk to Zeno',
-                  hint: 'Hold to type to Zeno instead',
+                  label: 'Open Zeno',
+                  hint: 'Tap to choose Voice Mode or Text Mode',
                   child: Tooltip(
-                    message: 'Talk to Zeno',
+                    message: 'Zeno',
                     child: GestureDetector(
                       key: const Key('zeno-launcher'),
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => _talk(box, at),
-                      onLongPress: _openChat,
+                      onTap: () => _openSelector(box, at),
                       onTapDown: (_) => _press.forward(),
                       onTapUp: (_) => _press.reverse(),
                       onTapCancel: () => _press.reverse(),

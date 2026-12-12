@@ -162,6 +162,12 @@ def _refusal(feature: str, plan: Optional[PremiumPlan], sub: Optional[Subscripti
                    f"{title} is part of every BROKA plan, from {up.name} at "
                    f"KES {up.monthly_price} a month.")
         code = "ALLOWANCE_USED"
+    elif spent and feature in Feature.DAILY:
+        message = (f"You've used today's {FREE_TRIAL.get(feature, 0)} free {many}. "
+                   "They renew at midnight"
+                   + (f" - or move to BROKA {up.name} for {up.allowance(feature)} a day, from "
+                      f"KES {up.monthly_price}." if up else "."))
+        code = "ALLOWANCE_USED"
     elif spent:
         every = "a day" if feature in Feature.DAILY else "a month"
         message = (f"You've used your free {many}. "
@@ -235,7 +241,8 @@ async def _allowance(db: AsyncSession, user_id: str, feature: str, now: datetime
         if feature in Feature.TRIAL_ONLY:
             return sub, plan, None, None
         return sub, plan, plan.allowance(feature), _period(feature, sub, now)
-    return None, None, FREE_TRIAL.get(feature, 0), "trial"
+    key = day_key(now) if feature in Feature.DAILY else "trial"
+    return None, None, FREE_TRIAL.get(feature, 0), key
 
 
 async def consume(db: AsyncSession, user_id: str, feature: str, n: int = 1) -> None:
@@ -373,7 +380,7 @@ async def summary(db: AsyncSession, user_id: str) -> dict:
                 "usage": {}, "trial": {}}
     sub = await active_subscription(db, user_id, now)
     plan = plan_of(sub)
-    keys = {f: (_period(f, sub, now) if plan else "trial")
+    keys = {f: (_period(f, sub, now) if plan else (day_key(now) if f in Feature.DAILY else "trial"))
             for f in Feature.COUNTED + Feature.TRIAL_ONLY}
     rows = (await db.execute(select(FeatureUsage.feature, FeatureUsage.period_key, FeatureUsage.used)
                              .where(FeatureUsage.user_id == user_id))).all()
@@ -383,7 +390,7 @@ async def summary(db: AsyncSession, user_id: str) -> dict:
         allowance = plan.allowance(feature) if plan else FREE_TRIAL.get(feature, 0)
         spent = used.get(feature, 0)
         out = {"allowance": allowance, "used": spent, "left": max(0, allowance - spent)}
-        if plan and feature in Feature.DAILY:
+        if feature in Feature.DAILY:
             out["per"] = "day"
             out["renews_at"] = day_renews_at(now).isoformat()
         return out

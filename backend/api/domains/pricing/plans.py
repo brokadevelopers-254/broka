@@ -227,7 +227,7 @@ PREMIUM_BY_ID: dict[str, PremiumPlan] = {p.id: p for p in PREMIUM_PLANS}
 #     the questions asked about a listing.
 FREE_TRIAL: dict[str, int] = {
     "ai_covers": 1, "ai_descriptions": 1,
-    "voice_requests": 3, "agent_tries": 3, "zeno_insights": 3,
+    "voice_requests": 10, "agent_tries": 3, "zeno_insights": 3,
 }
 
 
