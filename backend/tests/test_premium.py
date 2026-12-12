@@ -453,6 +453,37 @@ class TestVoiceMode:
         assert await _voice_used(user.id, entitlements.day_key(datetime.utcnow())) == 10
 
     @pytest.mark.asyncio
+    async def test_a_turn_racing_the_days_first_is_not_refused(self, premium_on):
+        # CI on PostgreSQL, 2026-12-12: twelve turns at once got 9 answers,
+        # not 10. One turn's guarded UPDATE found no row for the day; another
+        # turn then made it, and this one saw the row and refused, with nine
+        # of ten left. Played here in that order, on any database.
+        user, _ = await _user()
+        key = entitlements.day_key(datetime.utcnow())
+        async with AsyncSessionLocal() as db:
+            real_execute = db.execute
+            raced = False
+
+            async def execute(statement, *args, **kwargs):
+                nonlocal raced
+                result = await real_execute(statement, *args, **kwargs)
+                if not raced and getattr(statement, "is_update", False):
+                    raced = True
+                    # Nothing is pending: this only lets SQLite's single
+                    # writer make way for the other turn, as Postgres would.
+                    await db.commit()
+                    async with AsyncSessionLocal() as other:
+                        other.add(FeatureUsage(user_id=user.id, feature=Feature.VOICE,
+                                               period_key=key, used=1, updated_at=datetime.utcnow()))
+                        await other.commit()
+                return result
+
+            db.execute = execute
+            assert await entitlements.consume(db, user.id, Feature.VOICE) == key
+        assert raced
+        assert await _voice_used(user.id, key) == 2
+
+    @pytest.mark.asyncio
     async def test_concurrent_requests_over_http_stop_at_ten(self, client, premium_on, monkeypatch):
         monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn",
                             AsyncMock(return_value={"reply": "Sawa", "action": None, "source": "model"}))

@@ -227,11 +227,21 @@ async def _add(db: AsyncSession, user_id: str, feature: str, key: str, n: int, l
     if (await db.execute(guarded)).rowcount:
         await db.commit()
         return True
+    if n > limit:
+        return False
     exists = (await db.execute(select(FeatureUsage.id).where(
         FeatureUsage.user_id == user_id, FeatureUsage.feature == feature,
         FeatureUsage.period_key == key))).scalar()
-    if exists or n > limit:
-        return False
+    if exists:
+        # The row may be newer than the guard's miss: another request's
+        # first use of the period made it in between. Refusing on its mere
+        # existence turned a free account's ninth-of-ten voice turn away
+        # (CI on PostgreSQL, twelve turns at once: nine answered). The guard
+        # decides again, now that there is a row for it to judge.
+        ok = bool((await db.execute(guarded)).rowcount)
+        if ok:
+            await db.commit()
+        return ok
     try:
         async with db.begin_nested():
             db.add(FeatureUsage(user_id=user_id, feature=feature, period_key=key, used=n, updated_at=now))
