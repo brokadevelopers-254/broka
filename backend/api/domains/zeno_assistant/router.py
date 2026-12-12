@@ -14,6 +14,7 @@ photo, as a conversation (autolist.py): POST /zeno/listing-draft/autolist,
 """
 from __future__ import annotations
 
+import logging
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -30,6 +31,7 @@ from api.security import get_current_user
 from . import autolist, listing_context, selling, service
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 # The app sends its whole transcript; the model reads the last 12 entries.
 _HISTORY_KEEP = 40
@@ -149,24 +151,44 @@ async def assistant_turn(
     admission = None
     if access == listing_context.VISIBLE and not service.is_free_turn(body.message, body.history, image):
         admission = await zeno_sessions.admit_listing(db, uid, listing_id)
+    voice_period = None
     if body.mode == "voice":
         # Voice mode is premium (PRICING.md). The microphone streams from
         # the phone straight to the speech provider, where BROKA cannot
         # count it; each spoken turn reaches this endpoint, so the turn is
-        # what the plan's voice requests count. Typed turns stay free.
+        # what the plan's voice requests count - one request however many
+        # model calls answer it. Typed turns stay free.
         from api.domains.premium import entitlements
         try:
-            await entitlements.consume(db, uid, entitlements.Feature.VOICE)
+            voice_period = await entitlements.consume(db, uid, entitlements.Feature.VOICE)
         except HTTPException:
             # Refused: the session this turn opened was not used.
             await zeno_sessions.release(db, admission)
             raise
-    if persist:
-        from . import persistence as _persistence
 
-        await _persistence.append_turn(db, uid, sticky_mode, listing_id, "user", body.message,
-                                       sticky_client_id)
+    given_back = False
+
+    async def give_back() -> None:
+        # Nothing came of this turn: the session it opened and the voice
+        # request it spent are returned - once, though a fallback answer
+        # that then fails to be stored reaches here twice. A voice request
+        # used to be kept whatever happened: a model that failed, or
+        # answered with its fallback, cost one of the day's turns for no
+        # answer.
+        nonlocal given_back
+        if given_back:
+            return
+        given_back = True
+        await zeno_sessions.release(db, admission)
+        if voice_period is not None:
+            await _release_voice(db, uid, voice_period)
+
     try:
+        if persist:
+            from . import persistence as _persistence
+
+            await _persistence.append_turn(db, uid, sticky_mode, listing_id, "user", body.message,
+                                           sticky_client_id)
         turn = await service.assistant_turn(
             db=db,
             user_id=uid,
@@ -177,24 +199,47 @@ async def assistant_turn(
             listing_id=listing_id,
             image_base64=image,
         )
-    except Exception:
-        await zeno_sessions.release(db, admission)
-        raise
-    if isinstance(turn, dict) and turn.get("source") == "fallback":
-        # No model answered ("Sorry, that wasn't successful"): the user got
-        # nothing for the session this turn opened, so it is given back.
-        await zeno_sessions.release(db, admission)
-    if persist:
-        from . import persistence as _persistence
+        if isinstance(turn, dict) and turn.get("source") == "fallback":
+            # No model answered ("Sorry, that wasn't successful"): the user
+            # got nothing for what this turn took, so it is given back.
+            await give_back()
+        if persist:
+            from . import persistence as _persistence
 
-        reply_text = ""
-        try:
-            reply_text = str(turn.get("reply", ""))
-        except Exception:
             reply_text = ""
-        await _persistence.append_turn(db, uid, sticky_mode, listing_id, "assistant", reply_text,
-                                       None)
+            try:
+                reply_text = str(turn.get("reply", ""))
+            except Exception:
+                reply_text = ""
+            await _persistence.append_turn(db, uid, sticky_mode, listing_id, "assistant", reply_text,
+                                           None)
+    except Exception:
+        # Before the answer reached the user (the reply may have been made
+        # and then not stored): the app shows a failure, so nothing is kept.
+        await give_back()
+        raise
     return turn
+
+
+async def _release_voice(db: AsyncSession, user_id: str, period: str) -> None:
+    """The voice request a failed turn spent, back to the day it came out of.
+    Never raises: it runs on the way out of a failed turn, whose own error is
+    the one to report - and the failure may have left the transaction
+    unusable, which a rollback clears."""
+    from api.domains.premium import entitlements
+
+    for attempt in (1, 2):
+        try:
+            await entitlements.release(db, user_id, entitlements.Feature.VOICE, key=period)
+            return
+        except Exception as exc:
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+            if attempt == 2:
+                logger.warning("[zeno_assistant] could not give back a voice request (%s): %s",
+                               period, type(exc).__name__)
 
 
 class EscrowGuideTurnIn(BaseModel):

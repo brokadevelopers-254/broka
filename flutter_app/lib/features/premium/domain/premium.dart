@@ -124,13 +124,25 @@ class PremiumPlan {
 }
 
 class Allowance {
-  const Allowance({required this.allowance, required this.used, required this.left});
+  const Allowance({required this.allowance, required this.used, required this.left, this.per, this.renewsAt});
   final int allowance;
   final int used;
   final int left;
 
-  factory Allowance.fromJson(Map<String, dynamic> j) =>
-      Allowance(allowance: _int(j['allowance']), used: _int(j['used']), left: _int(j['left']));
+  /// 'day' for an allowance that renews every day - voice requests, with a
+  /// plan or without - and null for one counted by the plan month or once.
+  final String? per;
+
+  /// When a daily allowance starts again: midnight in Kenya.
+  final DateTime? renewsAt;
+
+  factory Allowance.fromJson(Map<String, dynamic> j) => Allowance(
+        allowance: _int(j['allowance']),
+        used: _int(j['used']),
+        left: _int(j['left']),
+        per: j['per'] as String?,
+        renewsAt: PremiumStatus._date(j['renews_at']),
+      );
 }
 
 /// GET /premium/me.

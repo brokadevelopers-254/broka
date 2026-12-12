@@ -923,7 +923,7 @@ void main() {
       await letTeardownFinish(tester);
     });
 
-    testWidgets('voice without a plan: Zeno says why in words, and stops listening', (tester) async {
+    testWidgets('voice without a plan: Zeno says why in words, stops listening, and offers Text Mode', (tester) async {
       // The server refuses a spoken turn with a 402 (premium/entitlements.py).
       // It used to read as "I couldn't reach Zeno", and the microphone
       // stayed open for every next sentence to be refused the same way.
@@ -944,8 +944,31 @@ void main() {
       expect(find.textContaining("couldn't reach Zeno"), findsNothing);
       expect(mic.running, isFalse);
       expect(session.isActive, isTrue, reason: 'the answer stays on screen to read');
-      await tester.tap(find.byTooltip('End Zeno'));
+      // 2026-12-11: the full view stays up to say so, with the way on -
+      // typing is never refused for it.
+      expect(session.expanded && session.voiceUsedUp, isTrue);
+      expect(find.byKey(const Key('zeno-voice-text-mode')), findsOneWidget);
+      expect(find.text('Voice renews at midnight'), findsOneWidget);
+      await tester.tap(find.byTooltip('End voice'));
       await run(tester, const Duration(milliseconds: 600));
+      expect(session.isActive, isFalse);
+    });
+
+    testWidgets("in the Zeno tab, voice mode's keyboard is the tab's own composer, as before", (tester) async {
+      answer('Hi!');
+      await tester.pumpWidget(app(home: ZenoScreen(animateBackground: false, voiceService: fakeVoice())));
+      await run(tester, const Duration(milliseconds: 400));
+      await tester.tap(find.byIcon(Icons.mic_none_rounded));
+      await run(tester, const Duration(milliseconds: 900));
+      expect(mic.running, isTrue);
+      await tester.tap(find.text('Tap to show keyboard'));
+      await letTeardownFinish(tester);
+      await run(tester, const Duration(milliseconds: 900));
+      expect(mic.running, isFalse);
+      expect(session.isActive, isFalse);
+      expect(find.byKey(const Key('zeno-text-chat')), findsNothing, reason: 'not a second chat over the first');
+      final composer = tester.widget<TextField>(find.byKey(const Key('zeno-composer')));
+      expect(composer.focusNode!.hasFocus, isTrue);
     });
 
     testWidgets('a long silence over a screen Zeno opened: it checks in, then stops the microphone',
@@ -1173,6 +1196,314 @@ void main() {
     });
   });
 
+  // 2026-12-11: BROKA's own voice screen - the halo orb, the status capsule,
+  // the tray of controls - and what must not move on it.
+  group('voice mode, as BROKA draws it', () {
+    late FakeSocket socket;
+    late FakeRecorder mic;
+    const plain = Scaffold(body: Center(child: Text('Home')));
+    final orb = find.byKey(const Key('zeno-voice-orb'));
+    final tray = find.byKey(const Key('zeno-voice-controls'));
+
+    Future<void> letTeardownFinish(WidgetTester tester) async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await run(tester, const Duration(milliseconds: 200));
+    }
+
+    RealtimeSttProvider fakeVoice({bool permitted = true}) {
+      socket = FakeSocket();
+      mic = FakeRecorder(permitted: permitted);
+      var first = true;
+      return DeepgramSttService(
+        microphone: MicrophoneSource(recorder: mic),
+        fetchToken: () async => 't',
+        connect: (_, __) {
+          if (!first) socket = FakeSocket();
+          first = false;
+          return socket;
+        },
+      );
+    }
+
+    Future<void> openVoice(WidgetTester tester, {RealtimeSttProvider? service}) async {
+      await session.start(service: service ?? fakeVoice(), muted: true);
+      await run(tester, const Duration(milliseconds: 900));
+    }
+
+    Future<void> say(WidgetTester tester, String words, {Duration then = const Duration(seconds: 2)}) async {
+      socket.emit(deepgramResults(words, isFinal: true, speechFinal: true));
+      await run(tester, then);
+    }
+
+    testWidgets('the orb and the controls keep their place and size: listening, hearing, thinking, speaking, paused',
+        (tester) async {
+      setFakeRoute((uri) => uri.path == '/zeno/assistant/turn'
+          ? const FakeResponse({'reply': 'About 850K to 950K. Want me to find you one?', 'action': null},
+              delay: Duration(seconds: 4))
+          : null);
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester);
+      final pause = find.byKey(const Key('zeno-voice-pause'));
+      final end = find.byKey(const Key('zeno-voice-end'));
+      final seen = <String, List<Rect>>{};
+      void note(String state) =>
+          seen[state] = [tester.getRect(orb), tester.getRect(tray), tester.getRect(pause), tester.getRect(end)];
+
+      expect(find.text('Zeno is listening…'), findsOneWidget);
+      expect(find.text('Try saying'), findsOneWidget);
+      note('listening');
+
+      socket.emit(deepgramResults(
+          'what is a fair price for a 2014 toyota axio with low mileage that was imported last year and has '
+          'had one owner since then in nairobi',
+          isFinal: false));
+      await run(tester, const Duration(milliseconds: 300));
+      note('hearing a long sentence');
+
+      await say(tester, 'what is a fair price for a 2014 axio', then: const Duration(milliseconds: 1500));
+      expect(session.thinking, isTrue);
+      expect(find.text('Zeno is thinking…'), findsOneWidget);
+      note('thinking');
+
+      await run(tester, const Duration(seconds: 4));
+      expect(find.text('About 850K to 950K. Want me to find you one?'), findsOneWidget);
+      session.voice!.setZenoSpeaking(true);
+      await run(tester, const Duration(milliseconds: 400));
+      expect(find.text('Zeno is speaking…'), findsOneWidget);
+      expect(find.text('Tap to interrupt'), findsOneWidget);
+      note('speaking');
+      session.voice!.setZenoSpeaking(false);
+
+      await tester.tap(find.byTooltip('Pause voice'));
+      await letTeardownFinish(tester);
+      await run(tester, const Duration(milliseconds: 600));
+      expect(find.text('Resume'), findsOneWidget);
+      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget, reason: "Resume's play symbol");
+      expect(find.text('Paused'), findsWidgets);
+      note('paused');
+
+      final first = seen['listening']!;
+      for (final MapEntry(key: state, value: rects) in seen.entries) {
+        expect(rects[0], first[0], reason: 'the orb moved or changed size while $state');
+        expect(rects[1], first[1], reason: 'the controls moved while $state');
+        expect(rects[2], first[2], reason: 'Pause/Resume moved while $state');
+        expect(rects[3], first[3], reason: 'End moved while $state');
+      }
+
+      await tester.tap(find.byTooltip('Resume listening'));
+      await letTeardownFinish(tester);
+      await run(tester, const Duration(milliseconds: 900));
+      expect(mic.running, isTrue);
+      expect(tester.getRect(pause), first[2], reason: 'and back again, in the same circle');
+
+      await tester.tap(find.byTooltip('End voice'));
+      await letTeardownFinish(tester);
+      await run(tester, const Duration(milliseconds: 900));
+      expect(session.isActive, isFalse, reason: 'End ends the session');
+      expect(mic.running, isFalse);
+      expect(orb, findsNothing);
+    });
+
+    testWidgets("BROKA's mark at the top, and no telephone anywhere", (tester) async {
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester);
+      expect(find.text('BROKA'), findsOneWidget);
+      expect(find.text('INTELLIGENT COMMERCE'), findsOneWidget);
+      expect(find.image(const AssetImage('assets/images/broka_icon.png')), findsOneWidget,
+          reason: "BROKA's own mark, not a drawn stand-in");
+      expect(find.byTooltip('Voice settings'), findsOneWidget);
+      expect(find.byTooltip('Minimize Zeno'), findsOneWidget);
+      for (final phone in const [
+        Icons.call, Icons.call_rounded, Icons.call_end, Icons.call_end_rounded, Icons.phone,
+        Icons.phone_rounded, Icons.phone_in_talk_rounded, Icons.local_phone_rounded,
+      ]) {
+        expect(find.byIcon(phone), findsNothing);
+      }
+      expect(find.textContaining('Kimi'), findsNothing);
+      expect(find.text('End'), findsOneWidget);
+      // The chevron minimises: the session goes on, listening, in its pill.
+      await tester.tap(find.byTooltip('Minimize Zeno'));
+      await run(tester, const Duration(milliseconds: 900));
+      expect(session.docked, isTrue);
+      expect(mic.running, isTrue);
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    testWidgets("captions and Zeno's voice are in the settings, and still work", (tester) async {
+      answer('Hi! What can I find for you?');
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester);
+      await say(tester, 'hi zeno');
+      expect(find.text('Hi! What can I find for you?'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Voice settings'));
+      await run(tester, const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('zeno-voice-settings')), findsOneWidget);
+      Finder toggle(String key) => find.descendant(of: find.byKey(Key(key)), matching: find.byType(Switch));
+
+      await tester.tap(toggle('zeno-voice-captions-switch'));
+      await run(tester, const Duration(milliseconds: 500));
+      expect(find.text('Hi! What can I find for you?'), findsNothing, reason: 'captions off');
+      expect(orb, findsOneWidget);
+
+      expect(session.muted, isTrue);
+      await tester.tap(toggle('zeno-voice-sound-switch'));
+      await run(tester, const Duration(milliseconds: 300));
+      expect(session.muted, isFalse, reason: "Zeno's voice on");
+      await tester.tap(toggle('zeno-voice-sound-switch'));
+      await run(tester, const Duration(milliseconds: 300));
+      expect(session.muted, isTrue);
+
+      await tester.tap(toggle('zeno-voice-captions-switch'));
+      await run(tester, const Duration(milliseconds: 500));
+      expect(find.text('Hi! What can I find for you?'), findsOneWidget, reason: 'captions back');
+      // A tap anywhere else puts the settings away.
+      await tester.tapAt(const Offset(40, 300));
+      await run(tester, const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('zeno-voice-settings')), findsNothing);
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    testWidgets('the keyboard stops the microphone first, and the conversation goes on in Text Mode', (tester) async {
+      answer('Sure - what kind of phone?');
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester);
+      await say(tester, 'find me a phone');
+      expect(mic.running, isTrue);
+
+      await tester.tap(find.text('Tap to show keyboard'));
+      await letTeardownFinish(tester);
+      await run(tester, const Duration(seconds: 1));
+      expect(mic.running, isFalse, reason: 'it would take what is said while typing');
+      expect(session.chatting && session.textMode, isTrue);
+      expect(find.byKey(const Key('zeno-text-chat')), findsOneWidget);
+      expect(find.text('find me a phone'), findsOneWidget, reason: 'the conversation came along');
+      expect(find.text('Sure - what kind of phone?'), findsOneWidget);
+      expect(find.text('Home'), findsOneWidget, reason: 'over the same screen');
+
+      await tester.enterText(find.byKey(const Key('zeno-text-field')), 'an iPhone');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('zeno-text-send')));
+      await run(tester, const Duration(seconds: 3));
+      final last = sent('/zeno/assistant/turn').last.json as Map;
+      expect(last['message'], 'an iPhone');
+      expect(last['mode'], 'text');
+      expect((last['history'] as List).map((h) => (h as Map)['content']), contains('find me a phone'));
+      expect(mic.startCount, 1, reason: 'the microphone was not opened again');
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    testWidgets('a denied microphone and a reconnecting voice say so, in words that can be read', (tester) async {
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester, service: fakeVoice(permitted: false));
+      expect(find.textContaining('Microphone access is needed'), findsOneWidget);
+      expect(find.text('Voice stopped'), findsOneWidget);
+      expect(find.text('Tap Zeno to try again'), findsOneWidget);
+      session.end();
+      await letTeardownFinish(tester);
+
+      // A new app, so a new session with a new voice of its own.
+      final scripted = _ScriptedVoice();
+      addTearDown(scripted.close);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester, service: scripted);
+      expect(find.text('Zeno is listening…'), findsOneWidget);
+      scripted.reconnects.add(true);
+      await run(tester, const Duration(milliseconds: 400));
+      expect(find.text('Reconnecting…'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      scripted.reconnects.add(false);
+      await run(tester, const Duration(milliseconds: 400));
+      expect(find.text('Zeno is listening…'), findsOneWidget);
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    for (final (name, size, scale) in const [
+      ('a 320dp phone at 1.3x text', Size(320, 568), 1.3),
+      ('a 360x800 phone', Size(360, 800), 1.0),
+      ('a 432x960 phone', Size(432, 960), 1.0),
+      ('a tablet', Size(800, 1280), 1.0),
+    ]) {
+      testWidgets('fits $name: nothing overflows, the controls stay on screen, the orb in the middle',
+          (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        answer('Calling Jane - just confirm.',
+            {'type': 'CALL', 'contact': 'jane', 'call_type': 'video', 'target': jane});
+        await tester.pumpWidget(MediaQuery(
+          data: MediaQueryData(size: size, textScaler: TextScaler.linear(scale)),
+          child: app(home: plain),
+        ));
+        await openVoice(tester);
+        final before = tester.getRect(orb);
+        await say(tester, 'video call jane', then: const Duration(seconds: 3));
+        expect(find.text('Video call Jane Wanjiru?'), findsWidgets, reason: 'the card, over the orb');
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(orb), before, reason: 'the card moved the orb');
+        final controls = tester.getRect(tray);
+        expect(controls.bottom, lessThanOrEqualTo(size.height));
+        expect(controls.top, greaterThan(before.top), reason: 'under the stage, on screen');
+        expect(tester.getRect(find.text('Tap to show keyboard')).bottom, lessThanOrEqualTo(size.height));
+        expect(before.center.dx, closeTo(size.width / 2, 1));
+        session.end();
+        await letTeardownFinish(tester);
+      });
+    }
+
+    testWidgets('with reduced motion: drawn still, and every control works', (tester) async {
+      answer('Hi! What can I find for you?');
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(size: Size(393, 873), disableAnimations: true),
+        child: app(home: plain),
+      ));
+      await openVoice(tester);
+      expect(orb, findsOneWidget, reason: 'there at once, no reveal to wait for');
+      await say(tester, 'hi zeno');
+      expect(find.text('Hi! What can I find for you?'), findsOneWidget);
+      final where = tester.getRect(orb);
+      // Nothing on it moves by itself: no frame is asked for while it waits.
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await tester.tap(find.byTooltip('Pause voice'));
+      await letTeardownFinish(tester);
+      await run(tester, const Duration(milliseconds: 300));
+      expect(find.text('Resume'), findsOneWidget);
+      expect(tester.getRect(orb), where);
+      await tester.tap(find.byTooltip('Resume listening'));
+      await letTeardownFinish(tester);
+      await run(tester, const Duration(milliseconds: 300));
+      expect(mic.running, isTrue);
+      await tester.tap(find.text('Tap to show keyboard'));
+      await letTeardownFinish(tester);
+      await run(tester, const Duration(milliseconds: 300));
+      expect(session.chatting, isTrue);
+      expect(find.byKey(const Key('zeno-text-chat')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    test("the status says what Zeno is doing - the Buying Agent's hunt in its own word", () {
+      String line(VoiceSessionState s, {bool thinking = false, bool paused = false, bool usedUp = false,
+              String label = 'Zeno is thinking'}) =>
+          ZenoLiveOverlay.statusLine(s, thinking: thinking, paused: paused, voiceUsedUp: usedUp, thinkingLabel: label);
+      expect(line(VoiceSessionState.listening), 'Zeno is listening…');
+      expect(line(VoiceSessionState.listening, thinking: true), 'Zeno is thinking…');
+      expect(line(VoiceSessionState.speaking), 'Zeno is speaking…');
+      expect(line(VoiceSessionState.listening, paused: true), 'Paused');
+      expect(line(VoiceSessionState.reconnecting), 'Reconnecting…');
+      expect(line(VoiceSessionState.listening, thinking: true, label: 'Zeno is hunting'), 'Zeno is hunting…');
+      expect(line(VoiceSessionState.sendingToZeno, label: 'Zeno is hunting'), 'Zeno is hunting…');
+      expect(line(VoiceSessionState.listening, usedUp: true), 'Voice renews at midnight');
+    });
+  });
+
   group('ZenoAction', () {
     test('parses only what this build can do', () {
       expect(ZenoAction.fromJson({'type': 'NAVIGATE', 'destination': 'inbox'})?.destination, 'inbox');
@@ -1213,4 +1544,68 @@ void main() {
       expect(a.runsByItself, isFalse);
     });
   });
+}
+
+/// A speech provider that does what the test tells it: here, that the
+/// session is being re-established.
+class _ScriptedVoice implements RealtimeSttProvider {
+  final _interim = StreamController<String>.broadcast();
+  final _final = StreamController<String>.broadcast();
+  final _started = StreamController<bool>.broadcast();
+  final _done = StreamController<bool>.broadcast();
+  final _level = StreamController<double>.broadcast();
+  final _failures = StreamController<VoiceSessionException>.broadcast();
+  final reconnects = StreamController<bool>.broadcast();
+
+  Future<void> close() async {
+    for (final c in [_interim, _final, _started, _done, _level, _failures, reconnects]) {
+      await c.close();
+    }
+  }
+
+  @override
+  String get name => 'scripted';
+
+  @override
+  Future<void> start({String? brokaLanguage}) async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> dispose() async {}
+
+  @override
+  Stream<String> get interimTranscript => _interim.stream;
+
+  @override
+  Stream<String> get finalTranscript => _final.stream;
+
+  @override
+  Stream<bool> get speechStarted => _started.stream;
+
+  @override
+  Stream<bool> get speechFinal => _done.stream;
+
+  @override
+  Stream<double> get audioLevel => _level.stream;
+
+  @override
+  Stream<VoiceSessionException> get failures => _failures.stream;
+
+  @override
+  Stream<bool> get reconnecting => reconnects.stream;
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  bool get isListening => true;
+
+  @override
+  ProviderLanguageConfig languageFor(String? brokaLanguage) =>
+      const ProviderLanguageConfig(model: 'scripted', language: 'en', supported: true);
 }

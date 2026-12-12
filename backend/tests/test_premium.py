@@ -11,16 +11,19 @@ What must hold:
     refused with a 402 the app can act on when there is none, and gets the
     allowance back when the costly thing did not happen.
 """
+import asyncio
 import dataclasses
 import uuid
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from typing import Optional
 from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException
 from httpx import AsyncClient, ASGITransport
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from main import app
 from api.core import mpesa_stk
@@ -294,31 +297,171 @@ class TestAllowances:
         me = (await client.get("/premium/me", headers=h)).json()
         assert me["plan"] is None and me["trial"] == {
             "ai_covers": 1, "ai_descriptions": 1,
-            "voice_requests": 3, "agent_tries": 3, "zeno_insights": 3}
-        assert me["usage"]["voice_requests"]["allowance"] == 3
+            "voice_requests": 10, "agent_tries": 3, "zeno_insights": 3}
+        assert me["usage"]["voice_requests"]["allowance"] == 10
         assert me["usage"]["zeno_insights"]["left"] == 3
+        # What is tried once says nothing about renewing.
+        assert "per" not in me["usage"]["zeno_insights"]
 
 
 # ── The gates ────────────────────────────────────────────────────────────────
 
+VOICE_TURN = {"message": "open my inbox", "mode": "voice"}
+
+
+async def _voice_used(user_id: str, key: Optional[str] = None) -> int:
+    """Voice requests counted under `key` - or under any period at all, for
+    a test that must not pass just because it looked in the wrong one."""
+    async with AsyncSessionLocal() as db:
+        q = select(func.coalesce(func.sum(FeatureUsage.used), 0)).where(
+            FeatureUsage.user_id == user_id, FeatureUsage.feature == Feature.VOICE)
+        if key is not None:
+            q = q.where(FeatureUsage.period_key == key)
+        return (await db.execute(q)).scalar() or 0
+
+
 class TestVoiceMode:
+    """A free account's voice (2026-12-11): ten spoken turns a day, renewing
+    at midnight in Kenya - not three for the life of the account. A turn is
+    counted once it has been answered; typing is never counted."""
+
     @pytest.mark.asyncio
-    async def test_three_free_then_a_plan_and_typing_stays_free(self, client, premium_on, monkeypatch):
-        monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn",
-                            AsyncMock(return_value={"reply": "Sawa", "action": None}))
-        _, free = await _user()
-        _, plus = await _user("plus")
-        voice = {"message": "open my inbox", "mode": "voice"}
+    async def test_ten_free_a_day_then_refused_and_typing_stays_free(self, client, premium_on, monkeypatch):
+        answer = AsyncMock(return_value={"reply": "Sawa", "action": None, "source": "model"})
+        monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn", answer)
+        user, free = await _user()
+        for _ in range(FREE_TRIAL["voice_requests"]):
+            assert (await client.post("/zeno/assistant/turn", headers=free, json=VOICE_TURN)).status_code == 200
+        assert FREE_TRIAL["voice_requests"] == 10
+        refused = await client.post("/zeno/assistant/turn", headers=free, json=VOICE_TURN)
+        assert refused.status_code == 402
+        detail = refused.json()["detail"]
+        assert detail["code"] == "ALLOWANCE_USED" and detail["feature"] == "voice_requests"
+        assert detail["upgrade_to"] == "plus"
+        # Says when voice comes back, and that typing goes on meanwhile.
+        assert "today's 10 free voice requests" in detail["message"]
+        assert "renew at midnight" in detail["message"]
+        assert "typing to Zeno stays free" in detail["message"]
+        assert answer.await_count == 10, "the refused turn never reached a model"
+        # Counted under today in Kenya, not under "trial".
+        assert await _voice_used(user.id, entitlements.day_key(datetime.utcnow())) == 10
+        assert await _voice_used(user.id, "trial") == 0
+        # Text is never behind the voice allowance.
         for _ in range(3):
-            assert (await client.post("/zeno/assistant/turn", headers=free, json=voice)).status_code == 200
-        refused = await client.post("/zeno/assistant/turn", headers=free, json=voice)
-        assert refused.status_code == 402 and refused.json()["detail"]["code"] == "ALLOWANCE_USED"
-        assert refused.json()["detail"]["upgrade_to"] == "plus"
-        typed = await client.post("/zeno/assistant/turn", headers=free, json={"message": "open my inbox"})
-        assert typed.status_code == 200
-        assert (await client.post("/zeno/assistant/turn", headers=plus, json=voice)).status_code == 200
+            typed = await client.post("/zeno/assistant/turn", headers=free, json={"message": "open my inbox"})
+            assert typed.status_code == 200
+        me = (await client.get("/premium/me", headers=free)).json()
+        voice = me["usage"]["voice_requests"]
+        assert {k: voice[k] for k in ("allowance", "used", "left", "per")} == {
+            "allowance": 10, "used": 10, "left": 0, "per": "day"}
+        assert datetime.fromisoformat(voice["renews_at"]) == entitlements.day_renews_at(datetime.utcnow())
+        assert me["trial"]["voice_requests"] == 0
+
+    @pytest.mark.asyncio
+    async def test_me_counts_a_free_days_voice_as_it_goes(self, client, premium_on, monkeypatch):
+        monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn",
+                            AsyncMock(return_value={"reply": "Sawa", "action": None, "source": "model"}))
+        _, free = await _user()
+        for _ in range(3):
+            assert (await client.post("/zeno/assistant/turn", headers=free, json=VOICE_TURN)).status_code == 200
+        voice = (await client.get("/premium/me", headers=free)).json()["usage"]["voice_requests"]
+        assert (voice["allowance"], voice["used"], voice["left"], voice["per"]) == (10, 3, 7, "day")
+
+    @pytest.mark.asyncio
+    async def test_plans_keep_15_40_and_80_a_day(self, client, premium_on, monkeypatch):
+        monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn",
+                            AsyncMock(return_value={"reply": "Sawa", "action": None, "source": "model"}))
+        assert {p: PREMIUM_BY_ID[p].voice_requests for p in ("plus", "pro", "elite")} == {
+            "plus": 15, "pro": 40, "elite": 80}
+        for plan in ("plus", "pro", "elite"):
+            user, h = await _user(plan)
+            daily = PREMIUM_BY_ID[plan].voice_requests
+            async with AsyncSessionLocal() as db:
+                for _ in range(daily):
+                    await entitlements.consume(db, user.id, Feature.VOICE)
+                with pytest.raises(Exception) as exc:
+                    await entitlements.consume(db, user.id, Feature.VOICE)
+            assert exc.value.status_code == 402, plan
+            assert "renew at midnight" in exc.value.detail["message"]
+            voice = (await client.get("/premium/me", headers=h)).json()["usage"]["voice_requests"]
+            assert (voice["allowance"], voice["left"], voice["per"]) == (daily, 0, "day")
+        _, plus = await _user("plus")
+        assert (await client.post("/zeno/assistant/turn", headers=plus, json=VOICE_TURN)).status_code == 200
         me = (await client.get("/premium/me", headers=plus)).json()
         assert me["usage"]["voice_requests"]["used"] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_turn_that_fails_gives_its_voice_request_back(self, premium_on, monkeypatch):
+        monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn",
+                            AsyncMock(side_effect=RuntimeError("model down")))
+        user, free = await _user()
+        today = entitlements.day_key(datetime.utcnow())
+        async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False),
+                               base_url="http://test") as c:
+            for _ in range(12):
+                assert (await c.post("/zeno/assistant/turn", headers=free, json=VOICE_TURN)).status_code == 500
+        assert await _voice_used(user.id) == 0, "twelve failures, and all ten are still there"
+        assert await _voice_used(user.id, today) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_turn_stored_but_not_answered_is_not_counted(self, premium_on, monkeypatch):
+        # The reply was made, then storing it failed: the app shows a
+        # failure, so the turn must not cost a voice request either.
+        monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn",
+                            AsyncMock(return_value={"reply": "Sawa", "action": None, "source": "model"}))
+        stored = []
+
+        async def append(db, uid, mode, listing_id, role, content, client_turn_id=None):
+            if role == "assistant":
+                raise RuntimeError("database went away")
+            stored.append(content)
+
+        monkeypatch.setattr("api.domains.zeno_assistant.persistence.append_turn", append)
+        user, free = await _user()
+        async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False),
+                               base_url="http://test") as c:
+            turn = {**VOICE_TURN, "conversation_mode": "assistant", "client_turn_id": "t-1"}
+            assert (await c.post("/zeno/assistant/turn", headers=free, json=turn)).status_code == 500
+        assert stored == ["open my inbox"]
+        assert await _voice_used(user.id) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_fallback_answer_gives_its_voice_request_back(self, client, premium_on, monkeypatch):
+        monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn",
+                            AsyncMock(return_value={"reply": "Sorry, that wasn't successful.",
+                                                    "action": None, "source": "fallback"}))
+        user, free = await _user()
+        for _ in range(12):
+            assert (await client.post("/zeno/assistant/turn", headers=free, json=VOICE_TURN)).status_code == 200
+        assert await _voice_used(user.id) == 0
+
+    @pytest.mark.asyncio
+    async def test_concurrent_turns_never_spend_more_than_ten(self, premium_on):
+        user, _ = await _user()
+
+        async def spend() -> bool:
+            async with AsyncSessionLocal() as db:
+                try:
+                    await entitlements.consume(db, user.id, Feature.VOICE)
+                    return True
+                except HTTPException as exc:
+                    assert exc.status_code == 402
+                    return False
+
+        results = await asyncio.gather(*(spend() for _ in range(16)))
+        assert results.count(True) == 10 and results.count(False) == 6
+        assert await _voice_used(user.id, entitlements.day_key(datetime.utcnow())) == 10
+
+    @pytest.mark.asyncio
+    async def test_concurrent_requests_over_http_stop_at_ten(self, client, premium_on, monkeypatch):
+        monkeypatch.setattr("api.domains.zeno_assistant.service.assistant_turn",
+                            AsyncMock(return_value={"reply": "Sawa", "action": None, "source": "model"}))
+        user, free = await _user()
+        answers = await asyncio.gather(*(
+            client.post("/zeno/assistant/turn", headers=free, json=VOICE_TURN) for _ in range(12)))
+        codes = sorted(a.status_code for a in answers)
+        assert codes == [200] * 10 + [402] * 2
+        assert await _voice_used(user.id, entitlements.day_key(datetime.utcnow())) == 10
 
 
 class TestDailyVoice:
@@ -344,6 +487,51 @@ class TestDailyVoice:
         assert entitlements.day_key(datetime(2026, 10, 12, 20, 59)) == "day:2026-10-12"
         assert entitlements.day_key(datetime(2026, 10, 12, 21, 0)) == "day:2026-10-13"
         assert entitlements.day_renews_at(datetime(2026, 10, 12, 10, 0)) == datetime(2026, 10, 12, 21, 0)
+
+    @pytest.mark.asyncio
+    async def test_a_free_days_voice_renews_at_midnight_in_kenya(self, premium_on):
+        user, _ = await _user()
+        # 23:59 in Nairobi, then 00:00 - one minute, and a new day there.
+        before = datetime(2026, 12, 11, 20, 59)
+        after = datetime(2026, 12, 11, 21, 0)
+        async with AsyncSessionLocal() as db:
+            with patch("api.domains.premium.entitlements.datetime") as clock:
+                clock.side_effect = datetime
+                clock.utcnow.return_value = before
+                for _ in range(10):
+                    assert await entitlements.consume(db, user.id, Feature.VOICE) == "day:2026-12-11"
+                with pytest.raises(HTTPException) as exc:
+                    await entitlements.consume(db, user.id, Feature.VOICE)
+                assert exc.value.status_code == 402
+                assert "renew at midnight" in exc.value.detail["message"]
+                clock.utcnow.return_value = after
+                assert await entitlements.consume(db, user.id, Feature.VOICE) == "day:2026-12-12"
+        assert await _voice_used(user.id, "day:2026-12-11") == 10
+        assert await _voice_used(user.id, "day:2026-12-12") == 1
+
+    @pytest.mark.asyncio
+    async def test_a_turn_spent_before_midnight_is_given_back_to_that_day(self, premium_on):
+        # Spent at 23:59 in Nairobi, failed at 00:00: given back to the day
+        # it came out of. Without the key the new day, which never had it,
+        # was "given back" nothing, and yesterday's stayed spent.
+        user, _ = await _user()
+        async with AsyncSessionLocal() as db:
+            with patch("api.domains.premium.entitlements.datetime") as clock:
+                clock.side_effect = datetime
+                clock.utcnow.return_value = datetime(2026, 12, 11, 20, 59, 58)
+                key = await entitlements.consume(db, user.id, Feature.VOICE)
+                clock.utcnow.return_value = datetime(2026, 12, 11, 21, 0, 2)
+                await entitlements.release(db, user.id, Feature.VOICE, key=key)
+        assert key == "day:2026-12-11"
+        assert await _voice_used(user.id, "day:2026-12-11") == 0
+        assert await _voice_used(user.id, "day:2026-12-12") == 0
+
+    @pytest.mark.asyncio
+    async def test_me_says_a_free_accounts_voice_is_per_day(self, client, premium_on):
+        _, h = await _user()
+        voice = (await client.get("/premium/me", headers=h)).json()["usage"]["voice_requests"]
+        assert voice["per"] == "day" and voice["allowance"] == 10 and voice["left"] == 10
+        assert datetime.fromisoformat(voice["renews_at"]) == entitlements.day_renews_at(datetime.utcnow())
 
     @pytest.mark.asyncio
     async def test_me_says_voice_is_per_day(self, client, premium_on):

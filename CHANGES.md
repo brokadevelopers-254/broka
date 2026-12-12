@@ -1,3 +1,59 @@
+# Zeno asks "voice or text?", Text Mode over any screen, a calmer voice screen, and ten free voice requests a day (2026-12-11)
+
+Asked for: a tap on Zeno's floating orb asks how to use Zeno (Voice Mode or
+Text Mode) instead of opening voice at once; Text Mode is Zeno's conversation,
+typed, in a panel over the screen that is open, with no microphone; voice mode
+looks like BROKA (its mark, a soft halo orb, a status capsule, Pause and End in
+one tray); and a free account gets 10 voice requests a day, renewing at
+midnight in Kenya, while typing is never limited. `ZENO_ACTIONS.md` ("Voice or
+text, from the orb") and `PRICING.md` ("Free voice") describe the result.
+
+- **The selector** (`zeno_mode_selector.dart`): Zeno's avatar, "How would you
+  like to use Zeno?", Voice Mode with what is left today ("8 of 10 left
+  today", from `GET /premium/me`), Text Mode and Cancel. It is a card over the
+  screen, not a route. The long press on the orb, which opened the Zeno tab,
+  is gone; the tab is where it was.
+- **Text Mode** (`zeno_text_chat.dart`, `ZenoSession.startText()`): a panel
+  72% of the screen high and at most 560dp wide, with Zeno's header, the Zeno
+  tab's greeting and openers, "Ask Zeno anything..." and a gradient send
+  button. Its turns are the Zeno tab's (`ZenoSession.send`, the "assistant"
+  conversation, `ZenoChatStore`, the same action cards; a call still waits for
+  a tap). It creates no voice controller, so there is no microphone permission
+  and no Deepgram connection. An action that opens a screen shrinks it into a
+  pill, minimise does the same, and close ends it. It survives the app going
+  to the background.
+- **From voice to text**: "Tap to show keyboard" stops the microphone and
+  carries the conversation into Text Mode. In the Zeno tab it focuses that
+  screen's composer, as before.
+- **Back** cancels the selector and minimises the panel into its pill. It
+  used to pop the screen under them (`zeno_back_guard.dart`).
+- **The voice screen** (`zeno_live_overlay.dart`, `zeno_orb.dart`): BROKA's
+  logo, "BROKA" and "INTELLIGENT COMMERCE" at the top, with settings (captions,
+  Zeno's voice) and minimise. A soft halo orb with a waveform at its centre
+  replaces the wireframe globe, and stays in place whatever the conversation
+  does. The conversation is written over it, a status capsule sits under it,
+  and Pause/Resume and End share a glass tray. There is no telephone symbol.
+  Reduced motion draws it still. The Buying Agent's voice keeps its own status
+  words.
+- **Voice used up**: in the selector, Voice Mode says "Used for today · renews
+  at midnight" and opens no microphone. Mid-conversation, a 402 pauses voice,
+  disables Resume and offers "Continue in Text Mode", with what was just said
+  waiting in the composer.
+- **Backend** (`pricing/plans.py`, `premium/entitlements.py`,
+  `zeno_assistant/router.py`): free voice is 10 a day under `day_key` (it was
+  3 for the life of the account); Plus 15, Pro 40 and Elite 80 are unchanged.
+  `/premium/me` reports `per: day` and `renews_at` for it. A failed turn (an
+  exception, the fallback answer, or a reply that could not be saved) gives
+  its request back to the day it was counted in. The refusal says voice
+  renews at midnight and that typing stays free.
+- **Not added**: any endpoint, AI service or package. Typing is never counted
+  or paywalled.
+- **Not verified**: on a phone. The screenshots (360×800, 393×873, 432×960 and
+  an 800×1280 tablet) come from the Flutter test renderer, not a device; the
+  microphone, Deepgram and Zeno's voice are fakes in the tests; and while Zeno
+  speaks, the waveform follows a speech-like rhythm, not the audio's real
+  loudness (the app has none for its TTS).
+
 # Four listed escrow providers, three retired, and a "Prepare your deal" step before any provider's site opens (2026-12-09)
 
 Asked for: the escrow directory lists Kenya Escrow, Kelele, AminiTrust and

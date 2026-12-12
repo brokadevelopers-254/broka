@@ -12,6 +12,10 @@
 // 2026-10-09: also Zeno's orb at the edge of every screen, the way into
 // voice from anywhere (zeno_launcher.dart), and Zeno's tour of BROKA for a
 // new account (zeno_tour_layer.dart).
+//
+// 2026-12-11: and Text Mode - the panel over the screen in front
+// (zeno_text_chat.dart), minimised into a pill of its own (_TextPill) that
+// sits where the voice pill does, with what still needs the user above it.
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -19,6 +23,7 @@ import 'package:flutter/material.dart';
 import '../../../main.dart' show BrokaColors;
 import '../../../services/zeno_voice_controller.dart';
 import '../../../theme/motion.dart';
+import '../../../widgets/zeno_avatar.dart';
 import '../../buy_agent/presentation/widgets/agent_hud.dart' show AgentWaves;
 import '../domain/zeno_action.dart';
 import '../zeno_session.dart';
@@ -27,6 +32,7 @@ import 'zeno_action_card.dart';
 import 'zeno_launcher.dart';
 import 'zeno_live_overlay.dart';
 import 'zeno_orb.dart';
+import 'zeno_text_chat.dart';
 import 'zeno_tour_layer.dart';
 
 class ZenoSessionHost extends StatefulWidget {
@@ -53,9 +59,11 @@ class _ZenoSessionHostState extends State<ZenoSessionHost> with WidgetsBindingOb
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Nothing listens from the background. Not on `inactive`: that is also
-    // the microphone permission dialog, and the notification shade.
+    // the microphone permission dialog, and the notification shade. Text
+    // Mode has no microphone, and stays - with what was being typed - for
+    // someone who stepped out to copy a number.
     if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
-      widget.session.end();
+      if (!widget.session.textMode || state == AppLifecycleState.detached) widget.session.end();
       // Nothing more said or opened while nobody is looking; Next goes on.
       widget.session.tour.hold();
     }
@@ -122,16 +130,20 @@ class _SessionLayer extends StatelessWidget {
                 burst: session.burst,
                 muted: session.muted,
                 paused: session.paused,
+                voiceUsedUp: session.voiceUsedUp,
                 onToggleMute: session.toggleMute,
                 onPause: session.pauseListening,
-                onResume: session.resumeListening,
+                // Today's voice used: nothing to resume until midnight.
+                onResume: session.voiceUsedUp ? null : session.resumeListening,
                 onClose: session.end,
                 onMinimize: session.dock,
-                onKeyboard: session.typeInstead,
+                // The keyboard is Text Mode now: the panel over this screen.
+                onKeyboard: session.switchToText,
                 onInterrupt: session.interrupt,
                 child: const SizedBox.shrink(),
               ),
             _Dock(session: session, card: session.docked ? _card(context, large: false) : null),
+            ZenoTextChat(session: session),
             ZenoLauncher(session: session),
             ZenoTourLayer(session: session),
           ]);
@@ -218,7 +230,9 @@ class _DockState extends State<_Dock> {
         child: Transform.translate(
           offset: Offset(0, _drag.clamp(-120.0, 120.0)),
           // What is shown above says what Zeno said; the pill needn't.
-          child: _Pill(session: _s, quiet: extra != null),
+          child: _s.textMode
+              ? _TextPill(session: _s, quiet: extra != null)
+              : _Pill(session: _s, quiet: extra != null),
         ),
       ),
       if (top && extra != null) const SizedBox(height: 8),
@@ -464,7 +478,9 @@ class _PillState extends State<_Pill> with SingleTickerProviderStateMixin {
                           )
                         : GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: () => _s.listening ? _s.expand() : _s.resumeMic(),
+                            onTap: () => _s.voiceUsedUp
+                                ? _s.switchToText()
+                                : (_s.listening ? _s.expand() : _s.resumeMic()),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,11 +527,15 @@ class _PillState extends State<_Pill> with SingleTickerProviderStateMixin {
                       filled: true,
                       onTap: _submit,
                     ),
-                  _PillButton(
-                    icon: _s.typing || !_s.listening ? Icons.mic_rounded : Icons.keyboard_rounded,
-                    tooltip: _s.typing || !_s.listening ? 'Talk to Zeno' : 'Type to Zeno',
-                    onTap: () => _s.typing || !_s.listening ? _s.resumeMic() : _s.typeInstead(),
-                  ),
+                  // Today's voice used: typing is the way on, in Text Mode.
+                  if (_s.voiceUsedUp && !_s.typing)
+                    _PillButton(icon: Icons.keyboard_rounded, tooltip: 'Type to Zeno', onTap: _s.switchToText)
+                  else
+                    _PillButton(
+                      icon: _s.typing || !_s.listening ? Icons.mic_rounded : Icons.keyboard_rounded,
+                      tooltip: _s.typing || !_s.listening ? 'Talk to Zeno' : 'Type to Zeno',
+                      onTap: () => _s.typing || !_s.listening ? _s.resumeMic() : _s.typeInstead(),
+                    ),
                   _PillButton(icon: Icons.close_rounded, tooltip: 'End Zeno', onTap: _s.end),
                 ]),
               ),
@@ -532,6 +552,7 @@ class _PillState extends State<_Pill> with SingleTickerProviderStateMixin {
     final reply = widget.quiet ? '' : _s.reply ?? '';
     final said = reply.isNotEmpty ? reply : (widget.quiet ? "Go on - I'm listening" : 'Say "open my inbox"');
     if (_s.thinking) return ('THINKING', _s.heard ?? '…');
+    if (_s.voiceUsedUp && !_s.typing) return ('VOICE RENEWS AT MIDNIGHT', reply.isNotEmpty ? reply : 'Tap to type to Zeno');
     if (!_s.listening) {
       return (_s.typing ? 'TYPING' : 'TAP TO TALK', reply.isNotEmpty ? reply : 'Zeno is here when you need it');
     }
@@ -542,6 +563,109 @@ class _PillState extends State<_Pill> with SingleTickerProviderStateMixin {
       _ when heard.isNotEmpty => ('HEARING YOU', heard),
       _ => ('LISTENING', said),
     };
+  }
+}
+
+/// Text Mode minimised: where the voice pill sits, Zeno's face and what it
+/// last said, the panel a tap away, and End. No microphone on it - Text
+/// Mode has none.
+class _TextPill extends StatelessWidget {
+  const _TextPill({required this.session, this.quiet = false});
+
+  final ZenoSession session;
+
+  /// Zeno's reply is showing above: say something else.
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = session;
+    final reply = quiet ? '' : (s.reply ?? '');
+    final line = s.thinking
+        ? (s.heard ?? '…')
+        : (reply.isNotEmpty ? reply : 'Tap to carry on the conversation');
+    return Semantics(
+      container: true,
+      label: 'Zeno, text chat',
+      child: Material(
+        key: const Key('zeno-text-pill'),
+        color: Colors.transparent,
+        child: Container(
+          height: 62,
+          margin: const EdgeInsets.all(2),
+          padding: const EdgeInsets.only(left: 8, right: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(31),
+            color: const Color(0xF20B1022),
+            border: Border.all(color: BrokaColors.neonPurple.withOpacity(0.45)),
+            boxShadow: [BoxShadow(color: BrokaColors.neonPurple.withOpacity(0.22), blurRadius: 18)],
+          ),
+          child: Row(children: [
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => s.expand(),
+                child: Row(children: [
+                  SizedBox.square(
+                    dimension: 42,
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      const ZenoAvatar(size: 42, glow: true),
+                      Positioned(
+                        right: -1,
+                        bottom: 0,
+                        child: Container(
+                          width: 11,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: BrokaColors.neonGreen,
+                            border: Border.all(color: const Color(0xFF0B1022), width: 2),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          if (s.thinking) ...[
+                            const AgentWaves(width: 30, height: 12),
+                            const SizedBox(width: 6),
+                          ],
+                          Flexible(
+                            child: Text(s.thinking ? 'THINKING' : 'ZENO · TEXT MODE',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: BrokaColors.neonCyan,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.6,
+                                )),
+                          ),
+                        ]),
+                        const SizedBox(height: 2),
+                        Text(line,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: BrokaColors.textHigh, fontSize: 14, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+            _PillButton(icon: Icons.chat_bubble_rounded, tooltip: 'Open chat', onTap: () => s.expand()),
+            _PillButton(icon: Icons.close_rounded, tooltip: 'End Zeno', onTap: s.end),
+          ]),
+        ),
+      ),
+    );
   }
 }
 

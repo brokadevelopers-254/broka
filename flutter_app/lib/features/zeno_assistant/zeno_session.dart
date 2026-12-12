@@ -13,7 +13,19 @@
 //   expanded   the full-screen voice view (zeno_live_overlay.dart);
 //   docked     a pill over whatever screen is showing, still listening -
 //              what opening a screen does to it;
+//   chat       Text Mode's panel over the screen in front
+//              (zeno_text_chat.dart);
 //   closed     nothing listening, nothing on screen.
+//
+// Text Mode (2026-12-11) is the same session without a microphone: the
+// floating orb offers Voice Mode or Text Mode (zeno_launcher.dart), and
+// startText() opens the panel with no voice controller made, no permission
+// asked for and no speech provider connected. Its turns are the same turns
+// (send), with the same actions and safeguards, and Zeno opening a screen
+// minimises the panel into the pill (docked, [textMode]) rather than
+// covering the screen it opened. Voice mode's keyboard comes here too
+// (switchToText): the microphone stops first, and the conversation goes on
+// in the panel. [lines] is the conversation as the panel shows it.
 //
 // Its turns are the Zeno tab's conversation: while the tab is open
 // (ZenoSessionChat) they appear there as they happen, and otherwise they
@@ -45,6 +57,7 @@
 // Home is in front (zeno_intro.dart) - and tells the floating orb
 // (zeno_launcher.dart) which screen is showing.
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
@@ -63,7 +76,32 @@ import 'zeno_action_runner.dart';
 import 'zeno_check_ins.dart';
 import 'zeno_tour.dart';
 
-enum ZenoSessionView { closed, expanded, docked }
+enum ZenoSessionView { closed, expanded, docked, chat }
+
+/// One message of the conversation, as Text Mode's panel shows it.
+@immutable
+class ZenoChatLine {
+  const ZenoChatLine({
+    required this.id,
+    required this.fromZeno,
+    required this.text,
+    this.retry,
+    this.live = false,
+  });
+
+  /// Goes up with each line, for the panel to tell a new one from one it
+  /// has already shown.
+  final int id;
+  final bool fromZeno;
+  final String text;
+
+  /// On a reply that never came: what to send again.
+  final String? retry;
+
+  /// Said in this session, rather than read back from the saved
+  /// conversation: only these are written out word by word as they arrive.
+  final bool live;
+}
 
 /// The Zeno tab's conversation, as the session sees it while the tab is
 /// open.
@@ -216,6 +254,30 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   /// the pill ("Tap to talk") - the right thing when Zeno stepped back after
   /// a silence, the wrong one when the user asked for a pause.
   bool _paused = false;
+
+  /// Text Mode: the session is typed, in the panel or in its pill, and
+  /// owns no microphone.
+  bool _textMode = false;
+
+  /// The day's voice requests are used (a 402 for voice_requests): voice
+  /// mode says when they renew and offers Text Mode, and the microphone
+  /// stays shut - every further sentence would be refused the same way.
+  bool _voiceUsedUp = false;
+
+  /// What was said when voice was refused, for Text Mode's composer.
+  String? _draft;
+
+  /// The conversation for the panel, newest last: what was saved, then
+  /// this session's turns. Seeded at the start like [_history], and
+  /// [_restoring] until it is.
+  final List<ZenoChatLine> _lines = [];
+  int _lineId = 0;
+  bool _restoring = false;
+
+  /// What the newest reply offers to tap: replies to send, and a link (the
+  /// escrow walkthrough's).
+  List<String> _suggestions = const [];
+  ZenoLink? _link;
   bool _pillAtTop = false;
   bool _guideFolded = false;
   final Set<int> _guideVisited = {};
@@ -270,6 +332,31 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   bool get isActive => _view != ZenoSessionView.closed;
   bool get expanded => _view == ZenoSessionView.expanded;
   bool get docked => _view == ZenoSessionView.docked;
+
+  /// Text Mode's panel is on screen.
+  bool get chatting => _view == ZenoSessionView.chat;
+
+  /// The session is typed - its panel open or minimised to the pill.
+  bool get textMode => _textMode && isActive;
+
+  /// See [_voiceUsedUp].
+  bool get voiceUsedUp => _voiceUsedUp;
+
+  /// The conversation as Text Mode's panel shows it, newest last.
+  List<ZenoChatLine> get lines => UnmodifiableListView(_lines);
+
+  /// The saved conversation is still being read back.
+  bool get restoring => _restoring;
+  List<String> get suggestions => _suggestions;
+  ZenoLink? get link => _link;
+
+  /// What was said when voice was refused, once: Text Mode's composer
+  /// starts with it, so nothing has to be said twice.
+  String? takeDraft() {
+    final d = _draft;
+    _draft = null;
+    return d;
+  }
   ZenoVoiceController? get voice => _voice;
   bool get listening => _voice?.isOpen ?? false;
   String? get heard => _heard;
@@ -316,7 +403,39 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     bool? muted,
     bool docked = false,
   }) async {
-    if (isActive) return docked ? resumeMic() : expand(from: from);
+    if (isActive) {
+      // Typing in Text Mode and asked to listen - the Zeno tab's
+      // microphone, the tour's demo: the same conversation, aloud.
+      if (_textMode) return _listenFromText(service: service, from: from, muted: muted, docked: docked);
+      return docked ? resumeMic() : expand(from: from);
+    }
+    _begin();
+    if (muted != null) _muted = muted;
+    _origin = docked ? dockOrigin : from;
+    _view = docked ? ZenoSessionView.docked : ZenoSessionView.expanded;
+    final voice = _voice ??= _makeVoice(service);
+    unawaited(_tts.init());
+    _tts.playing.addListener(_onTtsPlaying);
+    notifyListeners();
+    await voice.open();
+    _touch();
+  }
+
+  /// Text Mode, from the floating orb: the conversation in a panel over the
+  /// screen in front, typed. No microphone is made, asked for or opened -
+  /// not even to be closed again: that would be a permission prompt and a
+  /// paid speech connection for someone who asked to type.
+  void startText() {
+    if (isActive) return switchToText();
+    _begin();
+    _textMode = true;
+    _view = ZenoSessionView.chat;
+    notifyListeners();
+  }
+
+  /// A new session's first state, and its conversation picked up: from the
+  /// Zeno tab while it is open, else from the saved one.
+  void _begin() {
     _epoch++;
     _heard = null;
     _reply = null;
@@ -329,21 +448,26 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     _thinking = false;
     _typing = false;
     _paused = false;
+    _textMode = false;
+    _voiceUsedUp = false;
+    _draft = null;
+    _suggestions = const [];
+    _link = null;
     _opened = null;
     _guideVisited.clear();
-    if (muted != null) _muted = muted;
-    _origin = docked ? dockOrigin : from;
-    _view = docked ? ZenoSessionView.docked : ZenoSessionView.expanded;
     _history.clear();
+    _lines.clear();
     final chat = _chat;
-    _seeding = chat == null ? _seedFromStore() : null;
-    if (chat != null) _history.addAll(chat.recentHistory(40));
-    final voice = _voice ??= _makeVoice(service);
-    unawaited(_tts.init());
-    _tts.playing.addListener(_onTtsPlaying);
-    notifyListeners();
-    await voice.open();
-    _touch();
+    if (chat != null) {
+      final recent = chat.recentHistory(40);
+      _history.addAll(recent);
+      _lines.addAll(_linesOf(recent));
+      _seeding = null;
+      _restoring = false;
+    } else {
+      _restoring = true;
+      _seeding = _seedFromStore(_epoch);
+    }
   }
 
   ZenoVoiceController _makeVoice(RealtimeSttProvider? service) => ZenoVoiceController(
@@ -352,30 +476,118 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
         service: service ?? voiceService?.call(),
       )..addListener(_onVoice);
 
-  Future<void> _seedFromStore() async {
+  Future<void> _seedFromStore(int epoch) async {
+    // After the last session's own saves: one that ended a moment ago may
+    // still be writing its last exchange, which this one must start with.
+    await _storeWrites;
     final saved = await ZenoChatStore.load('assistant');
-    if (saved == null) return;
-    final h = saved.history;
-    _history.insertAll(0, h.length > 40 ? h.sublist(h.length - 40) : h);
+    // A session that has ended, or been replaced, has its own seed.
+    if (epoch != _epoch) return;
+    if (saved != null) {
+      final h = saved.history;
+      _history.insertAll(0, h.length > 40 ? h.sublist(h.length - 40) : h);
+      final t = saved.turns.length > 40 ? saved.turns.sublist(saved.turns.length - 40) : saved.turns;
+      _lines.insertAll(0, [
+        for (final turn in t)
+          if (turn.content.trim().isNotEmpty)
+            ZenoChatLine(id: ++_lineId, fromZeno: turn.role != 'user', text: turn.content),
+      ]);
+    }
+    _restoring = false;
+    if (!_disposed) notifyListeners();
   }
 
-  /// Full screen again, listening.
-  Future<void> expand({Alignment? from}) async {
-    if (!isActive) return;
-    _origin = from ?? dockOrigin;
-    _view = ZenoSessionView.expanded;
+  Iterable<ZenoChatLine> _linesOf(List<Map<String, String>> history) => [
+        for (final h in history)
+          if ((h['content'] ?? '').trim().isNotEmpty)
+            ZenoChatLine(id: ++_lineId, fromZeno: h['role'] != 'user', text: h['content']!),
+      ];
+
+  ZenoChatLine _addLine({required bool fromZeno, required String text, String? retry}) {
+    final line = ZenoChatLine(id: ++_lineId, fromZeno: fromZeno, text: text, retry: retry, live: true);
+    _lines.add(line);
+    // Bounded like the saved conversation: a long session must not grow
+    // the panel's list without end.
+    if (_lines.length > ZenoChatStore.maxTurns) _lines.removeAt(0);
+    return line;
+  }
+
+  /// Voice mode's "Tap to show keyboard", and its offer of Text Mode once
+  /// the day's voice is used: the microphone stops first - it would take
+  /// what is said while typing, and there is one microphone
+  /// (ZenoVoiceController's arbiter) - then the same conversation goes on
+  /// in Text Mode's panel, over the same screen. In the Zeno tab it is the
+  /// tab's own composer, as before.
+  void switchToText() {
+    if (!isActive) return startText();
+    final chat = _chat;
+    if (chat != null && chat.isFrontmost) {
+      end();
+      chat.focusComposer();
+      return;
+    }
+    // Before the microphone closes: _onVoice must find a typed session,
+    // not a closed microphone under the full view to dock.
+    _textMode = true;
     _typing = false;
     _paused = false;
-    _nudges = 0;
+    _view = ZenoSessionView.chat;
+    interrupt();
+    pauseMic();
+  }
+
+  /// From Text Mode back to listening, in the same conversation.
+  Future<void> _listenFromText({
+    RealtimeSttProvider? service,
+    required Alignment from,
+    bool? muted,
+    required bool docked,
+  }) async {
+    _textMode = false;
+    _typing = false;
+    _paused = false;
+    // Asked for again: after midnight it is there, and before it the next
+    // turn says so again.
+    _voiceUsedUp = false;
+    if (muted != null) _muted = muted;
+    _origin = docked ? dockOrigin : from;
+    _view = docked ? ZenoSessionView.docked : ZenoSessionView.expanded;
+    final voice = _voice ??= _makeVoice(service);
+    unawaited(_tts.init());
+    // Once: a session that began aloud is listening for it already.
+    _tts.playing
+      ..removeListener(_onTtsPlaying)
+      ..addListener(_onTtsPlaying);
     notifyListeners();
-    final voice = _voice;
-    if (voice != null && !voice.isOpen) await voice.open();
+    await voice.open();
     _touch();
   }
 
-  /// Down to the pill, still listening.
+  /// Full screen again, listening - or, in Text Mode, the panel again.
+  Future<void> expand({Alignment? from}) async {
+    if (!isActive) return;
+    if (_textMode) {
+      _view = ZenoSessionView.chat;
+      notifyListeners();
+      return;
+    }
+    _origin = from ?? dockOrigin;
+    _view = ZenoSessionView.expanded;
+    _typing = false;
+    _nudges = 0;
+    // The day's voice used: the full view says so and offers Text Mode,
+    // with the microphone still shut.
+    _paused = _voiceUsedUp;
+    notifyListeners();
+    final voice = _voice;
+    if (voice != null && !voice.isOpen && !_voiceUsedUp) await voice.open();
+    _touch();
+  }
+
+  /// Down to the pill, still listening - or Text Mode's panel minimised to
+  /// its pill, over the screen it would otherwise cover.
   void dock() {
-    if (_view != ZenoSessionView.expanded) return;
+    if (_view != ZenoSessionView.expanded && _view != ZenoSessionView.chat) return;
     _origin = dockOrigin;
     _view = ZenoSessionView.docked;
     _paused = false;
@@ -392,6 +604,9 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     _view = ZenoSessionView.closed;
     _typing = false;
     _paused = false;
+    _textMode = false;
+    _voiceUsedUp = false;
+    _draft = null;
     _thinking = false;
     _queued = null;
     _cancelTimers();
@@ -410,11 +625,15 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     notifyListeners();
   }
 
-  /// ...and start again.
+  /// ...and start again. Not under Text Mode, which has no microphone to
+  /// resume: listening from there is start()'s.
   Future<void> resumeMic() async {
-    if (!isActive) return;
+    if (!isActive || _textMode) return;
     _typing = false;
     _paused = false;
+    // Asked to listen again: after midnight voice is back, and before it
+    // the next turn's refusal says so again.
+    _voiceUsedUp = false;
     _nudges = 0;
     notifyListeners();
     await _voice?.open();
@@ -435,9 +654,10 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   /// Pause's other half.
   Future<void> resumeListening() => resumeMic();
 
-  /// Voice mode's keyboard button. In the Zeno tab that is the tab's own
-  /// composer; anywhere else, the pill becomes a text field. Either way the
-  /// microphone stops - it would take what the user says while typing.
+  /// The pill's keyboard button (voice mode's full view has switchToText).
+  /// In the Zeno tab that is the tab's own composer; anywhere else, the
+  /// pill becomes a text field. Either way the microphone stops - it would
+  /// take what the user says while typing.
   void typeInstead() {
     final chat = _chat;
     if (chat != null && chat.isFrontmost) {
@@ -502,7 +722,8 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     }
     if (!tour.active && isTourRequest(text)) {
       _heard = text;
-      if (expanded) dock();
+      // Out of the tour's way: its card shows over the screens it opens.
+      if (expanded || chatting) dock();
       notifyListeners();
       tour.begin(firstName: _firstName, language: ApiService.currentUserLanguage);
       return;
@@ -523,6 +744,10 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     _action = null;
     _phase = null;
     _thinking = true;
+    // The last reply's chips answered the last question, not this one.
+    _suggestions = const [];
+    _link = null;
+    final asked = _addLine(fromZeno: false, text: text);
     _touch();
     notifyListeners();
 
@@ -532,12 +757,15 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     final history = _context(chat, 20);
     _history.add({'role': 'user', 'content': text});
     chat?.sessionHeard(text);
+    // Spoken only while the microphone is open: a turn typed into Text
+    // Mode is never one of the day's voice requests.
+    final spoken = listening;
 
     final result = await _repository.turn(
       message: text,
       history: history,
       language: ApiService.currentUserLanguage,
-      voice: listening,
+      voice: spoken,
       // The voice session is the general assistant. The server stores the
       // turn before answering and the reply after, under this attempt's id.
       conversationMode: 'assistant',
@@ -562,6 +790,9 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
         _answered = reply;
         _action = data.action;
         _phase = data.action == null ? null : ZenoActionPhase.pending;
+        _suggestions = data.suggestions;
+        _link = data.link;
+        _addLine(fromZeno: true, text: reply);
         _guideVisited.clear();
         _guideFolded = false;
         notifyListeners();
@@ -570,24 +801,49 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
         _sendQueued(after: data.action?.runsByItself == true
             ? Duration(milliseconds: expanded ? 1500 : 1100)
             : Duration.zero);
-      case Failure(:final message, :final statusCode):
+      case Failure(:final message, :final statusCode, :final details):
         _history.removeLast();
         if (identical(_chat, chat)) chat?.sessionFailed(text);
         if (epoch != _epoch) return;
         _thinking = false;
         if (statusCode == 402) {
-          // Voice mode needs a plan (or this month's requests are used):
-          // say so in the server's words, and stop listening - every
-          // further sentence would be refused the same way.
+          // Voice needs a plan, or today's voice requests are used: say so
+          // in the server's words (when they renew), and stop listening -
+          // every further sentence would be refused the same way. Typing
+          // is never refused for it, so Text Mode is offered, starting
+          // with what was just said.
           _reply = message;
           _queued = null;
+          if (spoken && details?['feature'] == 'voice_requests') {
+            _voiceUsedUp = true;
+            _draft = text;
+            _lines.remove(asked);
+            // The full view stays up to say so, rather than fold into the
+            // pill with the microphone.
+            if (expanded) _paused = true;
+            interrupt();
+          }
+          _addLine(fromZeno: true, text: message);
           pauseMic();
         } else {
           _reply = "I couldn't reach Zeno just now. Try again in a moment.";
+          _addLine(fromZeno: true, text: _reply!, retry: text);
           _sendQueued();
         }
         notifyListeners();
     }
+  }
+
+  /// Text Mode's "Try again", on a reply that never came: the exchange
+  /// makes way for the new attempt, as in the Zeno tab.
+  Future<void> retry(ZenoChatLine failed) async {
+    final text = failed.retry;
+    if (text == null || _thinking || !identical(_lines.lastOrNull, failed)) return;
+    _lines.removeLast();
+    final asked = _lines.lastOrNull;
+    if (asked != null && !asked.fromZeno && asked.text == text) _lines.removeLast();
+    notifyListeners();
+    await send(text);
   }
 
   void _sendQueued({Duration after = Duration.zero}) {
@@ -632,8 +888,9 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   void _afterReply(int epoch) {
     final reply = _reply ?? '';
     // Not out loud over a pause: the answer to something asked just before
-    // the user paused is on screen, and the voice waits to be resumed.
-    if (!_muted && !_paused && reply.isNotEmpty) unawaited(_speak(reply));
+    // the user paused is on screen, and the voice waits to be resumed. Nor
+    // in Text Mode, which is read.
+    if (!_muted && !_paused && !_textMode && reply.isNotEmpty) unawaited(_speak(reply));
     final action = _action;
     if (action == null || !action.runsByItself) return;
     _beat?.cancel();
@@ -929,7 +1186,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
 
   /// The tour, from anywhere - "show me around".
   void startTour() {
-    if (isActive && expanded) dock();
+    if (isActive && (expanded || chatting)) dock();
     tour.begin(firstName: _firstName, language: ApiService.currentUserLanguage);
   }
 
@@ -937,20 +1194,25 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   /// from How BROKA works and Settings. The tour of the screens is one of
   /// the ways out of it.
   void meetZeno() {
-    if (isActive && expanded) dock();
+    if (isActive && (expanded || chatting)) dock();
     tour.offer(firstName: _firstName, language: ApiService.currentUserLanguage, askLanguage: true);
   }
 
   /// A question asked during the guide, typed into its card: the guide
   /// ends and Zeno answers it like any other turn. Typed, so the
-  /// microphone stays shut; in Kiswahili Zeno answers in text only.
+  /// microphone stays shut; in Kiswahili Zeno answers in text only. Asked
+  /// from Text Mode, the answer is in its panel.
   Future<void> askFromTour(String text) async {
     final q = text.trim();
     if (q.isEmpty) return;
     final voiced = tour.voiced;
     tour.end();
     if (!isActive) await start(docked: true, muted: _muted || !voiced);
-    typeInstead();
+    if (_textMode) {
+      await expand();
+    } else {
+      typeInstead();
+    }
     await send(q);
   }
 
@@ -960,7 +1222,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   Future<void> tourNavigate(String destination) async {
     final nav = routes.navigator;
     if (nav == null) return;
-    if (expanded) dock();
+    if (expanded || chatting) dock();
     _burst++;
     notifyListeners();
     await _open(nav, (replace) => ZenoActionRunner.openDestination(nav, destination, replace: replace),

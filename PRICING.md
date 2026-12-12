@@ -520,12 +520,20 @@ after it, and sit at the value anchors above. Prepaying a year brings them
 to **159 / 479 / 1,199 a month**.
 
 **Free tries (2026-10-12).** Without a plan, a new user gets **three tries
-each of voice mode (3 voice requests), the Buying Agent and Zeno's
-insights**, then needs a plan. A Buying Agent try is a watch started (one
-at a time); until 2026-11-12 a search that brought back listings was one
-too, and the hunts themselves are now daily sessions (below). With a plan
-the Buying Agent and insights are not counted (only watches at once, by
-plan). Also, once:
+each of the Buying Agent and Zeno's insights**, then needs a plan. A Buying
+Agent try is a watch started (one at a time); until 2026-11-12 a search that
+brought back listings was one too, and the hunts themselves are now daily
+sessions (below). With a plan the Buying Agent and insights are not counted
+(only watches at once, by plan).
+
+**Free voice (2026-12-11).** Without a plan, **10 voice requests a day**,
+renewing at midnight in Kenya like a plan's (`FREE_TRIAL`, counted under the
+same `day_key`). It was three for the life of the account. One request is one
+spoken turn Zeno answered: opening voice mode, Zeno's voice and the model
+calls behind a reply are not counted, and a turn that failed or got only the
+fallback answer is given back. A heavy free day costs about KES 7. Typing to
+Zeno is never counted, and the app offers Text Mode when the day's voice is
+used. Also, once:
 **1 AI cover try** -
 about KES 5, an acquisition cost, and the only way a seller learns what a
 cover does to a listing before paying for more - and, since 2026-10-08,

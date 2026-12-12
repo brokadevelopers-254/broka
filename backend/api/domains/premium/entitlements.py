@@ -9,9 +9,10 @@ Allowances are per plan month (models/subscription.py): month n of a plan
 runs from its start + n x 30 days - except voice requests, which are a
 daily allowance renewing at midnight in Kenya (2026-10-12: "90 a month"
 read as too little for KES 199; "15 every day" is what a user can plan
-around). Someone without a plan has only FREE_TRIAL, once: one AI cover,
-one description, and three each of voice requests, Buying Agent tries and
-Zeno insights.
+around). Someone without a plan has FREE_TRIAL: once, one AI cover, one
+description, and three each of Buying Agent tries and Zeno insights - and
+ten voice requests every day (2026-12-11), counted under the same Kenyan
+day as a plan's (day_key), so they renew at the same midnight.
 
 The Buying Agent and Zeno insights are TRIAL_ONLY: counted for someone
 without a plan (three tries, then a plan), never for a plan holder - a
@@ -130,6 +131,13 @@ def _period(feature: str, sub: Subscription, now: datetime) -> str:
     return day_key(now) if feature in Feature.DAILY else period_key(sub, now)
 
 
+def _free_period(feature: str, now: datetime) -> str:
+    """Where a free account's use is counted: today, for a daily allowance -
+    under "trial" its ten voice requests would be ten for the life of the
+    account - and "trial" for what is tried once."""
+    return day_key(now) if feature in Feature.DAILY else "trial"
+
+
 def first_plan_with(feature: str) -> Optional[PremiumPlan]:
     """The cheapest plan that includes `feature` - the one to suggest."""
     return next((p for p in PREMIUM_PLANS if p.allowance(feature) > 0), None)
@@ -145,10 +153,19 @@ def _refusal(feature: str, plan: Optional[PremiumPlan], sub: Optional[Subscripti
              now: datetime, spent: bool) -> HTTPException:
     one, many, title = _NAMES[feature]
     up = _next_plan_up(plan, feature)
+    # A day's voice used up is not the end of the conversation: typed turns
+    # are never counted, and the app offers its Text Mode beside this.
+    meanwhile = ", and typing to Zeno stays free until then" if feature == Feature.VOICE else ""
     if spent and plan is not None and feature in Feature.DAILY:
         message = (f"You've used today's {plan.allowance(feature)} {many} on "
-                   f"BROKA {plan.name}. They renew at midnight"
+                   f"BROKA {plan.name}. They renew at midnight{meanwhile}"
                    + (f" - or move up to {up.name} for {up.allowance(feature)} a day." if up else "."))
+        code = "ALLOWANCE_USED"
+    elif spent and plan is None and feature in Feature.DAILY:
+        message = (f"You've used today's {FREE_TRIAL.get(feature, 0)} free {many}. "
+                   f"They renew at midnight{meanwhile}"
+                   + (f" - or BROKA {up.name} gives you {up.allowance(feature)} a day, "
+                      f"from KES {up.monthly_price}." if up else "."))
         code = "ALLOWANCE_USED"
     elif spent and plan is not None:
         renew = renews_at(sub, now)
@@ -235,26 +252,32 @@ async def _allowance(db: AsyncSession, user_id: str, feature: str, now: datetime
         if feature in Feature.TRIAL_ONLY:
             return sub, plan, None, None
         return sub, plan, plan.allowance(feature), _period(feature, sub, now)
-    return None, None, FREE_TRIAL.get(feature, 0), "trial"
+    return None, None, FREE_TRIAL.get(feature, 0), _free_period(feature, now)
 
 
-async def consume(db: AsyncSession, user_id: str, feature: str, n: int = 1) -> None:
+async def consume(db: AsyncSession, user_id: str, feature: str, n: int = 1) -> Optional[str]:
     """Spend `n` of `feature`, or raise the 402 that says why not.
 
     Commits its own small transaction, so call it before the costly thing -
     and release() if that thing then fails. Anything the caller has pending
     in the session is committed with it.
+
+    Returns the period it was counted in (None when nothing was counted),
+    for release(key=...): a voice turn spent at 23:59 in Nairobi that fails
+    at 00:00 must be given back to the day it came out of, not to the new
+    one, which never had it.
     """
     if not enabled():
-        return
+        return None
     now = datetime.utcnow()
     sub, plan, limit, key = await _allowance(db, user_id, feature, now)
     if limit is None:
-        return  # TRIAL_ONLY, and the user has a plan: not counted
+        return None  # TRIAL_ONLY, and the user has a plan: not counted
     if limit <= 0:
         raise _refusal(feature, plan, sub, now, spent=False)
     if not await _add(db, user_id, feature, key, n, limit):
         raise _refusal(feature, plan, sub, now, spent=True)
+    return key
 
 
 async def require(db: AsyncSession, user_id: str, feature: str) -> None:
@@ -327,15 +350,18 @@ async def try_consume(db: AsyncSession, user_id: str, feature: str, n: int = 1) 
         return False
 
 
-async def release(db: AsyncSession, user_id: str, feature: str, n: int = 1) -> None:
+async def release(db: AsyncSession, user_id: str, feature: str, n: int = 1,
+                  key: Optional[str] = None) -> None:
     """Give back what consume() took for something that did not happen - a
-    cover the model failed to make, a text that did not send."""
+    cover the model failed to make, a text that did not send. `key` is the
+    period consume() returned; without it, the current one."""
     if not enabled():
         return
     now = datetime.utcnow()
-    _sub, _plan, limit, key = await _allowance(db, user_id, feature, now)
-    if limit is None:
-        return
+    if key is None:
+        _sub, _plan, limit, key = await _allowance(db, user_id, feature, now)
+        if limit is None:
+            return
     await db.execute(
         update(FeatureUsage)
         .where(FeatureUsage.user_id == user_id, FeatureUsage.feature == feature,
@@ -373,7 +399,7 @@ async def summary(db: AsyncSession, user_id: str) -> dict:
                 "usage": {}, "trial": {}}
     sub = await active_subscription(db, user_id, now)
     plan = plan_of(sub)
-    keys = {f: (_period(f, sub, now) if plan else "trial")
+    keys = {f: (_period(f, sub, now) if plan else _free_period(f, now))
             for f in Feature.COUNTED + Feature.TRIAL_ONLY}
     rows = (await db.execute(select(FeatureUsage.feature, FeatureUsage.period_key, FeatureUsage.used)
                              .where(FeatureUsage.user_id == user_id))).all()
@@ -383,7 +409,8 @@ async def summary(db: AsyncSession, user_id: str) -> dict:
         allowance = plan.allowance(feature) if plan else FREE_TRIAL.get(feature, 0)
         spent = used.get(feature, 0)
         out = {"allowance": allowance, "used": spent, "left": max(0, allowance - spent)}
-        if plan and feature in Feature.DAILY:
+        # With a plan or without: a free account's voice is a day's too.
+        if feature in Feature.DAILY:
             out["per"] = "day"
             out["renews_at"] = day_renews_at(now).isoformat()
         return out
