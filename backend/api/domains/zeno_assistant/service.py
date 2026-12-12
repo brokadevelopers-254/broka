@@ -315,7 +315,12 @@ async def assistant_turn(
     voice: bool = False,
     listing_id: Optional[str] = None,
     image_base64: Optional[str] = None,
+    screen_context: Optional[str] = None,
 ) -> dict:
+    # [screen_context]: the screen in front, when it is one Zeno knows
+    # (conversation.SCREENS). Only the model hears of it; the walkthrough,
+    # the scam answers and the commands below answer the same everywhere.
+    screen = screen_context if screen_context in conversation.SCREENS else None
     # 0. Paying with escrow, step by step (escrow_walkthrough.py): before
     #    the commands, because "next", "done" and "back" only mean anything
     #    against the step the user is on - and before the judgement check,
@@ -387,7 +392,8 @@ async def assistant_turn(
     name = await _first_name(db, user_id)
     # Something to say after "hi" other than the same menu (conversation.py).
     now_is = conversation.moment()
-    idea = conversation.opener() if conversation.is_small_talk(message) and about is None else None
+    idea = (conversation.opener(screen=screen)
+            if conversation.is_small_talk(message) and about is None else None)
 
     async def ask(known: dict[str, str], may_ask: bool) -> dict:
         return await service.assistant_turn(
@@ -405,6 +411,9 @@ async def assistant_turn(
             escrow=escrow_walkthrough.knowledge(walking) if walking else None,
             moment=now_is,
             opener=idea,
+            # A listing the user asked about is what the conversation is
+            # about, wherever they asked from.
+            screen=conversation.screen_guidance(screen) if about is None else "",
         )
 
     calls = 1

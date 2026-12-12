@@ -177,6 +177,14 @@ def refers_to_listing(query: str) -> bool:
     return all(w in _REFERENCE_WORDS for w in re.findall(r"[a-z']+", t))
 
 
+def _names_nothing(query: str) -> bool:
+    """[query] is only "a listing", "something", "options" - no item a
+    search could look for - and not a reference to the listing open."""
+    t = normalise(query)
+    words = re.findall(r"[a-z']+", t)
+    return bool(words) and all(w in _REFERENCE_WORDS for w in words) and not refers_to_listing(t)
+
+
 def normalise(text: str) -> str:
     t = (text or "").strip().lower()
     t = re.sub(r"^(?:hey|hi|ok|okay|yo|hello)?\s*,?\s*zeno\s*[,:!.]?\s*", "", t)
@@ -219,6 +227,13 @@ def detect_fast(message: str) -> Optional[dict]:
     for pattern, kind in ((_FIND, "FIND_FOR_ME"), (_SEARCH, "SEARCH")):
         m = pattern.match(t)
         if m:
+            # "Help me find a listing" (Home's opener, 2026-12-13) names
+            # nothing to look for: it went straight to the Buying Agent as a
+            # hunt for "a listing". The model asks what they want instead.
+            # "Something similar" stays: it is about the listing open, and
+            # service.py fills it in.
+            if _names_nothing(m.group("q")):
+                return None
             return {"type": kind, "query": m.group("q")}
 
     m = _CALL.match(t)

@@ -84,6 +84,12 @@ class AssistantTurnIn(BaseModel):
     # Idempotency for the user turn: a retry with the same key returns the
     # stored reply instead of appending a duplicate turn.
     client_turn_id: Optional[str] = Field(default=None, max_length=64)
+    # Which screen the user is looking at, when it is one Zeno knows how to
+    # help with (2026-12-13; conversation.SCREENS). Only these values, or
+    # none: anything else is a 422, never text pasted into a prompt. A hint
+    # about where the user is, not part of what they said - it is not
+    # stored with the conversation.
+    screen_context: Optional[Literal["home", "escrow_services"]] = None
 
     @model_validator(mode="after")
     def _something_to_answer(self):
@@ -198,6 +204,7 @@ async def assistant_turn(
             voice=body.mode == "voice",
             listing_id=listing_id,
             image_base64=image,
+            screen_context=body.screen_context,
         )
         if isinstance(turn, dict) and turn.get("source") == "fallback":
             # No model answered ("Sorry, that wasn't successful"): the user

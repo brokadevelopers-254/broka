@@ -774,6 +774,7 @@ class AIBrokerService:
         escrow: Optional[str] = None,
         moment: str = "",
         opener: Optional[str] = None,
+        screen: str = "",
     ) -> dict:
         """One turn of Zeno as the user's assistant: talk, and - when asked -
         name ONE thing to do (open a screen, search, hand over to the Buying
@@ -813,6 +814,10 @@ class AIBrokerService:
         message that is only a greeting, one thing worth bringing up
         (zeno_assistant/conversation.py) - so "hi" does not get the same
         "buying, selling or browsing?" every time.
+
+        [screen] is BROKA's own text about the screen the user is on
+        (zeno_assistant/conversation.screen_guidance) - trusted, like the
+        rest of the instructions, and never part of the conversation.
         """
         transcript = "\n".join(
             f"{'User' if h.get('role') == 'user' else 'Zeno'}: "
@@ -945,6 +950,7 @@ class AIBrokerService:
                f"helps, don't recite it, and be honest and specific about it):\n{known}\n\n"
                if known else "")
             + about
+            + (f"{screen}\n\n" if screen else "")
             # 2026-12-12: every greeting got "are we buying, selling or just
             # looking around?" - the prompt said nothing about how to talk.
             + "CONVERSATION - talk like a person, not a menu:\n"
