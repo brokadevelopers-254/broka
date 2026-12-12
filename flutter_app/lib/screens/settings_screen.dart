@@ -331,7 +331,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.blur_circular_rounded,
             tint: BrokaColors.neonPurple,
             title: "Zeno's orb on every screen",
-            subtitle: 'Tap it on any screen to talk to Zeno; hold it to type',
+            // Since 2026-12-11 a tap asks Voice Mode or Text Mode; there is
+            // no long press.
+            subtitle: 'Tap it on any screen to talk or type to Zeno',
             trailing: ValueListenableBuilder<bool>(
               valueListenable: ZenoLauncherPrefs.enabled,
               builder: (_, on, __) => _switch(

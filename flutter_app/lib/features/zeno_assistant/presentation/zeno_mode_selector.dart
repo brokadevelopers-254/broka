@@ -49,18 +49,28 @@ class ZenoModeSelector extends StatefulWidget {
 
   /// "8 of 10 left today", or null when there is nothing to say: voice is
   /// not counted (premium off) or the numbers could not be read. [usedUp]
-  /// is whether today's are all spent.
-  static ({String text, bool usedUp})? voiceUsage(PremiumStatus status, {DateTime? now}) {
+  /// is whether they are all spent; [left] and [allowance] draw the meter.
+  ///
+  /// Only a daily allowance (`per: day`) is said to renew at midnight. A
+  /// server from before 2026-12-11 counts a free account's voice as three
+  /// tries for good, and the card said "renews at midnight" over them -
+  /// true of neither.
+  static ({String text, bool usedUp, bool daily, int left, int allowance})? voiceUsage(PremiumStatus status, {DateTime? now}) {
     if (!status.enabled) return null;
     final voice = status.usage[PremiumFeature.voice];
     if (voice == null || voice.allowance <= 0) return null;
+    final daily = voice.per == 'day';
     final renews = voice.renewsAt;
     // Read just before midnight and shown just after: a new day's are there.
-    final renewed = renews != null && !(now ?? DateTime.now()).isBefore(renews);
-    final left = renewed ? voice.allowance : voice.left;
-    if (left <= 0) return (text: 'Used for today · renews at midnight', usedUp: true);
-    final daily = voice.per == 'day';
-    return (text: daily ? '$left of ${voice.allowance} left today' : '$left left', usedUp: false);
+    final renewed = daily && renews != null && !(now ?? DateTime.now()).isBefore(renews);
+    final left = (renewed ? voice.allowance : voice.left).clamp(0, voice.allowance);
+    final String text;
+    if (left <= 0) {
+      text = daily ? 'Used for today · renews at midnight' : 'Free voice requests used';
+    } else {
+      text = daily ? '$left of ${voice.allowance} left today' : '$left of ${voice.allowance} left';
+    }
+    return (text: text, usedUp: left <= 0, daily: daily, left: left, allowance: voice.allowance);
   }
 
   @override
@@ -72,7 +82,7 @@ class _ZenoModeSelectorState extends State<ZenoModeSelector> with SingleTickerPr
       AnimationController(vsync: this, duration: const Duration(milliseconds: 280));
   late final _curve = CurvedAnimation(parent: _in, curve: BrokaMotion.enter);
 
-  ({String text, bool usedUp})? _usage;
+  ({String text, bool usedUp, bool daily, int left, int allowance})? _usage;
 
   /// Voice Mode was tapped with the day's requests used.
   bool _toldUsedUp = false;
@@ -194,7 +204,7 @@ class _ZenoModeSelectorState extends State<ZenoModeSelector> with SingleTickerPr
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Center(child: ZenoAvatar(size: 52, glow: true)),
+              const Center(child: _AvatarRing()),
               const SizedBox(height: 10),
               Center(
                 child: ShaderMask(
@@ -218,10 +228,19 @@ class _ZenoModeSelectorState extends State<ZenoModeSelector> with SingleTickerPr
               _ModeOption(
                 key: const Key('zeno-mode-voice'),
                 icon: Icons.graphic_eq_rounded,
+                colors: const [BrokaColors.neonPurple, BrokaColors.neonBlue],
                 title: 'Voice Mode',
                 subtitle: 'Speak naturally with Zeno',
-                badge: _usage?.text,
-                badgeKey: const Key('zeno-mode-voice-usage'),
+                label: _usage?.text,
+                meter: _usage == null
+                    ? null
+                    : _VoiceMeter(
+                        key: const Key('zeno-mode-voice-usage'),
+                        text: _usage!.text,
+                        left: _usage!.left,
+                        allowance: _usage!.allowance,
+                        usedUp: usedUp,
+                      ),
                 lit: !usedUp,
                 resting: usedUp,
                 onTap: _voice,
@@ -230,21 +249,27 @@ class _ZenoModeSelectorState extends State<ZenoModeSelector> with SingleTickerPr
               _ModeOption(
                 key: const Key('zeno-mode-text'),
                 icon: Icons.chat_bubble_outline_rounded,
+                colors: const [BrokaColors.neonCyan, BrokaColors.neonBlue],
                 title: 'Text Mode',
                 subtitle: 'Type your question or request',
+                // Typing to Zeno is never counted, on any plan.
+                tag: 'Unlimited',
+                lit: usedUp,
                 onTap: widget.onText,
               ),
               AnimatedSize(
                 duration: BrokaMotion.of(context, BrokaMotion.quick),
                 child: _toldUsedUp
-                    ? const Padding(
-                        key: Key('zeno-mode-used-up'),
-                        padding: EdgeInsets.fromLTRB(6, 12, 6, 0),
+                    ? Padding(
+                        key: const Key('zeno-mode-used-up'),
+                        padding: const EdgeInsets.fromLTRB(6, 12, 6, 0),
                         child: Text(
-                            "Today's voice requests are used - voice renews at midnight. "
-                            'Text Mode is free to use now.',
+                            (_usage?.daily ?? true)
+                                ? "Today's voice requests are used - voice renews at midnight. "
+                                    'Text Mode is free to use now.'
+                                : 'Your free voice requests are used. Text Mode is free to use now.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: BrokaColors.textHigh, fontSize: 13, height: 1.4)),
+                            style: const TextStyle(color: BrokaColors.textHigh, fontSize: 13, height: 1.4)),
                       )
                     : const SizedBox(width: double.infinity),
               ),
@@ -267,32 +292,71 @@ class _ZenoModeSelectorState extends State<ZenoModeSelector> with SingleTickerPr
       );
 }
 
-/// One way to use Zeno: its icon in a disc, what it is, how it works, and
-/// for voice what is left of today's.
+/// Zeno's face in a ring of its colours, with a soft glow.
+class _AvatarRing extends StatelessWidget {
+  const _AvatarRing();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(2.5),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const SweepGradient(colors: [
+            BrokaColors.neonPurple,
+            BrokaColors.neonBlue,
+            BrokaColors.neonCyan,
+            BrokaColors.neonPurple,
+          ]),
+          boxShadow: [
+            BoxShadow(color: BrokaColors.neonPurple.withOpacity(0.45), blurRadius: 22),
+            BoxShadow(color: BrokaColors.neonBlue.withOpacity(0.25), blurRadius: 34),
+          ],
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0D1330)),
+          child: const ZenoAvatar(size: 50, glow: true),
+        ),
+      );
+}
+
+/// One way to use Zeno: its icon in a disc of its colours, what it is, how
+/// it works, and for voice how much of today's is left.
 class _ModeOption extends StatelessWidget {
   const _ModeOption({
     super.key,
     required this.icon,
+    required this.colors,
     required this.title,
     required this.subtitle,
     required this.onTap,
-    this.badge,
-    this.badgeKey,
+    this.label,
+    this.meter,
+    this.tag,
     this.lit = false,
     this.resting = false,
   });
 
   final IconData icon;
+
+  /// The disc's gradient, and the edge's when [lit].
+  final List<Color> colors;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
-  final String? badge;
-  final Key? badgeKey;
 
-  /// Voice's illuminated edge - Text Mode is as plain to see and to tap.
+  /// What [meter] says, for screen readers.
+  final String? label;
+  final Widget? meter;
+
+  /// A word beside the title: Text Mode's "Unlimited".
+  final String? tag;
+
+  /// The illuminated edge: Voice Mode, or Text Mode once today's voice is
+  /// used - the one to choose.
   final bool lit;
 
-  /// Voice with nothing left today: quieter, and its badge says why.
+  /// Voice with nothing left: quieter, and its meter says why.
   final bool resting;
 
   @override
@@ -300,16 +364,14 @@ class _ModeOption extends StatelessWidget {
     final radius = BorderRadius.circular(20);
     return Semantics(
       button: true,
-      label: badge == null ? '$title. $subtitle' : '$title. $subtitle. $badge',
+      label: label == null ? '$title. $subtitle' : '$title. $subtitle. $label',
       excludeSemantics: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: radius,
-          gradient: lit
-              ? const LinearGradient(colors: [BrokaColors.neonPurple, BrokaColors.neonBlue])
-              : null,
-          color: lit ? null : BrokaColors.neonBlue.withOpacity(0.32),
-          boxShadow: lit ? [BoxShadow(color: BrokaColors.neonPurple.withOpacity(0.3), blurRadius: 18)] : null,
+          gradient: LinearGradient(
+              colors: lit ? colors : [for (final c in colors) c.withOpacity(resting ? 0.2 : 0.4)]),
+          boxShadow: lit ? [BoxShadow(color: colors.first.withOpacity(0.32), blurRadius: 18)] : null,
         ),
         child: Container(
           margin: EdgeInsets.all(lit ? 1.4 : 1),
@@ -318,9 +380,10 @@ class _ModeOption extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: lit
-                  ? [const Color(0xFF221A4D), const Color(0xFF111A3A)]
-                  : [const Color(0xFF141C36), const Color(0xFF0E1428)],
+              colors: [
+                Color.lerp(const Color(0xFF121A36), colors.first, lit ? 0.16 : 0.07)!,
+                const Color(0xFF0D1428),
+              ],
             ),
           ),
           child: Material(
@@ -331,55 +394,53 @@ class _ModeOption extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
                 child: Row(children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: lit
-                          ? const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [BrokaColors.neonPurple, BrokaColors.neonBlue],
-                            )
-                          : null,
-                      color: lit ? null : BrokaColors.bgCard,
-                      border: lit ? null : Border.all(color: BrokaColors.neonBlue.withOpacity(0.5)),
-                      boxShadow: lit ? [BoxShadow(color: BrokaColors.neonBlue.withOpacity(0.4), blurRadius: 14)] : null,
+                  Opacity(
+                    opacity: resting ? 0.55 : 1,
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+                        boxShadow: [BoxShadow(color: colors.last.withOpacity(0.4), blurRadius: 14)],
+                      ),
+                      child: Icon(icon, size: 23, color: Colors.white),
                     ),
-                    child: Icon(icon, size: 22, color: lit ? Colors.white : BrokaColors.neonCyan),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
-                    child: Opacity(
-                      opacity: resting ? 0.7 : 1,
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        Text(title,
-                            style: const TextStyle(
-                                color: BrokaColors.textHigh, fontSize: 16, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 2),
-                        Text(subtitle,
-                            style: const TextStyle(color: BrokaColors.textMid, fontSize: 13, height: 1.3)),
-                        if (badge != null) ...[
-                          const SizedBox(height: 7),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Row(children: [
+                        Flexible(
+                          child: Text(title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  color: BrokaColors.textHigh.withOpacity(resting ? 0.7 : 1),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800)),
+                        ),
+                        if (tag != null) ...[
+                          const SizedBox(width: 8),
                           Container(
-                            key: badgeKey,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              color: (resting ? BrokaColors.warning : BrokaColors.neonCyan).withOpacity(0.12),
-                              border: Border.all(
-                                  color: (resting ? BrokaColors.warning : BrokaColors.neonCyan).withOpacity(0.4)),
+                              borderRadius: BorderRadius.circular(8),
+                              color: BrokaColors.neonCyan.withOpacity(0.12),
+                              border: Border.all(color: BrokaColors.neonCyan.withOpacity(0.4)),
                             ),
-                            child: Text(badge!,
-                                style: TextStyle(
-                                    color: resting ? BrokaColors.warning : BrokaColors.neonCyan,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700)),
+                            child: Text(tag!,
+                                style: const TextStyle(
+                                    color: BrokaColors.neonCyan, fontSize: 10.5, fontWeight: FontWeight.w800)),
                           ),
                         ],
                       ]),
-                    ),
+                      const SizedBox(height: 2),
+                      Text(subtitle,
+                          style: TextStyle(
+                              color: BrokaColors.textMid.withOpacity(resting ? 0.75 : 1), fontSize: 13, height: 1.3)),
+                      if (meter != null) ...[const SizedBox(height: 9), meter!],
+                    ]),
                   ),
                   const Icon(Icons.chevron_right_rounded, color: BrokaColors.textMid),
                 ]),
@@ -389,5 +450,78 @@ class _ModeOption extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// What is left of today's voice requests: one lit segment for each left,
+/// and the words. Amber once they are all used.
+class _VoiceMeter extends StatelessWidget {
+  const _VoiceMeter({
+    super.key,
+    required this.text,
+    required this.left,
+    required this.allowance,
+    required this.usedUp,
+  });
+
+  final String text;
+  final int left;
+  final int allowance;
+  final bool usedUp;
+
+  @override
+  Widget build(BuildContext context) {
+    // A segment each up to 20; more than that is one bar.
+    final segments = allowance <= 20 ? allowance : 0;
+    final share = allowance <= 0 ? 0.0 : left / allowance;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      SizedBox(
+        height: 6,
+        child: segments > 0
+            ? Row(children: [
+                for (var i = 0; i < segments; i++) ...[
+                  if (i > 0) const SizedBox(width: 3),
+                  Expanded(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(3),
+                        gradient: i < left
+                            ? LinearGradient(colors: [
+                                Color.lerp(BrokaColors.neonPurple, BrokaColors.neonCyan, i / segments)!,
+                                Color.lerp(BrokaColors.neonPurple, BrokaColors.neonCyan, (i + 1) / segments)!,
+                              ])
+                            : null,
+                        color: i < left ? null : (usedUp ? BrokaColors.warning.withOpacity(0.25) : const Color(0xFF243052)),
+                      ),
+                    ),
+                  ),
+                ],
+              ])
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: share,
+                  minHeight: 6,
+                  backgroundColor: const Color(0xFF243052),
+                  valueColor: const AlwaysStoppedAnimation(BrokaColors.neonBlue),
+                ),
+              ),
+      ),
+      const SizedBox(height: 6),
+      Row(children: [
+        Icon(usedUp ? Icons.nightlight_round : Icons.bolt_rounded,
+            size: 14, color: usedUp ? BrokaColors.warning : BrokaColors.neonCyan),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  color: usedUp ? BrokaColors.warning : BrokaColors.neonCyan,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700)),
+        ),
+      ]),
+    ]);
   }
 }

@@ -5,7 +5,7 @@
 //
 //   flutter test test/screenshots/zeno_modes.dart \
 //     --dart-define=FONT_DIR=$FLUTTER_ROOT/bin/cache/artifacts/material_fonts \
-//     --dart-define=SERIF_DIR=<a folder with NotoSerif-{Regular,Bold,Italic,BoldItalic}.ttf> \
+//     --dart-define=SERIF_DIR=<a folder with NotoSerif-{Regular,Bold}.ttf> \
 //     --dart-define=SHOTS_DIR=/tmp/zeno-shots
 //
 // The app is built as main.dart builds it - Zeno's session host above the
@@ -77,9 +77,9 @@ Future<void> _loadFonts() async {
   await fallback.load();
   if (_serifDir.isNotEmpty) {
     final georgia = FontLoader('Georgia');
-    for (final f in const [
-      'NotoSerif-Regular.ttf', 'NotoSerif-Bold.ttf', 'NotoSerif-Italic.ttf', 'NotoSerif-BoldItalic.ttf',
-    ]) {
+    // Upright only: the test engine does not tell a family's italic files
+    // from its upright ones, and drew whole screens in italic with them.
+    for (final f in const ['NotoSerif-Regular.ttf', 'NotoSerif-Bold.ttf']) {
       georgia.addFont(font(_serifDir, f));
     }
     await georgia.load();
@@ -138,11 +138,11 @@ Object? _route(Uri uri) {
       'plan': null,
       'usage': {
         'voice_requests': {
-          'allowance': 10, 'used': 2, 'left': 8, 'per': 'day',
+          'allowance': 10, 'used': 10 - _voiceLeft, 'left': _voiceLeft, 'per': 'day',
           'renews_at': DateTime.now().toUtc().add(const Duration(hours: 6)).toIso8601String().replaceAll('Z', ''),
         },
       },
-      'trial': {'voice_requests': 8},
+      'trial': {'voice_requests': _voiceLeft},
     };
   }
   final base = defaultRoute(uri);
@@ -157,6 +157,9 @@ Object? _route(Uri uri) {
   }
   return base;
 }
+
+/// Today's voice requests left, as GET /premium/me reports them.
+var _voiceLeft = 8;
 
 final _boundary = GlobalKey();
 
@@ -319,32 +322,46 @@ void main() {
       await _run(tester, const Duration(milliseconds: 300));
       await _shot(tester, d, '06-text-mode-over-home');
 
-      // 7. Text Mode over another screen: Settings, the panel put away and
-      // opened again over it.
+      // 7. Text Mode over another screen: Settings, opened under it - as
+      // Zeno opening a screen does (the keyboard goes, the bar stays).
       session.dock();
       await _run(tester, const Duration(milliseconds: 600));
       nav.currentState!.pushNamed('/settings');
       await _run(tester, const Duration(seconds: 1));
-      await _shot(tester, d, '07a-text-mode-pill-over-settings');
-      await session.expand();
-      await _run(tester, const Duration(milliseconds: 900));
-      FocusManager.instance.primaryFocus?.unfocus();
-      await _run(tester, const Duration(milliseconds: 300));
       await _shot(tester, d, '07-text-mode-over-settings');
 
       session.end();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await _run(tester, const Duration(milliseconds: 600));
 
-      // 8. A new Text Mode conversation from the orb, over Settings.
+      // 8. A new Text Mode conversation from the orb, over Settings: Zeno's
+      // hello, keyboard down.
       await ZenoChatStore.clear('assistant');
       session.startText();
       await _run(tester, const Duration(seconds: 1));
       FocusManager.instance.primaryFocus?.unfocus();
       await _run(tester, const Duration(milliseconds: 300));
       await _shot(tester, d, '08-text-mode-new-conversation');
+
+      // 9. ...and with the keyboard up: the bar rides on it.
+      final keyboard = device.size.height * 0.36;
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard * dpr);
+      await _run(tester, const Duration(milliseconds: 500));
+      await _shot(tester, d, '09-text-mode-keyboard');
+      tester.view.resetViewInsets();
       session.end();
       await _run(tester, const Duration(milliseconds: 600));
+
+      // 10. The orb's question once today's voice is used.
+      _voiceLeft = 0;
+      await tester.tap(find.byKey(const Key('zeno-launcher')));
+      await _run(tester, const Duration(milliseconds: 800));
+      await tester.tap(find.byKey(const Key('zeno-mode-voice')));
+      await _run(tester, const Duration(milliseconds: 500));
+      await _shot(tester, d, '10-mode-selector-voice-used');
+      await tester.tap(find.byKey(const Key('zeno-mode-cancel')));
+      await _run(tester, const Duration(milliseconds: 600));
+      _voiceLeft = 8;
       debugDisableShadows = true;
     });
   }

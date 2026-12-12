@@ -43,6 +43,16 @@
 // the stage's size alone, so a long transcript, an action card or a change
 // of state never shifts or resizes it, and the tray is laid out the same in
 // every state - Pause and Resume swap an icon and a word in the same circle.
+//
+// 2026-12-12: to the reference the user sent. The conversation is written
+// inside a glass sphere (zeno_orb.dart), centred and sized to fit it, with
+// the waveform bars above the words and the status capsule below them;
+// long curves of light sweep in from the corners. Zeno's hello changes
+// from one opening to the next (zeno_greetings.dart). The "Try saying"
+// examples are gone from inside the greeting: on a phone they read as more
+// of Zeno talking. One example is shown under the sphere, set apart as a
+// tip, the first time a kind of voice conversation opens on the phone
+// ([tipKey]) - and never again.
 // The level of the microphone redraws the orb only (_LiveOrb): the rest of
 // the screen is rebuilt when what it shows changes, not ten times a second.
 // When the day's voice requests are used ([voiceUsedUp]), it says when they
@@ -54,6 +64,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../main.dart' show BrokaColors;
 import '../../../services/api_service.dart';
 import '../../../services/broka_tts.dart' show spokenSoFar;
@@ -61,6 +73,7 @@ import '../../../services/zeno_voice_controller.dart';
 import '../../../theme/motion.dart';
 import '../../../widgets/collapsing_screen_header.dart' show BrokaHeaderButton;
 import '../../../widgets/constellation_background.dart';
+import '../zeno_greetings.dart';
 import 'zeno_orb.dart';
 
 class ZenoLiveOverlay extends StatefulWidget {
@@ -86,6 +99,7 @@ class ZenoLiveOverlay extends StatefulWidget {
     this.origin = const Alignment(0.82, 0.9),
     this.onMinimize,
     this.hints = defaultHints,
+    this.tipKey = 'assistant',
     this.thinkingLabel = 'Zeno is thinking',
     this.voiceUsedUp = false,
   });
@@ -187,8 +201,14 @@ class ZenoLiveOverlay extends StatefulWidget {
   /// chevron closes, as [onClose] does.
   final VoidCallback? onMinimize;
 
-  /// Examples of what to say, for whichever conversation this is.
+  /// Examples of what to say, for whichever conversation this is. The
+  /// first is the tip shown once, under the sphere ([tipKey]).
   final List<String> hints;
+
+  /// Which kind of conversation [hints] are for - the assistant, the
+  /// Buying Agent, a listing's questions: each kind's tip is shown once on
+  /// this phone.
+  final String tipKey;
 
   /// What Zeno is doing while it works on a reply - "Zeno is hunting" while
   /// the Buying Agent searches.
@@ -346,6 +366,41 @@ class _LiveViewState extends State<_LiveView> {
   bool _captions = true;
   bool _settings = false;
 
+  /// Zeno's hello for this opening of voice mode: a different one each
+  /// time (zeno_greetings.dart), fixed while it is open.
+  late final ZenoGreeting _greeting = ZenoGreetings.next(
+    voice: true,
+    firstName: _firstName,
+    language: ApiService.currentUserLanguage,
+  );
+
+  /// The one example of what to say, shown under the sphere the first
+  /// time this kind of voice conversation opens on this phone and never
+  /// again (2026-12-12). It used to sit inside the greeting and change
+  /// every few seconds, and read as one more thing Zeno was saying.
+  String? _tip;
+  bool _tipDone = false;
+
+  static String get _firstName {
+    final name = ApiService.currentUserName?.trim() ?? '';
+    return name.isEmpty ? '' : name.split(RegExp(r'\s+')).first;
+  }
+
+  Future<void> _loadTip() async {
+    final hints = overlay.hints;
+    if (hints.isEmpty) return;
+    final key = 'zeno.voice_tip_seen.${overlay.tipKey}';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(key) ?? false) return;
+      // Seen now: shown once means once, even if the user says nothing.
+      await prefs.setBool(key, true);
+    } catch (_) {
+      return;
+    }
+    if (mounted && !_tipDone) setState(() => _tip = hints.first);
+  }
+
   ZenoLiveOverlay get overlay => widget.overlay;
   ZenoVoiceController get _c => overlay.controller;
 
@@ -370,6 +425,7 @@ class _LiveViewState extends State<_LiveView> {
   void initState() {
     super.initState();
     _c.addListener(_onController);
+    unawaited(_loadTip());
   }
 
   @override
@@ -441,7 +497,8 @@ class _LiveViewState extends State<_LiveView> {
         color: BrokaColors.bg,
         child: ConstellationBackground(
         animate: !still,
-        intensity: 0.55,
+        // A few points of light: the sweeps and the sphere are the picture.
+        intensity: 0.3,
         child: Stack(fit: StackFit.expand, children: [
           const IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _DepthPainter()))),
           SafeArea(
@@ -507,8 +564,8 @@ class _LiveViewState extends State<_LiveView> {
     );
   }
 
-  /// The orb with the conversation written over it, and the status under
-  /// both.
+  /// The sphere with the conversation written inside it and the status
+  /// capsule low in it; under it, one line for what can be done now.
   Widget _stage(
     VoiceSessionState state, {
     required String heard,
@@ -530,33 +587,24 @@ class _LiveViewState extends State<_LiveView> {
             thinking: thinking,
             paused: paused,
           );
+    // Once anything has been said, the tip has done its job.
+    if (words != _Words.hints && _tip != null) _tipDone = true;
     // Errors, and voice used up for the day, say so with captions off.
     final showWords = _captions || words == _Words.error || words == _Words.usedUp;
     final mode = _mode(state, paused: paused || usedUp, thinking: thinking);
     final canSend = _c.hasSendableText && !thinking && !paused && !error && !usedUp;
-    // Under the orb: the capsule, and a line for "Send now" or "Tap to
-    // interrupt" that is there, empty, when neither is - so the band is
-    // the same height in every state, and so is the orb's room above it.
-    final band = Column(mainAxisSize: MainAxisSize.min, children: [
-      _StatusCapsule(
-        key: const Key('zeno-voice-status'),
-        text: ZenoLiveOverlay.statusLine(state,
-            thinking: thinking, paused: paused, voiceUsedUp: usedUp, thinkingLabel: overlay.thinkingLabel),
-        tone: _tone(state, paused: paused, thinking: thinking, usedUp: usedUp),
-      ),
-      SizedBox(height: compact ? 2 : 6),
-      SizedBox(
-        height: compact ? 26 : 32,
-        child: AnimatedSwitcher(
-          duration: BrokaMotion.of(context, BrokaMotion.quick),
-          child: canSend
-              ? _SendNow(key: const ValueKey('send'), onTap: _c.submit, compact: compact)
-              : speaking
-                  ? const _TapHint(key: ValueKey('interrupt'), text: 'Tap to interrupt')
-                  : const SizedBox(key: ValueKey('nohint')),
-        ),
-      ),
-    ]);
+    final tip = !_tipDone && words == _Words.hints ? _tip : null;
+    // Under the sphere, one line whose height never changes: Continue in
+    // Text Mode, Send now, Tap to interrupt, the one-time tip, or nothing.
+    final Widget below = usedUp
+        ? _TextModeButton(key: const ValueKey('textMode'), onTap: overlay.onKeyboard, compact: compact)
+        : canSend
+            ? _SendNow(key: const ValueKey('send'), onTap: _c.submit, compact: compact)
+            : speaking
+                ? const _TapHint(key: ValueKey('interrupt'), text: 'Tap to interrupt')
+                : tip != null
+                    ? _TipChip(key: const ValueKey('tip'), example: tip)
+                    : const SizedBox(key: ValueKey('nohint'));
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: switch (state) {
@@ -564,105 +612,117 @@ class _LiveViewState extends State<_LiveView> {
         VoiceSessionState.error => _c.open,
         _ => null,
       },
-      child: Column(children: [
-        Expanded(child: LayoutBuilder(builder: (context, room) => _orbStage(
-              room,
-              words: words,
-              showWords: showWords,
-              mode: mode,
-              heard: heard,
-              reply: reply,
-              speaking: speaking,
-              paused: paused,
-              usedUp: usedUp,
-              compact: compact,
-            ))),
-        band,
-      ]),
-    );
-  }
-
-  Widget _orbStage(
-    BoxConstraints room, {
-    required _Words words,
-    required bool showWords,
-    required ZenoOrbMode mode,
-    required String heard,
-    required String reply,
-    required bool speaking,
-    required bool paused,
-    required bool usedUp,
-    required bool compact,
-  }) {
-    final orbRoom = room.maxHeight;
-    // The orb's size and centre come from the stage alone - never from the
-    // words, the card or the state - so it stays where it is.
-    final size = math.min(room.maxWidth * 0.88, orbRoom * 0.92).clamp(math.min(120.0, orbRoom), 500.0).toDouble();
-    final top = (orbRoom - size) / 2;
-    final textWidth = math.min(room.maxWidth - 48, math.max(size * 1.08, 300.0));
-    return Stack(children: [
-      Positioned(
-        key: const Key('zeno-voice-orb'),
-        left: (room.maxWidth - size) / 2,
-        top: top,
-        width: size,
-        height: size,
-        child: IgnorePointer(
-          child: _LiveOrb(
-            controller: _c,
-            mode: mode,
-            burst: overlay.burst,
-            size: size,
-            dim: paused || usedUp,
-            // Words over it: the waveform steps back, nothing moves.
-            waveOpacity: showWords && words != _Words.hints ? 0.3 : 0.9,
-          ),
-        ),
-      ),
-      Positioned.fill(
-        child: Column(children: [
-          Expanded(
-            child: Center(
-              child: SizedBox(
-                width: textWidth,
-                child: showWords
-                    ? _Transcript(
-                        words: words,
-                        heard: heard,
-                        interim: _heard.interim,
-                        youSaid: overlay.youSaid ?? '',
-                        zenoSays: reply,
-                        progress: overlay.captionProgress,
-                        speaking: speaking,
-                        error: _heard.error,
-                        errorReference: _heard.reference,
-                        hints: overlay.hints,
-                        englishOnly: _heard.englishOnly,
-                        compact: compact || room.maxWidth < 370,
-                        onTextMode: overlay.onKeyboard,
-                      )
-                    : const SizedBox.shrink(),
+      child: LayoutBuilder(builder: (context, room) {
+        final lineHeight = compact ? 40.0 : 48.0;
+        final gap = compact ? 6.0 : 12.0;
+        // The sphere's size and centre come from the stage alone - never
+        // from the words, the card or the state - so it stays where it is.
+        final r = math
+            .min(math.min(room.maxWidth * 0.36, (room.maxHeight - gap - lineHeight) / 2 * 0.94), 230.0)
+            .clamp(40.0, 230.0)
+            .toDouble();
+        final canvas = 2 * r / ZenoOrb.sphereShare;
+        final group = 2 * r + gap + lineHeight;
+        final cx = room.maxWidth / 2;
+        final cy = math.max(r, (room.maxHeight - group) / 2 + r);
+        // Inside the sphere, between the bars and the capsule.
+        final textTop = cy - 0.47 * r;
+        final textBottom = cy + 0.5 * r;
+        final textWidth = 1.62 * r;
+        final small = compact || r < 125;
+        return Stack(children: [
+          Positioned(
+            key: const Key('zeno-voice-orb'),
+            left: cx - canvas / 2,
+            top: cy - canvas / 2,
+            width: canvas,
+            height: canvas,
+            child: IgnorePointer(
+              child: _LiveOrb(
+                controller: _c,
+                mode: mode,
+                burst: overlay.burst,
+                size: canvas,
+                dim: paused || usedUp,
+                waveOpacity: 1,
               ),
             ),
           ),
-          // Over the lower part of the orb rather than under it: a card
-          // coming and going moves the words, never the orb.
-          AnimatedSwitcher(
-            duration: BrokaMotion.of(context, BrokaMotion.standard),
-            child: overlay.actionCard == null
-                ? const SizedBox(key: ValueKey('none'), height: 0, width: double.infinity)
-                : ConstrainedBox(
-                    key: const ValueKey('card'),
-                    constraints: BoxConstraints(maxHeight: orbRoom * 0.62, maxWidth: 520),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-                      child: overlay.actionCard,
-                    ),
-                  ),
+          Positioned(
+            left: cx - textWidth / 2,
+            width: textWidth,
+            top: textTop,
+            height: textBottom - textTop,
+            child: showWords
+                ? _Transcript(
+                    words: words,
+                    greeting: _greeting,
+                    heard: heard,
+                    interim: _heard.interim,
+                    youSaid: overlay.youSaid ?? '',
+                    zenoSays: reply,
+                    progress: overlay.captionProgress,
+                    speaking: speaking,
+                    error: _heard.error,
+                    errorReference: _heard.reference,
+                    englishOnly: _heard.englishOnly,
+                    // Larger words in a larger sphere: a tablet's is twice a
+                    // phone's.
+                    big: small ? 21 : (r * 0.17).clamp(23.0, 34.0).toDouble(),
+                  )
+                : const SizedBox.shrink(),
           ),
-        ]),
-      ),
-    ]);
+          Positioned(
+            left: 0,
+            right: 0,
+            top: cy + 0.68 * r - 17,
+            height: 34,
+            child: Center(
+              child: _StatusCapsule(
+                key: const Key('zeno-voice-status'),
+                text: ZenoLiveOverlay.statusLine(state,
+                    thinking: thinking, paused: paused, voiceUsedUp: usedUp, thinkingLabel: overlay.thinkingLabel),
+                tone: _tone(state, paused: paused, thinking: thinking, usedUp: usedUp),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 16,
+            right: 16,
+            top: cy + r + gap,
+            height: lineHeight,
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: BrokaMotion.of(context, BrokaMotion.quick),
+                child: below,
+              ),
+            ),
+          ),
+          // Over the lower part of the sphere rather than under it: a card
+          // coming and going moves nothing.
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: AnimatedSwitcher(
+              duration: BrokaMotion.of(context, BrokaMotion.standard),
+              child: overlay.actionCard == null
+                  ? const SizedBox(key: ValueKey('none'), height: 0, width: double.infinity)
+                  : Center(
+                      key: const ValueKey('card'),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: room.maxHeight * 0.62, maxWidth: 520),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                          child: overlay.actionCard,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ]);
+      }),
+    );
   }
 }
 
@@ -699,9 +759,11 @@ class _LiveOrb extends StatelessWidget {
       );
 }
 
-/// Depth behind the stage: a wash of Zeno's colours where the orb sits and
-/// three long curves of light across the sky. Painted once - nothing in it
-/// moves - on its own layer.
+/// Depth behind the stage, as in the reference the user sent: a wash of
+/// Zeno's colours where the sphere sits, and long sweeps of violet and
+/// blue light curving in from the corners - a soft wide glow round a fine
+/// bright line. Painted once - nothing in it moves - on its own layer, so
+/// its blurs cost one frame.
 class _DepthPainter extends CustomPainter {
   const _DepthPainter();
 
@@ -712,10 +774,10 @@ class _DepthPainter extends CustomPainter {
       rect,
       Paint()
         ..shader = RadialGradient(
-          center: const Alignment(0, -0.12),
-          radius: 0.9,
+          center: const Alignment(0, -0.1),
+          radius: 0.85,
           colors: [
-            BrokaColors.neonPurple.withOpacity(0.12),
+            BrokaColors.neonPurple.withOpacity(0.13),
             BrokaColors.neonBlue.withOpacity(0.05),
             Colors.transparent,
           ],
@@ -723,29 +785,56 @@ class _DepthPainter extends CustomPainter {
         ).createShader(rect),
     );
     final w = size.width, h = size.height;
-    // Below the header and above the controls: across the sky, not through
-    // BROKA's name or the buttons.
-    final trails = [
-      (from: Offset(-0.1 * w, 0.34 * h), via: Offset(0.5 * w, 0.2 * h), to: Offset(1.1 * w, 0.36 * h), color: BrokaColors.neonPurple),
-      (from: Offset(-0.1 * w, 0.62 * h), via: Offset(0.5 * w, 0.76 * h), to: Offset(1.1 * w, 0.6 * h), color: BrokaColors.neonBlue),
+    // Round the edges and corners: never through BROKA's name, the words or
+    // the buttons.
+    final sweeps = [
+      // Top left, curving up and away under the header.
+      (from: Offset(-0.08 * w, 0.2 * h), via: Offset(0.18 * w, 0.06 * h), to: Offset(0.62 * w, 0.02 * h),
+          color: BrokaColors.neonPurple, strength: 0.8),
+      // Top right, a fainter echo.
+      (from: Offset(1.06 * w, 0.14 * h), via: Offset(0.86 * w, 0.08 * h), to: Offset(0.6 * w, 0.1 * h),
+          color: BrokaColors.neonBlue, strength: 0.45),
+      // Low on the left, sweeping up towards the middle.
+      (from: Offset(-0.1 * w, 0.8 * h), via: Offset(0.22 * w, 0.64 * h), to: Offset(0.7 * w, 0.66 * h),
+          color: BrokaColors.neonPurple, strength: 1.0),
+      // Low on the right, falling away to the bottom.
+      (from: Offset(1.1 * w, 0.62 * h), via: Offset(0.78 * w, 0.78 * h), to: Offset(0.42 * w, 1.02 * h),
+          color: BrokaColors.neonBlue, strength: 0.9),
     ];
-    for (final t in trails) {
+    for (final s in sweeps) {
       final path = Path()
-        ..moveTo(t.from.dx, t.from.dy)
-        ..quadraticBezierTo(t.via.dx, t.via.dy, t.to.dx, t.to.dy);
-      final bounds = Rect.fromPoints(t.from, t.to);
+        ..moveTo(s.from.dx, s.from.dy)
+        ..quadraticBezierTo(s.via.dx, s.via.dy, s.to.dx, s.to.dy);
+      final bounds = Rect.fromPoints(s.from, s.to).inflate(1);
+      Shader fade(double a) => LinearGradient(colors: [
+            Colors.transparent,
+            s.color.withOpacity(a),
+            s.color.withOpacity(a * 0.5),
+            Colors.transparent,
+          ], stops: const [0.0, 0.35, 0.75, 1.0])
+              .createShader(bounds);
       canvas.drawPath(
         path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.1
-          ..shader = LinearGradient(colors: [
-            Colors.transparent,
-            t.color.withOpacity(0.16),
-            t.color.withOpacity(0.06),
-            Colors.transparent,
-          ], stops: const [0.0, 0.4, 0.75, 1.0])
-              .createShader(bounds),
+          ..strokeWidth = 26
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18)
+          ..shader = fade(0.16 * s.strength),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4)
+          ..shader = fade(0.32 * s.strength),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..shader = fade(0.7 * s.strength),
       );
     }
   }
@@ -969,10 +1058,12 @@ _Words _pickWords({
   return _Words.hints;
 }
 
-/// The conversation, over the orb.
+/// The conversation, inside the sphere: centred, as large as the room
+/// allows and smaller for a longer reply, never spilling past the rim.
 class _Transcript extends StatelessWidget {
   const _Transcript({
     required this.words,
+    required this.greeting,
     required this.heard,
     required this.interim,
     required this.youSaid,
@@ -981,13 +1072,12 @@ class _Transcript extends StatelessWidget {
     required this.speaking,
     required this.error,
     required this.errorReference,
-    required this.hints,
     required this.englishOnly,
-    required this.compact,
-    required this.onTextMode,
+    required this.big,
   });
 
   final _Words words;
+  final ZenoGreeting greeting;
   final String heard;
   final String interim;
   final String youSaid;
@@ -996,270 +1086,322 @@ class _Transcript extends StatelessWidget {
   final bool speaking;
   final String? error;
   final String? errorReference;
-  final List<String> hints;
   final bool englishOnly;
-  final bool compact;
-  final VoidCallback onTextMode;
 
-  /// Legible over the orb's glow, whatever is behind a letter.
-  static const lift = [Shadow(color: Color(0xE603040A), blurRadius: 16), Shadow(color: Color(0xB303040A), blurRadius: 4)];
+  /// The size of the largest words: a greeting, what the user is saying.
+  final double big;
 
-  double get _big => compact ? 22 : 25;
+  /// Legible over the sphere's light, whatever is behind a letter.
+  static const lift = [Shadow(color: Color(0xE603040A), blurRadius: 14), Shadow(color: Color(0xB303040A), blurRadius: 4)];
 
-  TextStyle get _primary =>
-      TextStyle(color: Colors.white, fontSize: _big, fontWeight: FontWeight.w700, height: 1.3, shadows: lift);
+  double get _big => big;
+
+  TextStyle _strong(double size) =>
+      TextStyle(color: Colors.white, fontSize: size, fontWeight: FontWeight.w700, height: 1.28, shadows: lift);
 
   @override
   Widget build(BuildContext context) {
     final Widget child;
     switch (words) {
       case _Words.error:
-        child = Column(key: const ValueKey('error'), mainAxisSize: MainAxisSize.min, children: [
-          Text(error ?? "Voice isn't available right now.",
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: BrokaColors.textHigh, fontSize: 17.5, height: 1.4, shadows: lift)),
-          if (errorReference != null) ...[
-            const SizedBox(height: 6),
-            Text(errorReference!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: BrokaColors.textMid, fontSize: 11, shadows: lift)),
-          ],
-          const SizedBox(height: 8),
-          const Text('Tap Zeno to try again',
-              style: TextStyle(color: BrokaColors.neonCyan, fontSize: 13, fontWeight: FontWeight.w600, shadows: lift)),
-        ]);
-      case _Words.usedUp:
-        child = Column(key: const ValueKey('usedUp'), mainAxisSize: MainAxisSize.min, children: [
-          Text(zenoSays.isNotEmpty ? zenoSays : "You've used today's voice requests. They renew at midnight.",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: BrokaColors.textHigh, fontSize: compact ? 16.5 : 18, height: 1.42, shadows: lift)),
-          const SizedBox(height: 18),
-          _TextModeButton(onTap: onTextMode),
-        ]);
-      case _Words.paused:
-        child = Column(key: const ValueKey('paused'), mainAxisSize: MainAxisSize.min, children: [
-          Text('Paused', textAlign: TextAlign.center, style: _primary),
-          const SizedBox(height: 6),
-          const Text("Zeno isn't listening. Tap Resume when you're ready.",
-              textAlign: TextAlign.center,
-              style: TextStyle(color: BrokaColors.textMid, fontSize: 14, height: 1.4, shadows: lift)),
-        ]);
-      case _Words.you:
-        // The words as they are heard, the still-being-revised tail lighter.
-        child = _Line(key: const ValueKey('you'), text: heard, interim: interim, style: _primary);
-      case _Words.thinking:
-        // The capsule under the orb says Zeno is thinking; up here, what it
-        // is thinking about.
-        child = youSaid.isEmpty
-            ? const SizedBox.shrink(key: ValueKey('thinking'))
-            : Text(youSaid,
-                key: const ValueKey('thinking'),
-                maxLines: 6,
-                overflow: TextOverflow.ellipsis,
-                style: _primary);
-      case _Words.hints:
-        child = _Hints(key: const ValueKey('hints'), examples: hints, englishOnly: englishOnly, big: _big);
-      case _Words.exchange:
-        child = Column(
-          key: ValueKey('exchange:$zenoSays'),
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (youSaid.isNotEmpty) ...[_you(youSaid), const SizedBox(height: 14)],
-            _ZenoWords(text: zenoSays, progress: speaking ? progress : null, dim: !speaking, size: _big),
+        child = _Fit(
+          key: const ValueKey('error'),
+          max: big * 0.76,
+          spans: (size) => [
+            TextSpan(text: error ?? "Voice isn't available right now.", style: _plain(size)),
+            if (errorReference != null)
+              TextSpan(text: '\n$errorReference', style: _plain(size * 0.62).copyWith(color: BrokaColors.textMid)),
+            TextSpan(
+                text: '\nTap Zeno to try again',
+                style: _plain(size * 0.75).copyWith(color: BrokaColors.neonCyan, fontWeight: FontWeight.w700)),
           ],
         );
+      case _Words.usedUp:
+        child = _Fit(
+          key: const ValueKey('usedUp'),
+          max: big * 0.76,
+          spans: (size) => [
+            TextSpan(
+                text: zenoSays.isNotEmpty ? zenoSays : "You've used today's voice requests. They renew at midnight.",
+                style: _plain(size)),
+          ],
+        );
+      case _Words.paused:
+        child = _Fit(
+          key: const ValueKey('paused'),
+          max: _big,
+          spans: (size) => [
+            TextSpan(text: 'Paused', style: _strong(size)),
+            TextSpan(
+                text: "\nZeno isn't listening. Tap Resume when you're ready.",
+                style: _plain(size * 0.6).copyWith(color: BrokaColors.textMid)),
+          ],
+        );
+      case _Words.you:
+        // The words as they are heard, the still-being-revised tail lighter.
+        final settled = interim.isNotEmpty && heard.endsWith(interim)
+            ? heard.substring(0, heard.length - interim.length)
+            : heard;
+        child = _Fit(
+          key: const ValueKey('you'),
+          max: _big,
+          // The newest words stay in view as the user goes on.
+          follow: 1,
+          spans: (size) => [
+            TextSpan(text: settled, style: _strong(size)),
+            if (settled != heard)
+              TextSpan(text: heard.substring(settled.length), style: _strong(size).copyWith(color: Colors.white54)),
+          ],
+        );
+      case _Words.thinking:
+        // The capsule says Zeno is thinking; up here, what about.
+        child = youSaid.isEmpty
+            ? const SizedBox.shrink(key: ValueKey('thinking'))
+            : _Fit(key: const ValueKey('thinking'), max: _big, spans: (size) => [TextSpan(text: youSaid, style: _strong(size))]);
+      case _Words.hints:
+        child = _Fit(
+          key: const ValueKey('hints'),
+          max: big * 1.04,
+          spans: (size) => [
+            TextSpan(text: greeting.line, style: _strong(size)),
+            TextSpan(
+              text: '\n${greeting.ask}',
+              style: _strong(size).copyWith(
+                foreground: Paint()
+                  ..shader = const LinearGradient(colors: [Color(0xFFB79CFF), Color(0xFF8DA2FF)])
+                      .createShader(const Rect.fromLTWH(0, 0, 260, 30)),
+              ),
+            ),
+            if (englishOnly)
+              TextSpan(
+                  text: '\nVoice is listening in English for your language',
+                  style: _plain(size * 0.5).copyWith(color: BrokaColors.textMid)),
+          ],
+        );
+      case _Words.exchange:
+        child = _Exchange(
+          key: ValueKey('exchange:$zenoSays'),
+          youSaid: youSaid,
+          zenoSays: zenoSays,
+          progress: speaking ? progress : null,
+          dim: !speaking,
+          max: _big,
+        );
     }
-    final centered = words == _Words.error || words == _Words.paused || words == _Words.usedUp;
     return AnimatedSwitcher(
       duration: BrokaMotion.of(context, const Duration(milliseconds: 320)),
-      transitionBuilder: (c, a) => FadeTransition(
-        opacity: a,
-        child: SlideTransition(
-          position: Tween(begin: const Offset(0, 0.04), end: Offset.zero).animate(a),
-          child: c,
-        ),
-      ),
-      layoutBuilder: (current, previous) => Stack(
-          alignment: centered ? Alignment.center : Alignment.centerLeft,
-          children: [...previous, if (current != null) current]),
-      child: Align(
+      transitionBuilder: (c, a) => FadeTransition(opacity: a, child: c),
+      layoutBuilder: (current, previous) =>
+          Stack(alignment: Alignment.center, children: [...previous, if (current != null) current]),
+      child: KeyedSubtree(
         key: ValueKey('${words.name}:${zenoSays.hashCode}:${youSaid.hashCode}'),
-        alignment: centered ? Alignment.center : Alignment.centerLeft,
-        // A reply longer than the room scrolls rather than being cut off.
-        child: SingleChildScrollView(child: child),
+        child: child,
       ),
     );
   }
 
-  /// What the user said: the quieter half of the exchange.
-  Widget _you(String text) => Text(text,
-      maxLines: 3,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: BrokaColors.textMid.withOpacity(0.95),
-        fontSize: compact ? 15.5 : 17,
-        height: 1.35,
-        fontWeight: FontWeight.w600,
-        shadows: lift,
-      ));
+  static TextStyle _plain(double size) =>
+      TextStyle(color: BrokaColors.textHigh, fontSize: size, height: 1.38, fontWeight: FontWeight.w600, shadows: lift);
 }
 
-/// A line of what is being said, the still-being-revised end of it lighter.
-class _Line extends StatelessWidget {
-  const _Line({super.key, required this.text, required this.interim, required this.style});
+/// What the user said, small and quiet, over Zeno's answer to it - the
+/// answer as large as the room left allows, written out as it is spoken.
+class _Exchange extends StatelessWidget {
+  const _Exchange({
+    super.key,
+    required this.youSaid,
+    required this.zenoSays,
+    required this.progress,
+    required this.dim,
+    required this.max,
+  });
 
-  final String text;
-  final String interim;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) {
-    final settled = interim.isNotEmpty && text.endsWith(interim)
-        ? text.substring(0, text.length - interim.length)
-        : text;
-    return Text.rich(
-      TextSpan(children: [
-        TextSpan(text: settled, style: style),
-        if (settled != text) TextSpan(text: interim, style: style.copyWith(color: style.color!.withOpacity(0.55))),
-      ]),
-      maxLines: 8,
-      overflow: TextOverflow.ellipsis,
-    );
-  }
-}
-
-/// Zeno's words, written out as they are spoken. Laid out whole from the
-/// start with the words still to come drawn clear, so the text never
-/// re-wraps under the reader's eye as it grows.
-class _ZenoWords extends StatelessWidget {
-  const _ZenoWords({required this.text, required this.progress, required this.dim, required this.size});
-
-  final String text;
+  final String youSaid;
+  final String zenoSays;
   final ValueListenable<double?>? progress;
   final bool dim;
-  final double size;
+  final double max;
 
   @override
   Widget build(BuildContext context) {
-    final base = TextStyle(
-      color: BrokaColors.textHigh.withOpacity(dim ? 0.72 : 1),
-      fontSize: size,
-      height: 1.32,
-      fontWeight: FontWeight.w600,
-      shadows: _Transcript.lift,
-    );
-    Widget written(double? through) {
-      final shown = through == null ? text : spokenSoFar(text, through);
-      return Text.rich(TextSpan(children: [
-        TextSpan(text: shown, style: base),
-        if (shown.length < text.length)
-          TextSpan(text: text.substring(shown.length), style: base.copyWith(color: Colors.transparent, shadows: const [])),
-      ]));
+    Widget answer(double? through) {
+      final shown = through == null ? zenoSays : spokenSoFar(zenoSays, through);
+      return _Fit(
+        max: max,
+        // Laid out whole from the start, the words still to come drawn
+        // clear, so the text never re-wraps under the reader's eye.
+        follow: through == null ? null : (zenoSays.isEmpty ? 1 : shown.length / zenoSays.length),
+        spans: (size) {
+          final base = _Transcript._plain(size).copyWith(color: BrokaColors.textHigh.withOpacity(dim ? 0.78 : 1));
+          return [
+            TextSpan(text: shown, style: base),
+            if (shown.length < zenoSays.length)
+              TextSpan(
+                  text: zenoSays.substring(shown.length),
+                  style: base.copyWith(color: Colors.transparent, shadows: const [])),
+          ];
+        },
+      );
     }
 
     final p = progress;
-    if (p == null) return written(null);
-    return ValueListenableBuilder<double?>(valueListenable: p, builder: (_, through, __) => written(through));
-  }
-}
-
-/// Nothing said yet: Zeno greets the user - a line in white and one in
-/// Zeno's violet-to-blue - and shows what can be said to it, a new example
-/// every few seconds.
-class _Hints extends StatefulWidget {
-  const _Hints({super.key, required this.examples, required this.englishOnly, required this.big});
-
-  final List<String> examples;
-  final bool englishOnly;
-  final double big;
-
-  @override
-  State<_Hints> createState() => _HintsState();
-}
-
-class _HintsState extends State<_Hints> {
-  Timer? _timer;
-  int _i = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
-      if (mounted && widget.examples.isNotEmpty) setState(() => _i = (_i + 1) % widget.examples.length);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  static String get _hello {
-    final name = ApiService.currentUserName?.trim() ?? '';
-    final first = name.isEmpty ? '' : name.split(RegExp(r'\s+')).first;
-    return first.isEmpty ? "I'm listening." : "Hi $first, I'm listening.";
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final examples = widget.examples;
-    final example = examples.isEmpty ? '' : examples[_i % examples.length];
-    final big = widget.big;
-    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(_hello,
-          style: TextStyle(
-              color: Colors.white, fontSize: big, fontWeight: FontWeight.w700, height: 1.3, shadows: _Transcript.lift)),
-      ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (b) =>
-            const LinearGradient(colors: [Color(0xFFB79CFF), Color(0xFF7FA8FF)]).createShader(b),
-        child: Text('What can I do for you?',
-            style: TextStyle(color: Colors.white, fontSize: big, fontWeight: FontWeight.w700, height: 1.3)),
-      ),
-      SizedBox(height: big * 0.8),
-      const Text('Try saying',
-          style: TextStyle(
-              color: BrokaColors.textMid,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.8,
-              shadows: _Transcript.lift)),
-      const SizedBox(height: 4),
-      AnimatedSwitcher(
-        duration: BrokaMotion.of(context, const Duration(milliseconds: 420)),
-        layoutBuilder: (current, previous) =>
-            Stack(alignment: Alignment.topLeft, children: [...previous, if (current != null) current]),
-        transitionBuilder: (c, a) => FadeTransition(opacity: a, child: c),
-        child: Text(example,
-            key: ValueKey(example),
+    return Column(children: [
+      if (youSaid.isNotEmpty) ...[
+        Text(youSaid,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: TextStyle(
-                color: BrokaColors.textHigh.withOpacity(0.9),
-                fontSize: big * 0.66,
-                height: 1.35,
-                fontWeight: FontWeight.w600,
-                shadows: _Transcript.lift)),
-      ),
-      if (widget.englishOnly) ...[
-        const SizedBox(height: 6),
-        const Text('Voice is listening in English for your language',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: BrokaColors.textMid, fontSize: 11.5, shadows: _Transcript.lift)),
+              color: BrokaColors.textMid.withOpacity(0.95),
+              fontSize: 13.5,
+              height: 1.3,
+              fontWeight: FontWeight.w600,
+              shadows: _Transcript.lift,
+            )),
+        const SizedBox(height: 8),
       ],
+      Expanded(
+        child: p == null
+            ? answer(null)
+            : ValueListenableBuilder<double?>(valueListenable: p, builder: (_, through, __) => answer(through)),
+      ),
     ]);
   }
 }
 
+/// Centred text at the largest size from [max] down to [min] at which it
+/// fits the box. Past [min] it scrolls inside a soft fade, kept on the
+/// part [follow] (0..1 through the text) points at - the newest words.
+class _Fit extends StatefulWidget {
+  const _Fit({super.key, required this.spans, required this.max, this.follow});
+
+  /// Smaller than this is hard to read at arm's length: it scrolls instead.
+  static const min = 13.5;
+
+  final List<InlineSpan> Function(double size) spans;
+  final double max;
+  final double? follow;
+
+  @override
+  State<_Fit> createState() => _FitState();
+}
+
+class _FitState extends State<_Fit> {
+  final _scroll = ScrollController();
+
+  // The last measurement: a reply being written out rebuilds many times a
+  // second with the same words laid out, and needn't be measured again.
+  Object? _measured;
+  ({double size, bool fits, double height})? _fit;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  ({double size, bool fits, double height}) _measure(TextStyle root, TextScaler scaler, double width, double height) {
+    final key = (TextSpan(children: widget.spans(widget.max)).toPlainText(), root, scaler, width, height, widget.max);
+    if (key == _measured && _fit != null) return _fit!;
+    var size = widget.max;
+    while (true) {
+      final painter = TextPainter(
+        text: TextSpan(style: root, children: widget.spans(size)),
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout(maxWidth: width);
+      final h = painter.height;
+      painter.dispose();
+      if (h <= height || size <= _Fit.min) {
+        _measured = key;
+        return _fit = (size: size, fits: h <= height, height: h);
+      }
+      size = math.max(_Fit.min, size - 1);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final height = box.maxHeight;
+        final m = _measure(DefaultTextStyle.of(context).style, MediaQuery.textScalerOf(context), box.maxWidth, height);
+        final size = m.size;
+        final fits = m.fits;
+        final textHeight = m.height;
+        final text = Text.rich(TextSpan(children: widget.spans(size)), textAlign: TextAlign.center);
+        if (fits) return Center(child: text);
+        final follow = widget.follow;
+        if (follow != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!_scroll.hasClients) return;
+            final target = (textHeight * follow - height * 0.7).clamp(0.0, _scroll.position.maxScrollExtent);
+            _scroll.jumpTo(target);
+          });
+        }
+        return ShaderMask(
+          shaderCallback: (b) => const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
+            stops: [0.0, 0.12, 0.88, 1.0],
+          ).createShader(b),
+          blendMode: BlendMode.dstIn,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: EdgeInsets.symmetric(vertical: height * 0.1),
+            child: text,
+          ),
+        );
+      });
+}
+
+/// The one-time example of what can be said, under the sphere - set apart
+/// from what Zeno says: a small chip with a light bulb, in Zeno's cyan.
+class _TipChip extends StatelessWidget {
+  const _TipChip({super.key, required this.example});
+
+  final String example;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Tip: try saying $example',
+        excludeSemantics: true,
+        child: Container(
+          key: const Key('zeno-voice-tip'),
+          padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
+          decoration: BoxDecoration(
+            color: const Color(0xCC0B1022),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: BrokaColors.neonCyan.withOpacity(0.35)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.lightbulb_outline_rounded, size: 16, color: BrokaColors.neonCyan),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text.rich(
+                TextSpan(children: [
+                  const TextSpan(
+                      text: 'Tip  ',
+                      style: TextStyle(color: BrokaColors.neonCyan, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
+                  const TextSpan(text: 'Try saying ', style: TextStyle(color: BrokaColors.textMid)),
+                  TextSpan(text: example, style: const TextStyle(color: BrokaColors.textHigh, fontStyle: FontStyle.italic)),
+                ]),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5, height: 1.3),
+              ),
+            ),
+          ]),
+        ),
+      );
+}
+
 /// "Continue in Text Mode": the day's voice is used, typing never is.
 class _TextModeButton extends StatelessWidget {
-  const _TextModeButton({required this.onTap});
+  const _TextModeButton({super.key, required this.onTap, this.compact = false});
 
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1271,7 +1413,7 @@ class _TextModeButton extends StatelessWidget {
             onTap: onTap,
             borderRadius: BorderRadius.circular(24),
             child: Ink(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: compact ? 8 : 11),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(24),
                 gradient: const LinearGradient(colors: [BrokaColors.neonPurple, BrokaColors.neonBlue]),
@@ -1682,12 +1824,12 @@ class _KeyboardLink extends StatelessWidget {
           child: const Padding(
             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.keyboard_rounded, size: 18, color: BrokaColors.textMid),
-              SizedBox(width: 7),
+              Icon(Icons.keyboard_rounded, size: 19, color: Color(0xFFA78BFA)),
+              SizedBox(width: 8),
               Flexible(
                 child: Text('Tap to show keyboard',
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: BrokaColors.textMid, fontSize: 13, letterSpacing: 0.3)),
+                    style: TextStyle(color: Color(0xFFB4BCD8), fontSize: 13.5, letterSpacing: 0.3)),
               ),
             ]),
           ),

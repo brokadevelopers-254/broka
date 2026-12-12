@@ -26,8 +26,11 @@ import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:broka/features/zeno_assistant/presentation/zeno_intro_chat.dart';
+import 'package:broka/features/premium/domain/premium.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_launcher.dart';
+import 'package:broka/features/zeno_assistant/presentation/zeno_mode_selector.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_session_host.dart';
+import 'package:broka/features/zeno_assistant/presentation/zeno_text_chat.dart';
 import 'package:broka/features/zeno_assistant/zeno_check_ins.dart';
 import 'package:broka/features/zeno_assistant/zeno_intro.dart';
 import 'package:broka/features/zeno_assistant/zeno_session.dart';
@@ -962,6 +965,24 @@ void main() {
       expect(find.text('8 of 10 left today'), findsOneWidget);
     });
 
+    test('only a daily allowance is said to renew at midnight', () {
+      // Seen on a phone, 2026-12-12: an API from before the daily allowance
+      // reported a free account's three lifetime tries as used, and the card
+      // said "renews at midnight" over them.
+      PremiumStatus me(Map<String, dynamic> voice) => PremiumStatus.fromJson({
+            'enabled': true,
+            'plan': null,
+            'usage': {'voice_requests': voice},
+          });
+      final old = ZenoModeSelector.voiceUsage(me({'allowance': 3, 'used': 3, 'left': 0}))!;
+      expect(old.text, 'Free voice requests used');
+      expect(old.usedUp, isTrue);
+      final daily = ZenoModeSelector.voiceUsage(me({'allowance': 10, 'used': 10, 'left': 0, 'per': 'day'}))!;
+      expect(daily.text, 'Used for today · renews at midnight');
+      final left = ZenoModeSelector.voiceUsage(me({'allowance': 10, 'used': 3, 'left': 7, 'per': 'day'}))!;
+      expect((left.text, left.left, left.allowance), ('7 of 10 left today', 7, 10));
+    });
+
     testWidgets("today's voice used: Voice Mode says when it renews and opens no microphone; Text Mode works",
         (tester) async {
       ApiService.currentUserId = 'u1';
@@ -1143,8 +1164,7 @@ void main() {
       expect(body['message'], "what's a fair price for a 2014 axio");
       expect(body['mode'], 'text', reason: 'never one of the day\'s voice requests');
       expect(body['conversation_mode'], 'assistant');
-      expect(find.text("what's a fair price for a 2014 axio"), findsOneWidget);
-      expect(find.text('About 850K to 950K.'), findsOneWidget);
+      expect(find.text('About 850K to 950K.'), findsOneWidget, reason: "Zeno's answer, over the bar");
       // Zeno's replies to tap, sent as if typed.
       await tester.tap(find.text('Find me one'));
       await run(tester, const Duration(seconds: 3));
@@ -1175,8 +1195,10 @@ void main() {
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 600));
       await openText(tester);
-      expect(find.text('show me sofas'), findsOneWidget);
-      expect(find.text('Here are some sofas near you.'), findsOneWidget);
+      // A bar, not a second Zeno tab: the old conversation is not read back
+      // on screen - Zeno says hello - but it is the one carried on.
+      expect(find.text('Here are some sofas near you.'), findsNothing);
+      expect(find.byKey(const Key('zeno-text-reply')), findsOneWidget);
       await type(tester, 'something grey');
       expect((turns().single['history'] as List).map((h) => (h as Map)['content']),
           containsAll(['show me sofas', 'Here are some sofas near you.']),
@@ -1189,7 +1211,7 @@ void main() {
           containsAllInOrder(['show me sofas', 'Here are some sofas near you.', 'something grey', 'A grey one, then.']));
     });
 
-    testWidgets('minimised and closed, the screen underneath is exactly where it was', (tester) async {
+    testWidgets('over a screen and closed, the screen underneath is exactly where it was', (tester) async {
       ApiService.currentUserId = 'u1';
       setFakeRoute((uri) => uri.path == '/zeno/assistant/turn' ? {'reply': 'Sure thing.', 'action': null} : null);
       final scroll = ScrollController();
@@ -1203,16 +1225,18 @@ void main() {
       await openText(tester);
       await type(tester, 'hi');
       expect(panel, findsOneWidget);
-      // A tap on the screen above the panel puts it away into its pill.
-      await tester.tapAt(const Offset(20, 40));
-      await run(tester, const Duration(milliseconds: 600));
-      expect(session.docked && session.textMode, isTrue);
-      expect(find.byKey(const Key('zeno-text-pill')), findsOneWidget);
-      expect(scroll.offset, 1200, reason: 'not scrolled by the tap that put the panel away');
-      // ...and back, with the conversation.
-      await tester.tap(find.byKey(const Key('zeno-text-pill')));
-      await run(tester, const Duration(milliseconds: 600));
       expect(find.text('Sure thing.'), findsOneWidget);
+      // Nothing dims or covers the screen: a drag on it scrolls it.
+      await tester.drag(find.text('Item 20'), const Offset(0, -200));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(scroll.offset, greaterThan(1200), reason: 'the screen behind the bar is the screen');
+      scroll.jumpTo(1200);
+      await run(tester, const Duration(milliseconds: 100));
+      expect(session.textMode, isTrue, reason: 'and Text Mode is still there');
+      // Zeno's answer can be put away until it says something new.
+      await tester.tap(find.byKey(const Key('zeno-text-hide')));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(find.text('Sure thing.'), findsNothing);
       await tester.tap(find.byKey(const Key('zeno-text-close')));
       await run(tester, const Duration(milliseconds: 600));
       expect(session.isActive, isFalse);
@@ -1222,7 +1246,7 @@ void main() {
       expect(find.text('Item 20'), findsOneWidget, reason: 'and shows what it showed');
     });
 
-    testWidgets('back puts the panel away, not the screen under it', (tester) async {
+    testWidgets('back is the screen\'s: it goes back, and Text Mode stays with the user', (tester) async {
       ApiService.currentUserId = 'u1';
       await tester.pumpWidget(app());
       tester.state<NavigatorState>(find.byType(Navigator).first).pushNamed('/inbox');
@@ -1230,14 +1254,14 @@ void main() {
       await openText(tester);
       expect(await tester.binding.handlePopRoute(), isTrue);
       await run(tester, const Duration(milliseconds: 600));
-      expect(panel, findsNothing);
-      expect(session.docked && session.textMode, isTrue, reason: 'minimised, the conversation kept');
-      expect(find.text('route /inbox '), findsOneWidget, reason: 'still on the inbox');
+      expect(find.text('route /inbox '), findsNothing, reason: 'back from the inbox, as without Zeno');
+      expect(panel, findsOneWidget);
+      expect(session.textMode, isTrue);
       session.end();
       await run(tester, const Duration(milliseconds: 600));
     });
 
-    testWidgets('Zeno opening a screen puts the panel into its pill, out of the way', (tester) async {
+    testWidgets('Zeno opening a screen leaves the bar, and puts the keyboard away', (tester) async {
       ApiService.currentUserId = 'u1';
       setFakeRoute((uri) => uri.path == '/zeno/assistant/turn'
           ? {'reply': 'Opening your inbox.', 'action': {'type': 'NAVIGATE', 'destination': 'inbox'}}
@@ -1245,13 +1269,39 @@ void main() {
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 600));
       await openText(tester);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue, reason: 'opened to type in');
       await type(tester, 'open my inbox');
       expect(find.text('route /inbox '), findsOneWidget, reason: 'through the action runner');
-      expect(panel, findsNothing);
       expect(session.docked && session.textMode, isTrue);
-      expect(find.byKey(const Key('zeno-text-pill')), findsOneWidget);
-      expect(find.text('Opening your inbox.'), findsOneWidget, reason: "the pill says what Zeno did");
+      expect(panel, findsOneWidget);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse, reason: 'the inbox can be seen');
+      expect(find.text('Opening your inbox.'), findsOneWidget, reason: 'what Zeno did, over the bar');
+      // A tap on the field is back to typing.
+      await tester.tap(field);
+      await run(tester, const Duration(milliseconds: 400));
+      expect(session.chatting, isTrue);
       session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets('its microphone button is voice mode, asked for by a tap', (tester) async {
+      ApiService.currentUserId = 'u1';
+      final mic = FakeRecorder();
+      await tester.pumpWidget(app(voice: () => DeepgramSttService(
+            microphone: MicrophoneSource(recorder: mic),
+            fetchToken: () async => 't',
+            connect: (_, __) => FakeSocket(),
+          )));
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      expect(mic.startCount, 0);
+      await tester.tap(find.byKey(const Key('zeno-text-mic')));
+      await run(tester, const Duration(milliseconds: 900));
+      expect(session.expanded, isTrue);
+      expect(session.textMode, isFalse);
+      expect(mic.running, isTrue);
+      session.end();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await run(tester, const Duration(milliseconds: 600));
     });
 
@@ -1379,7 +1429,7 @@ void main() {
       await tester.tap(find.byKey(const Key('zeno-text-retry')));
       await run(tester, const Duration(seconds: 3));
       expect(find.text('There you are.'), findsOneWidget);
-      expect(find.text('hello?'), findsOneWidget, reason: 'asked once on screen, not twice');
+      expect(turns().map((t) => t['message']), ['hello?', 'hello?'], reason: 'sent once more, once');
       expect(find.textContaining("couldn't reach Zeno"), findsNothing);
       session.end();
       await run(tester, const Duration(milliseconds: 600));
@@ -1410,22 +1460,27 @@ void main() {
       await run(tester, const Duration(milliseconds: 600));
     });
 
-    testWidgets('on a tablet the panel keeps a phone-like width', (tester) async {
-      tester.view.physicalSize = const Size(1600, 2560);
-      tester.view.devicePixelRatio = 2.0;
-      addTearDown(tester.view.reset);
-      ApiService.currentUserId = 'u1';
-      await tester.pumpWidget(app());
-      await run(tester, const Duration(milliseconds: 600));
-      session.startText();
-      await run(tester, const Duration(milliseconds: 600));
-      final rect = tester.getRect(panel);
-      expect(rect.width, lessThanOrEqualTo(560));
-      expect(rect.center.dx, closeTo(400, 1), reason: 'centred');
-      expect(rect.height, closeTo(1280 * 0.72, 2), reason: 'about three quarters of the height');
-      session.end();
-      await run(tester, const Duration(milliseconds: 600));
-    });
+    for (final (name, size) in const [('a phone', Size(393, 873)), ('a tablet', Size(800, 1280))]) {
+      testWidgets('on $name the bar floats above the bottom navigation, at a phone-like width', (tester) async {
+        tester.view.physicalSize = size * 2;
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+        ApiService.currentUserId = 'u1';
+        await tester.pumpWidget(app());
+        await run(tester, const Duration(milliseconds: 600));
+        session.startText();
+        await run(tester, const Duration(milliseconds: 600));
+        final rect = tester.getRect(panel);
+        expect(rect.width, lessThanOrEqualTo(ZenoTextChat.maxWidth));
+        expect(rect.center.dx, closeTo(size.width / 2, 1), reason: 'centred');
+        final lift = (size.height * ZenoTextChat.lift).clamp(ZenoTextChat.minLift, ZenoTextChat.maxLift);
+        expect(rect.bottom, closeTo(size.height - ZenoTextChat.navigation - lift, 1),
+            reason: 'clear of the navigation bar, not sitting on it');
+        expect(rect.height, lessThan(90), reason: 'a bar, not a panel');
+        session.end();
+        await run(tester, const Duration(milliseconds: 600));
+      });
+    }
   });
 }
 

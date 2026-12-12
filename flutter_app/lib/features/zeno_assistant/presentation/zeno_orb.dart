@@ -22,15 +22,18 @@
 // gyroscope rings, in place of the face, which made the full-screen
 // assistant look like a toy.
 //
-// 2026-12-11: with [halo], voice mode's centre is a soft holographic orb
-// instead (_HaloPainter): deep indigo, a luminous blue region with a violet
-// glow on the side opposite, fading into the dark with no edge at all, two
-// fine orbital trails, and a small waveform at its heart that moves with
-// the user's voice and with Zeno's. The globe and its rings read as a HUD -
-// busy, and forever turning - where voice mode wants a calm thing to talk
-// to. It never changes size or place; what changes with the state is only
-// its glow, the waveform and a slow breath, so nothing on the screen jumps
-// as the conversation goes from listening to thinking to speaking.
+// 2026-12-11: with [halo], voice mode's centre was a soft holographic orb
+// instead: glows with no edge at all and a waveform at its heart. The globe
+// and its rings read as a HUD - busy, and forever turning.
+//
+// 2026-12-12: the halo is a glass sphere with an edge (_SpherePainter), to
+// the reference the user sent: seen on a phone, the edgeless glow was a
+// blur behind the words rather than a thing to talk to. A dark body that
+// the conversation is written inside, a fine luminous rim, two thin rings
+// round it, and five waveform bars near its top (see the painter). It never
+// changes size or place; what changes with the state is only how it is lit
+// and how the bars move, so nothing on the screen jumps as the conversation
+// goes from listening to thinking to speaking.
 //
 // Performance: one Ticker drives a model the painter listens to, so a frame
 // repaints this orb and nothing else - no setState, no rebuild of the
@@ -73,15 +76,22 @@ class ZenoOrb extends StatefulWidget {
   /// Zeno's face at the centre.
   final bool face;
 
-  /// Voice mode's soft holographic orb, with a waveform at its heart, in
-  /// place of the plasma.
+  /// Voice mode's glass sphere, with its rings and waveform bars, in place
+  /// of the plasma. The canvas is the stage's width: the sphere is
+  /// [sphereShare] of it, the rings reach nearly to its edges.
   final bool halo;
+
+  /// [halo]: the sphere's radius, as a share of half the canvas.
+  static const sphereShare = 0.72;
+
+  /// [halo]: how far above the centre the waveform bars sit, in sphere
+  /// radii - the words below them, inside the sphere, keep clear of it.
+  static const barsAt = 0.58;
 
   /// [halo]: glowing low - voice mode paused.
   final bool dim;
 
-  /// [halo]: how strongly the waveform shows. Words written over the orb
-  /// ask for less of it; they fade it rather than move anything.
+  /// [halo]: how strongly the waveform bars show.
   final double waveOpacity;
 
   @override
@@ -158,7 +168,7 @@ class _ZenoOrbState extends State<ZenoOrb> with SingleTickerProviderStateMixin {
           child: SizedBox.square(
             dimension: widget.size,
             child: CustomPaint(
-              painter: widget.halo ? _HaloPainter(_model) : _OrbPainter(_model),
+              painter: widget.halo ? _SpherePainter(_model) : _OrbPainter(_model),
               child: widget.face
                   ? Center(
                       // Rebuilds only the transform each frame; the image
@@ -618,27 +628,29 @@ class _OrbPainter extends CustomPainter {
   bool shouldRepaint(_OrbPainter old) => old.m != m;
 }
 
-// ── The halo: voice mode's orb ───────────────────────────────────────────────
+// ── The sphere: voice mode's orb ─────────────────────────────────────────────
 
-/// A soft holographic orb: a few large radial glows added together - deep
-/// indigo, a luminous blue region drifting on one side and violet on the
-/// other - so it has no edge anywhere and fades into the dark around it;
-/// two fine orbital trails; and a small waveform at its heart. Its size is
-/// fixed (a breath of 1.5% aside): the state changes only how it glows and
-/// how the waveform moves.
-class _HaloPainter extends CustomPainter {
-  _HaloPainter(this.m) : super(repaint: m);
+/// A glass sphere of light (2026-12-12), drawn to the reference the user
+/// sent: a dark body that white words read well on, lit from inside at
+/// the top and with violet low on one side; a fine luminous rim, brightest
+/// at the top left and the right, with a bloom just outside it; two thin
+/// tilted rings round it like a planet's, faint where they cross in front
+/// of the body and bright beyond it, each with a point of light travelling
+/// along it; and five waveform bars near the top that move with the user's
+/// voice and with Zeno's. Its size and place never change: the state
+/// changes only how it glows and how the bars move.
+///
+/// The sphere is [sphereShare] of the canvas's half-width; the rings reach
+/// almost to the canvas's edge, so the canvas is the stage's whole width.
+class _SpherePainter extends CustomPainter {
+  _SpherePainter(this.m) : super(repaint: m);
   final _OrbModel m;
 
-  // Deep indigo-blue, darker towards the edge: dark enough for white words
-  // over it, light enough to read as a body against the night behind it.
-  static const _indigo = Color(0xFF242B83);
-  static const _deep = Color(0xFF171A57);
   static const _blue = BrokaColors.neonBlue;
-  static const _blueDeep = Color(0xFF2547C9);
   static const _violet = BrokaColors.neonPurple;
   static const _cyan = BrokaColors.neonCyan;
   static const _ice = Color(0xFFD6E6FF);
+  static const _lilac = Color(0xFFC4B5FD);
 
   double _w(ZenoOrbMode mode) => m.mix[mode]!;
 
@@ -646,159 +658,298 @@ class _HaloPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
     final full = size.shortestSide / 2;
+    final r = full * ZenoOrb.sphereShare;
     final t = m.t;
     final listen = _w(ZenoOrbMode.listening);
     final think = _w(ZenoOrbMode.thinking);
     final speak = _w(ZenoOrbMode.speaking);
     final err = _w(ZenoOrbMode.error);
     final level = m.level.clamp(0.0, 1.0);
-
-    final r = full * 0.72 * (1 + 0.015 * math.sin(t * 2 * math.pi / 6));
-    // How brightly it glows: what Zeno is doing, how loud the room is, and
-    // whether it is paused. Luminous at rest - it is the thing on screen to
-    // talk to - and a little brighter with a voice.
-    final glow = ((0.8 + 0.18 * listen * level + 0.16 * speak * m.voice + 0.08 * think) *
-            (1 - 0.5 * err) *
+    // How brightly it is lit: luminous at rest - it is the thing on screen
+    // to talk to - a little brighter with a voice, low when paused.
+    final glow = ((0.86 + 0.14 * listen * level + 0.12 * speak * m.voice + 0.08 * think) *
+            (1 - 0.45 * err) *
             m.lit)
         .clamp(0.0, 1.0);
-    final calm = (1 - 0.6 * err);
-    final body = 0.55 + 0.45 * m.lit;
 
-    // The halo round it, fading into the background.
+    // The bloom just outside the rim.
+    final bloom = r * 1.42;
     canvas.drawCircle(
       c,
-      full,
+      bloom,
       Paint()
         ..shader = RadialGradient(colors: [
-          _violet.withOpacity(0.24 * glow),
-          _blue.withOpacity(0.12 * glow),
           Colors.transparent,
-        ], stops: const [0.4, 0.7, 1.0])
-            .createShader(Rect.fromCircle(center: c, radius: full)),
+          _blue.withOpacity(0.34 * glow),
+          _violet.withOpacity(0.13 * glow),
+          Colors.transparent,
+        ], stops: const [0.0, 1 / 1.42, 1.1 / 1.42, 1.0])
+            .createShader(Rect.fromCircle(center: c, radius: bloom)),
     );
 
-    // The body: deep indigo-blue, soft to its edge.
-    canvas.drawCircle(
-      c,
-      r * 1.12,
-      Paint()
-        ..shader = RadialGradient(colors: [
-          Color.lerp(_indigo, const Color(0xFF263042), err)!.withOpacity(0.92 * body),
-          _deep.withOpacity(0.8 * body),
-          const Color(0xFF110E3A).withOpacity(0.36 * body),
-          Colors.transparent,
-        ], stops: const [0.0, 0.52, 0.8, 1.0])
-            .createShader(Rect.fromCircle(center: c, radius: r * 1.12)),
+    final rings = _rings(t);
+    // The rings' far halves, behind the body.
+    for (final ring in rings) {
+      _ring(canvas, c, r, ring, front: false, glow: glow);
+    }
+
+    _body(canvas, c, r, glow: glow, think: think, speak: speak, err: err, t: t);
+    _rim(canvas, c, r, glow: glow, t: t);
+
+    // The near halves, over it: faint across the body, where the words
+    // are, and bright beyond its edge.
+    final outside = Path.combine(
+      PathOperation.difference,
+      Path()..addRect(Offset.zero & size),
+      Path()..addOval(Rect.fromCircle(center: c, radius: r)),
     );
+    canvas.save();
+    canvas.clipPath(outside);
+    for (final ring in rings) {
+      _ring(canvas, c, r, ring, front: true, glow: glow);
+    }
+    canvas.restore();
+    canvas.save();
+    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: r)));
+    for (final ring in rings) {
+      _ring(canvas, c, r, ring, front: true, glow: glow * 0.3);
+    }
+    canvas.restore();
+    for (final ring in rings) {
+      _spark(canvas, c, r, ring, glow: glow);
+    }
 
-    // The luminous blue region, drifting slowly - faster while Zeno thinks -
-    // and the violet glow on the side opposite it.
-    final drift = t * (0.16 + 0.5 * think);
-    final blueAt = c + Offset(-0.3 + 0.07 * math.cos(drift), -0.26 + 0.07 * math.sin(drift)) * r;
-    final violetAt = c + Offset(0.34 - 0.06 * math.cos(drift * 0.8), 0.32 - 0.06 * math.sin(drift * 0.8)) * r;
-    _glowAt(canvas, blueAt, r * 0.98, [
-      Color.lerp(_blue, _cyan, 0.3 * speak * m.voice)!.withOpacity(0.78 * glow * calm),
-      _blueDeep.withOpacity(0.42 * glow * calm),
-      Colors.transparent,
-    ], const [0.0, 0.48, 1.0]);
-    _glowAt(canvas, violetAt, r * 0.98, [
-      _violet.withOpacity((0.62 + 0.14 * think) * glow * calm),
-      const Color(0xFF5B2BC0).withOpacity(0.3 * glow * calm),
-      Colors.transparent,
-    ], const [0.0, 0.5, 1.0]);
-    // A little light at the brightest point, for depth.
-    _glowAt(canvas, blueAt + const Offset(0.1, 0.08) * r, r * 0.42, [
-      _ice.withOpacity(0.22 * glow * calm),
-      Colors.transparent,
-    ], const [0.0, 1.0]);
-
-    _trails(canvas, c, r, glow * calm, t);
-    _rim(canvas, c, r, glow * calm, t);
-    _waveform(canvas, c, r, listen: listen, think: think, speak: speak, err: err, level: level, t: t);
+    _bars(canvas, c, r, listen: listen, think: think, speak: speak, err: err, level: level, t: t);
     _shockwaves(canvas, c, r, full);
   }
 
-  void _glowAt(Canvas canvas, Offset at, double radius, List<Color> colors, List<double> stops) {
-    canvas.drawCircle(
-      at,
-      radius,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = RadialGradient(colors: colors, stops: stops)
-            .createShader(Rect.fromCircle(center: at, radius: radius)),
-    );
-  }
+  /// The two rings: tilted ellipses round the sphere, rocking very gently.
+  List<_Ring> _rings(double t) => [
+        _Ring(
+          tilt: -0.2 + 0.025 * math.sin(t * 2 * math.pi / 14),
+          rx: 1.34,
+          ry: 0.36,
+          dy: 0.06,
+          spark: t * 2 * math.pi / 11,
+          left: _violet,
+          right: _cyan,
+        ),
+        _Ring(
+          tilt: 0.44 + 0.02 * math.sin(t * 2 * math.pi / 17 + 1),
+          rx: 1.22,
+          ry: 0.28,
+          dy: -0.02,
+          spark: -t * 2 * math.pi / 15 + 2.4,
+          left: _blue,
+          right: _lilac,
+        ),
+      ];
 
-  /// Two fine light trails on tilted orbits round the rim, turning slowly
-  /// opposite ways - round the orb, not across the words over it.
-  void _trails(Canvas canvas, Offset c, double r, double glow, double t) {
-    const orbits = [
-      (tilt: -0.45, width: 1.14, height: 0.9, period: 24.0, sweep: 1.6),
-      (tilt: 0.6, width: 1.06, height: 0.97, period: -32.0, sweep: 1.4),
-    ];
-    for (final o in orbits) {
-      final start = t * 2 * math.pi / o.period;
-      canvas.save();
-      canvas.translate(c.dx, c.dy);
-      canvas.rotate(o.tilt);
-      final oval = Rect.fromCenter(center: Offset.zero, width: 2 * r * o.width, height: 2 * r * o.height);
-      final head = o.period > 0 ? start + o.sweep : start;
-      canvas.drawArc(
-        oval,
-        start,
-        o.sweep,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 1.3
-          ..blendMode = BlendMode.plus
-          ..shader = SweepGradient(
-            // A long fade to a soft head: a trail of light, not a tick.
-            colors: o.period > 0
-                ? [Colors.transparent, _cyan.withOpacity(0.26 * glow), _ice.withOpacity(0.45 * glow)]
-                : [_ice.withOpacity(0.38 * glow), _violet.withOpacity(0.24 * glow), Colors.transparent],
-            stops: o.period > 0 ? const [0.0, 0.62, 1.0] : const [0.0, 0.38, 1.0],
-            startAngle: 0,
-            endAngle: o.sweep,
-            transform: GradientRotation(start),
-          ).createShader(oval),
-      );
-      final p = Offset(math.cos(head) * oval.width / 2, math.sin(head) * oval.height / 2);
-      canvas.drawCircle(p, 1.6, Paint()..color = _ice.withOpacity(0.55 * glow));
-      canvas.restore();
-    }
-  }
-
-  /// Fine light along the edge, here and there.
-  void _rim(Canvas canvas, Offset c, double r, double glow, double t) {
-    final rect = Rect.fromCircle(center: c, radius: r * 0.97);
-    canvas.drawCircle(
-      c,
-      r * 0.97,
+  void _ring(Canvas canvas, Offset c, double r, _Ring ring, {required bool front, required double glow}) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy + ring.dy * r);
+    canvas.rotate(ring.tilt);
+    final oval = Rect.fromCenter(center: Offset.zero, width: 2 * r * ring.rx, height: 2 * r * ring.ry);
+    final shader = LinearGradient(colors: [
+      ring.left.withOpacity((front ? 0.25 : 0.12) * glow),
+      ring.left.withOpacity((front ? 1.0 : 0.5) * glow),
+      _ice.withOpacity((front ? 1.0 : 0.45) * glow),
+      ring.right.withOpacity((front ? 1.0 : 0.5) * glow),
+      ring.right.withOpacity((front ? 0.25 : 0.12) * glow),
+    ], stops: const [0.0, 0.12, 0.55, 0.88, 1.0])
+        .createShader(oval);
+    // Flutter's angles run clockwise from +x: 0..pi is the lower half, the
+    // one in front.
+    canvas.drawArc(
+      oval,
+      front ? 0 : math.pi,
+      math.pi,
+      false,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
+        ..strokeWidth = front ? 1.8 : 1.2
+        ..blendMode = BlendMode.plus
+        ..shader = shader,
+    );
+    // A soft glow along the line.
+    canvas.drawArc(
+      oval,
+      front ? 0 : math.pi,
+      math.pi,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = front ? 7 : 4
+        ..blendMode = BlendMode.plus
+        ..shader = LinearGradient(colors: [
+          ring.left.withOpacity(0.04 * glow),
+          ring.left.withOpacity((front ? 0.2 : 0.08) * glow),
+          ring.right.withOpacity((front ? 0.2 : 0.08) * glow),
+          ring.right.withOpacity(0.04 * glow),
+        ]).createShader(oval),
+    );
+    canvas.restore();
+  }
+
+  /// A point of light travelling round each ring, hidden while it passes
+  /// behind the sphere.
+  void _spark(Canvas canvas, Offset c, double r, _Ring ring, {required double glow}) {
+    final a = ring.spark % (2 * math.pi);
+    final local = Offset(math.cos(a) * r * ring.rx, math.sin(a) * r * ring.ry);
+    final p = c + Offset(0, ring.dy * r) + _rotate(local, ring.tilt);
+    final behind = a > math.pi;
+    if (behind && (p - c).distance < r) return;
+    // Brightest out at the sides, where the ring is seen edge on.
+    final side = (math.cos(a)).abs();
+    final strength = glow * (0.45 + 0.55 * side) * (behind ? 0.5 : 1);
+    canvas.drawCircle(
+      p,
+      r * 0.09,
+      Paint()
+        ..blendMode = BlendMode.plus
+        ..shader = RadialGradient(colors: [_ice.withOpacity(0.75 * strength), Colors.transparent])
+            .createShader(Rect.fromCircle(center: p, radius: r * 0.09)),
+    );
+    final arm = r * 0.07 * (0.6 + 0.4 * side);
+    final star = Paint()
+      ..strokeWidth = 1.1
+      ..strokeCap = StrokeCap.round
+      ..blendMode = BlendMode.plus
+      ..color = Colors.white.withOpacity(0.85 * strength);
+    canvas.drawLine(p - Offset(arm, 0), p + Offset(arm, 0), star);
+    canvas.drawLine(p - Offset(0, arm * 0.7), p + Offset(0, arm * 0.7), star);
+    canvas.drawCircle(p, 1.6, Paint()..color = Colors.white.withOpacity(0.95 * strength));
+  }
+
+  static Offset _rotate(Offset o, double angle) {
+    final cs = math.cos(angle), sn = math.sin(angle);
+    return Offset(o.dx * cs - o.dy * sn, o.dx * sn + o.dy * cs);
+  }
+
+  /// The body: dark glass, lit from inside at the top, violet low on the
+  /// left, a cool shimmer on the right, and light gathering at the edge.
+  void _body(Canvas canvas, Offset c, double r,
+      {required double glow, required double think, required double speak, required double err, required double t}) {
+    final rect = Rect.fromCircle(center: c, radius: r);
+    canvas.save();
+    canvas.clipPath(Path()..addOval(rect));
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0, -0.6),
+          radius: 1.25,
+          colors: [
+            Color.lerp(const Color(0xFF22308F), const Color(0xFF2A3144), err)!,
+            Color.lerp(const Color(0xFF141B5E), const Color(0xFF1C2130), err)!,
+            const Color(0xFF0A0E33),
+            const Color(0xFF060820),
+          ],
+          stops: const [0.0, 0.36, 0.7, 1.0],
+        ).createShader(rect),
+    );
+    final drift = t * (0.12 + 0.4 * think);
+    void haze(Offset at, double radius, Color color, double opacity) => canvas.drawCircle(
+          at,
+          radius,
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..shader = RadialGradient(colors: [color.withOpacity(opacity), Colors.transparent])
+                .createShader(Rect.fromCircle(center: at, radius: radius)),
+        );
+    final calm = 1 - 0.7 * err;
+    haze(c + Offset(-0.25 + 0.05 * math.cos(drift), -0.78) * r, r * 0.95, _blue, 0.42 * glow * calm);
+    haze(c + Offset(-0.55, 0.62 + 0.04 * math.sin(drift)) * r, r * 0.9, _violet, (0.46 + 0.12 * think) * glow * calm);
+    haze(c + const Offset(0.86, 0.08) * r, r * 0.5, Color.lerp(_blue, _cyan, 0.5 + 0.5 * speak * m.voice)!,
+        0.22 * glow * calm);
+    // Light gathering inside the edge.
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..blendMode = BlendMode.plus
+        ..shader = RadialGradient(colors: [
+          Colors.transparent,
+          _blue.withOpacity(0.3 * glow),
+          _ice.withOpacity(0.32 * glow),
+        ], stops: const [0.78, 0.95, 1.0])
+            .createShader(rect),
+    );
+    // The glass: a faint reflection across the top.
+    final shine = Rect.fromCenter(center: c + Offset(0, -0.64 * r), width: r * 1.2, height: r * 0.5);
+    canvas.drawOval(
+      shine,
+      Paint()
+        ..blendMode = BlendMode.plus
+        ..shader = RadialGradient(colors: [Colors.white.withOpacity(0.07 * glow), Colors.transparent])
+            .createShader(shine),
+    );
+    canvas.restore();
+  }
+
+  /// The rim: a fine line of light, brightest at the top left and on the
+  /// right, turning very slowly, with a highlight like light on glass.
+  void _rim(Canvas canvas, Offset c, double r, {required double glow, required double t}) {
+    final rect = Rect.fromCircle(center: c, radius: r);
+    final turn = GradientRotation(-2.3 + 0.12 * math.sin(t * 2 * math.pi / 20));
+    final colors = [
+      _ice.withOpacity(0.95 * glow),
+      _blue.withOpacity(0.85 * glow),
+      _cyan.withOpacity(0.9 * glow),
+      _blue.withOpacity(0.7 * glow),
+      _violet.withOpacity(0.8 * glow),
+      _lilac.withOpacity(0.6 * glow),
+      _violet.withOpacity(0.75 * glow),
+      _ice.withOpacity(0.95 * glow),
+    ];
+    const stops = [0.0, 0.14, 0.3, 0.45, 0.6, 0.72, 0.86, 1.0];
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
         ..blendMode = BlendMode.plus
         ..shader = SweepGradient(
-          colors: [
-            Colors.transparent,
-            _cyan.withOpacity(0.22 * glow),
-            Colors.transparent,
-            _violet.withOpacity(0.18 * glow),
-            Colors.transparent,
-          ],
-          stops: const [0.0, 0.18, 0.42, 0.66, 0.9],
-          transform: GradientRotation(t * 2 * math.pi / 30),
+          colors: [for (final col in colors) col.withOpacity(col.opacity * 0.22)],
+          stops: stops,
+          transform: turn,
         ).createShader(rect),
+    );
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..blendMode = BlendMode.plus
+        ..shader = SweepGradient(colors: colors, stops: stops, transform: turn).createShader(rect),
+    );
+    final arc = Rect.fromCircle(center: c, radius: r - 1.5);
+    canvas.drawArc(
+      arc,
+      -2.75,
+      1.3,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round
+        ..blendMode = BlendMode.plus
+        ..shader = SweepGradient(
+          colors: [Colors.transparent, Colors.white.withOpacity(0.75 * glow), Colors.transparent],
+          startAngle: -2.75,
+          endAngle: -2.75 + 1.3,
+          tileMode: TileMode.decal,
+        ).createShader(arc),
     );
   }
 
-  /// The waveform at the heart: three soft lines that lie almost still
-  /// with nobody talking, swell with the microphone while the user speaks
-  /// and with Zeno's speech rhythm while it does, and travel gently while
-  /// it thinks.
-  void _waveform(
+  /// Five rounded bars near the top, violet to blue: still and low with
+  /// nobody talking, moving with the microphone while the user speaks and
+  /// with Zeno's speech rhythm while it does, a wave passing along them
+  /// while it thinks.
+  void _bars(
     Canvas canvas,
     Offset c,
     double r, {
@@ -809,52 +960,38 @@ class _HaloPainter extends CustomPainter {
     required double level,
     required double t,
   }) {
-    final shown = m.waveShown.clamp(0.0, 1.0) * m.lit * (1 - 0.6 * err);
+    final shown = m.waveShown.clamp(0.0, 1.0) * (0.55 + 0.45 * m.lit) * (1 - 0.5 * err);
     if (shown <= 0.01) return;
-    final width = r * 0.64;
-    final amp = r *
-        0.17 *
-        (0.1 + 0.9 * (listen * level + speak * m.voice) + 0.3 * think).clamp(0.06, 1.0) *
-        (1 - 0.8 * err);
-    const lines = [
-      (freq: 2.3, speed: 3.4, size: 1.0, color: _cyan, opacity: 0.95, stroke: 2.2),
-      (freq: 3.2, speed: -2.7, size: 0.66, color: Color(0xFF93C5FD), opacity: 0.75, stroke: 1.6),
-      (freq: 1.6, speed: 2.1, size: 0.5, color: _violet, opacity: 0.7, stroke: 1.4),
-    ];
-    const n = 40;
-    for (final (i, l) in lines.indexed) {
-      final path = Path();
-      final phase = t * l.speed * (1 + 0.6 * think);
-      for (var k = 0; k <= n; k++) {
-        final u = k / n * 2 - 1;
-        final envelope = math.pow(1 - u * u, 2).toDouble();
-        final y = amp * l.size * envelope * math.sin(u * math.pi * l.freq + phase + i * 1.3);
-        final p = c + Offset(u * width / 2, y);
-        if (k == 0) {
-          path.moveTo(p.dx, p.dy);
-        } else {
-          path.lineTo(p.dx, p.dy);
-        }
-      }
-      if (i == 0) {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 7
-            ..strokeCap = StrokeCap.round
-            ..blendMode = BlendMode.plus
-            ..color = _cyan.withOpacity(0.14 * shown),
-        );
-      }
-      canvas.drawPath(
-        path,
+    const base = [0.42, 0.7, 1.0, 0.72, 0.44];
+    final centre = c + Offset(0, -ZenoOrb.barsAt * r);
+    final gap = r * 0.085;
+    final width = r * 0.04;
+    final tall = r * 0.25;
+    final active = (listen * math.min(1.0, level * 1.5) + speak * m.voice + 0.45 * think).clamp(0.0, 1.0);
+    for (var i = 0; i < 5; i++) {
+      final idle = 0.5 + 0.1 * math.sin(t * 1.8 + i * 0.8);
+      final live = 0.3 + 0.7 * (0.5 + 0.5 * math.sin(t * (6.5 + i * 1.3) + i * 1.7));
+      final h = math.max(width, tall * base[i] * (idle + (live - idle) * active) * (1 - 0.5 * err));
+      final x = centre.dx + (i - 2) * gap;
+      final bar = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(x, centre.dy), width: width, height: h),
+        Radius.circular(width / 2),
+      );
+      final color = Color.lerp(const Color(0xFFA78BFA), _blue, i / 4)!;
+      canvas.drawRRect(
+        bar.inflate(width * 0.9),
         Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = l.stroke
-          ..strokeCap = StrokeCap.round
           ..blendMode = BlendMode.plus
-          ..color = l.color.withOpacity(l.opacity * shown),
+          ..color = color.withOpacity(0.16 * shown),
+      );
+      canvas.drawRRect(
+        bar,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color.lerp(color, Colors.white, 0.35)!.withOpacity(shown), color.withOpacity(shown)],
+          ).createShader(bar.outerRect),
       );
     }
   }
@@ -877,5 +1014,27 @@ class _HaloPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HaloPainter old) => old.m != m;
+  bool shouldRepaint(_SpherePainter old) => old.m != m;
+}
+
+/// One of the sphere's rings: its tilt, its half-axes and offset in sphere
+/// radii, where its point of light is, and its colours end to end.
+class _Ring {
+  const _Ring({
+    required this.tilt,
+    required this.rx,
+    required this.ry,
+    required this.dy,
+    required this.spark,
+    required this.left,
+    required this.right,
+  });
+
+  final double tilt;
+  final double rx;
+  final double ry;
+  final double dy;
+  final double spark;
+  final Color left;
+  final Color right;
 }

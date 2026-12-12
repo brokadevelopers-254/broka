@@ -150,23 +150,36 @@ half-filled forms.
 | Choice | What opens | Microphone |
 |---|---|---|
 | Voice Mode | the full-screen voice view, grown out of the orb | yes |
-| Text Mode | the conversation in a panel over the same screen (`presentation/zeno_text_chat.dart`) | never |
+| Text Mode | a floating bar over the same screen, Zeno's answer above it (`presentation/zeno_text_chat.dart`) | never, until its microphone button is tapped |
 | Cancel | nothing | no |
 
 - **Voice Mode** shows what is left of today's voice requests from
   `GET /premium/me` ("8 of 10 left today"). When none are left, it reads
   "Used for today · renews at midnight" and opens no microphone, because
-  every turn would only be refused.
+  every turn would only be refused. Only an allowance the server reports
+  as daily (`per: day`) is said to renew at midnight; an older server's
+  lifetime tries read "Free voice requests used". A meter shows one
+  segment per request.
 - **Text Mode** is `ZenoSession.startText()`. It creates no
   `ZenoVoiceController`, so it never asks for the microphone and never
   connects to Deepgram. Its turns are `ZenoSession.send()`: the same
   `POST /zeno/assistant/turn`, the "assistant" conversation, the same
   transcript in `ZenoChatStore` and the same action cards (a call still
   waits for a tap).
-  - The panel takes 72% of the screen's height, up to 560dp wide on a
-    tablet.
-  - An action that opens a screen shrinks the panel into its pill, so the
-    panel does not cover what Zeno opened.
+  - Since 2026-12-12 it is one bar (Zeno's face, "Ask Zeno anything…",
+    send, the microphone, close), up to 520dp wide, floating 9% of the
+    screen's height (40 to 110dp) above the bottom navigation, or just
+    above the keyboard. It replaced a panel 72% of the screen high. The
+    old conversation is not read back on screen, but it is the one carried
+    on.
+  - Above the bar: Zeno's latest answer, written out as it arrives, with
+    its replies to tap; before the first answer, a short greeting
+    (`zeno_greetings.dart`). The X puts the answer away until Zeno says
+    something new.
+  - Nothing dims the screen behind, and back is the screen's.
+  - An action that opens a screen leaves the bar and puts the keyboard
+    away; only a card that still needs the user (a call, a choice, a
+    guide) shows over the new screen.
 - **"Tap to show keyboard"** in voice mode is `switchToText()`. It stops the
   microphone first, then carries on in Text Mode with the same
   conversation. Inside the Zeno tab it still ends voice and focuses that
@@ -174,8 +187,7 @@ half-filled forms.
 - **Voice used up mid-conversation.** A 402 for `voice_requests` pauses
   voice mode, disables Resume and offers "Continue in Text Mode". What the
   user had just said waits in the Text Mode composer.
-- **Back** cancels the selector and minimises the panel into its pill,
-  leaving the screen under them where it was
+- **Back** cancels the selector, leaving the screen under it where it was
   (`presentation/zeno_back_guard.dart`). The host sits above the Navigator,
   so the guard holds the pop of the route in front, the way `PopScope`
   does.
@@ -184,12 +196,20 @@ The voice view itself (`zeno_live_overlay.dart`) was redrawn on the same
 day:
 - BROKA's logo and name at the top, with a settings button (captions,
   Zeno's voice) and minimise.
-- A soft halo orb (`ZenoOrb` with `halo: true`) in place of the wireframe
-  globe, with a small waveform at its centre. The orb is placed from the screen's size
-  alone, so nothing that changes during a conversation moves it.
-- The conversation written over the orb, and a status capsule under it
-  ("Zeno is listening…", "thinking…", "speaking…", "Paused",
-  "Reconnecting…").
+- A glass sphere (`ZenoOrb` with `halo: true`; until 2026-12-12 an
+  edgeless halo) in place of the wireframe globe: a luminous rim, two thin
+  rings round it, and five waveform bars near its top. It is placed from
+  the screen's size alone, so nothing that changes during a conversation
+  moves it.
+- The conversation written inside the sphere, centred, at the largest size
+  that fits (smaller for a long answer, scrolling inside a fade past
+  13.5pt), and the status capsule low inside it ("Zeno is listening…",
+  "thinking…", "speaking…", "Paused", "Reconnecting…").
+- Zeno's hello is a different one each time (`zeno_greetings.dart`: by the
+  time of day in Nairobi, English or Swahili, never the same twice
+  running). One "Try saying" example is shown under the sphere as a tip,
+  the first time each kind of voice conversation (assistant, Buying Agent,
+  listing) opens on the phone, and never again.
 - Pause/Resume and End in one glass tray at the bottom, laid out the same
   in every state.
 - With reduced motion it is drawn still.
@@ -199,6 +219,17 @@ midnight in Kenya (`FREE_TRIAL`, `entitlements._free_period`). A turn that
 fails (an exception, the fallback answer, or a reply that could not be
 saved) gives its request back to the day it was counted in, even if
 midnight has passed since. `PRICING.md` has the numbers for every plan.
+
+**Talking like a person (2026-12-12).** Every greeting got "are we buying,
+selling or just looking around?" - the prompt said who Zeno is and what it
+can do, and nothing about how to talk. Its CONVERSATION rules now forbid
+that menu, a list of features nobody asked for, and repeating a greeting
+or question already used in the conversation, and give the day and time of
+day in Nairobi. A message that is only a greeting ("yooh", "niaje", "hey,
+hey" - `conversation.is_small_talk`) also gets one idea to bring up after
+greeting back, picked at random from what Zeno really does
+(`conversation.opener`: a price check, a listing from a photo, a watch that
+texts...). No extra model call, and no data read for a greeting.
 
 ## Asking about a listing (2026-09-29)
 
