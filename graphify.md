@@ -779,6 +779,7 @@ Counts: admin 132, optional 7, public 75, token 6, user 237.
 
 - `autolist.py` — Zeno listing an item from its photo (2026-10-08).
 - `contacts.py` — Who "Jane" is, when the user tells Zeno to call Jane.
+- `conversation.py` — How Zeno keeps a conversation fresh (2026-12-12).
 - `escrow_walkthrough.py` — Zeno walking a buyer or a seller through paying with an escrow service, one step at a time, as a conversation (2026-10-08).
 - `fraud_guidance.py` — Zeno as a fraud-prevention assistant - the part that does not depend on a model behaving.
 - `guides.py` — Zeno's guides: "how do I open a store?", "how do I sell faster?" answered with steps built from the user's own situation, and a button on e…
@@ -1656,10 +1657,11 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `presentation/zeno_orb.dart` — Zeno's orb - what the user talks to in voice mode.
 - `presentation/zeno_pricing_screen.dart` — Zeno pricing the listing a seller is writing (2026-10-05) - opened from the sell wizard's Price step, for Pro and Elite (PRICING.md section…
 - `presentation/zeno_session_host.dart` — Where Zeno's session (zeno_session.dart) shows: above every screen.
-- `presentation/zeno_text_chat.dart` — Text Mode - Zeno's conversation, typed, over whatever screen is open (2026-12-11).
+- `presentation/zeno_text_chat.dart` — Text Mode - Zeno, typed, over whatever screen is open (2026-12-11).
 - `presentation/zeno_tour_layer.dart` — Zeno's tour of BROKA, on screen (zeno_tour.dart has the script and the moves): drawn by the session host above every screen.
 - `zeno_action_runner.dart` — Doing what Zeno said it would.
 - `zeno_check_ins.dart` — What Zeno says when the user has gone quiet in voice mode (2026-10-09).
+- `zeno_greetings.dart` — How Zeno says hello when voice mode or Text Mode opens (2026-12-12).
 - `zeno_intro.dart` — Zeno introducing itself to a new user - as a conversation (2026-10-10).
 - `zeno_session.dart` — Zeno, staying with the user from screen to screen.
 - `zeno_tour.dart` — Zeno showing a new user around BROKA (2026-10-09).
@@ -2142,7 +2144,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Zeno asks "voice or text?", Text Mode over any screen, a calmer voice screen, and ten free voice requests a day (2026-12-11)
+- `CHANGES.md` — Zeno's voice screen as a glass sphere, Text Mode as a floating bar, greetings that change, and voice turns that are not refused early (2026…
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
