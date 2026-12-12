@@ -20,6 +20,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:broka/features/safe_payment/escrow_services_screen.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_session_host.dart';
 import 'package:broka/features/zeno_assistant/zeno_session.dart';
 import 'package:broka/screens/home_screen.dart';
@@ -255,10 +256,15 @@ void main() {
           navigatorKey: nav,
           debugShowCheckedModeBanner: false,
           theme: _appTheme(),
-          home: const HomeScreen(),
+          // By name, as the app reaches it: Zeno knows Home by its route.
+          initialRoute: '/home',
           navigatorObservers: [session.routes],
           builder: (context, child) => ZenoSessionHost(session: session, child: child!),
-          routes: {'/settings': (_) => const SettingsScreen(animateBackground: false)},
+          routes: {
+            '/home': (_) => const HomeScreen(),
+            '/settings': (_) => const SettingsScreen(animateBackground: false),
+            '/escrow-services': (_) => const EscrowServicesScreen(),
+          },
         ),
       ));
       await tester.runAsync(() async {
@@ -371,6 +377,41 @@ void main() {
       await tester.tap(find.byKey(const Key('zeno-mode-cancel')));
       await _run(tester, const Duration(milliseconds: 600));
       _voiceLeft = 8;
+
+      // 11-14. Zeno on Home and on Escrow Services, opened from the orb:
+      // what it offers first there.
+      nav.currentState!.popUntil((r) => r.isFirst);
+      await _run(tester, const Duration(milliseconds: 800));
+      await ZenoChatStore.clear('assistant');
+      session.startText();
+      await _run(tester, const Duration(seconds: 1));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await _run(tester, const Duration(milliseconds: 300));
+      await _shot(tester, d, '11-text-mode-home-intro');
+      session.end();
+      await _run(tester, const Duration(milliseconds: 600));
+
+      nav.currentState!.pushNamed('/escrow-services');
+      await _run(tester, const Duration(seconds: 1));
+      await tester.tap(find.byKey(const Key('zeno-launcher')));
+      await _run(tester, const Duration(milliseconds: 800));
+      await _shot(tester, d, '12-mode-selector-escrow');
+      await tester.tap(find.byKey(const Key('zeno-mode-text')));
+      await _run(tester, const Duration(seconds: 1));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await _run(tester, const Duration(milliseconds: 300));
+      await _shot(tester, d, '13-text-mode-escrow-intro');
+      session.end();
+      await _run(tester, const Duration(milliseconds: 600));
+
+      await session.start(service: voice());
+      _everyFrame = () => mic.emit(pcmOfMs(40, amplitude: 600));
+      await _run(tester, const Duration(milliseconds: 1500));
+      await _shot(tester, d, '14-voice-escrow-intro');
+      _everyFrame = null;
+      session.end();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await _run(tester, const Duration(milliseconds: 600));
       debugDisableShadows = true;
     });
   }

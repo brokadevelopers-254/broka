@@ -241,6 +241,49 @@ greeting back, picked at random from what Zeno really does
 (`conversation.opener`: a price check, a listing from a photo, a watch that
 texts...). No extra model call, and no data read for a greeting.
 
+## Knowing the screen: Home and Escrow Services (2026-12-13)
+
+Zeno knows which page is in front when it is one of two, and helps with what
+that page is for. Every other page is none, and Zeno is the general assistant
+there, as before.
+
+| Route | `ZenoScreenContext` | `screen_context` | Zeno opens with |
+|---|---|---|---|
+| `/home` | `home` | `home` | "Looking for something?" - help me find a listing, within my budget, compare, choose |
+| `/escrow-services` | `escrowServices` | `escrow_services` | "Need help with escrow?" - explain escrow, guide me through paying, I'm selling: how do I get paid |
+
+- **Which page** (`zeno_session.dart`): `ZenoRouteWatch` keeps the stack it
+  sees and its `page` is the top `PageRoute`, so a dialog, sheet or menu over
+  Home is still Home. The screen is known by its route's name, never by being
+  first. `openEscrowServices()` and the splash's push of Home now carry those
+  names (`/escrow-services`, `/home`); they had none.
+- **Read when used.** `ZenoSession.screenContext` reads the Navigator each
+  time. `send()` takes it as the turn goes, so Text Mode or the voice pill
+  carried to another page sends where the user is now. A page change only
+  redraws what Zeno offers first: nothing is sent, cleared or interrupted.
+- **Shown when the user turns to Zeno** (`zeno_screen_help.dart`): a line on
+  the "voice or text?" card, Text Mode's opening card with replies to tap,
+  and voice mode's greeting and its one-time tip (per screen).
+- **Sent with the turn** as `screen_context`, a `Literal["home",
+  "escrow_services"]` - anything else is a 422. The server turns it into
+  BROKA's own text for the trusted part of the prompt
+  (`conversation.screen_guidance`). It is not stored with the conversation and
+  not part of the history.
+  - Home: work out what they want; before `FIND_FOR_ME`, know the item, then
+    budget, area and what matters; never describe listings it has not seen.
+  - Escrow Services: explain escrow for buyer and seller; BROKA is not a
+    provider; compare only from FRAUD PREVENTION's facts; never assume a
+    payment is about to happen.
+- **Rules first, as everywhere.** The walkthrough, the scam answers and plain
+  commands run before the model and do not depend on the screen. "Explain
+  escrow" and "Guide me through paying with escrow" were already the
+  walkthrough's; the seller opener ("I'm selling. How do I receive money
+  through escrow?") now is too, starting on the seller's side.
+- **No hunt for nothing.** "Help me find a listing" used to reach the
+  Buying Agent as a hunt for "a listing". A find whose query names nothing
+  (`intents._names_nothing`) now goes to the model, which asks. "Something
+  similar" about an open listing still goes straight through.
+
 ## Asking about a listing (2026-09-29)
 
 A listing's "Ask Zeno" card opens the assistant about that listing: the app

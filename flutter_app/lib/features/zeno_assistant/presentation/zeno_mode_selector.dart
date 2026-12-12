@@ -22,6 +22,7 @@ import '../../../theme/motion.dart';
 import '../../../widgets/zeno_avatar.dart';
 import '../../premium/data/premium_repository.dart';
 import '../../premium/domain/premium.dart';
+import '../zeno_screen_help.dart';
 import '../zeno_session.dart';
 import 'zeno_back_guard.dart';
 
@@ -221,9 +222,11 @@ class _ZenoModeSelectorState extends State<ZenoModeSelector> with SingleTickerPr
                   textAlign: TextAlign.center,
                   style: TextStyle(color: BrokaColors.textHigh, fontSize: 19, fontWeight: FontWeight.w800, height: 1.25)),
               const SizedBox(height: 4),
-              const Text('Get help in the way you prefer.',
+              // On Home or Escrow Services, what Zeno can help with there.
+              Text(ZenoScreenHelp.of(widget.session.screenContext)?.selectorLine ?? 'Get help in the way you prefer.',
+                  key: const Key('zeno-mode-subtitle'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: BrokaColors.textMid, fontSize: 13.5, height: 1.3)),
+                  style: const TextStyle(color: BrokaColors.textMid, fontSize: 13.5, height: 1.3)),
               const SizedBox(height: 18),
               _ModeOption(
                 key: const Key('zeno-mode-voice'),

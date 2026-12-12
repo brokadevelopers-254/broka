@@ -24,6 +24,10 @@ Serif, which is what an Android phone uses. Shots are at 2x, saved as JPEG.
 | `393x873-08-text-mode-new-conversation.jpg` | a new Text Mode, with Zeno's short greeting |
 | `393x873-09-text-mode-keyboard.jpg` | the bar riding above the keyboard (the keyboard area is blank in the renderer) |
 | `393x873-10-mode-selector-voice-used.jpg` | today's voice used: an amber meter, Text Mode the lit choice |
+| `393x873-11-text-mode-home-intro.jpg` | Text Mode opened on Home: "Looking for something?" and its replies to tap (2026-12-13) |
+| `393x873-12-mode-selector-escrow.jpg` | the orb's question on Escrow Services, with the escrow line |
+| `393x873-13-text-mode-escrow-intro.jpg` | Text Mode on Escrow Services: explain, guide a buyer, guide a seller |
+| `393x873-14-voice-escrow-intro.jpg` | voice mode on Escrow Services: its opening and tip |
 | `360x800-*.jpg`, `tablet-800x1280-*.jpg` | the same at the narrowest phone and on a tablet |
 
 To render them again (from `flutter_app/`):

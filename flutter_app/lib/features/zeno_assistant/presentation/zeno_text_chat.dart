@@ -38,6 +38,7 @@ import '../../safe_payment/counterparty_details.dart' show TransactionRole;
 import '../../safe_payment/transaction_preparation.dart' show openProviderFromLink;
 import '../domain/zeno_action.dart';
 import '../zeno_greetings.dart';
+import '../zeno_screen_help.dart';
 import '../zeno_session.dart';
 import 'zeno_action_card.dart';
 
@@ -304,6 +305,31 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
       // The greeting opens a conversation; once the user has spoken, it
       // has done its job.
       if (g == null || _s.restoring || live.isNotEmpty) return null;
+      // On Home or Escrow Services: what Zeno can do there, and replies to
+      // tap - for the page in front now, not the one Text Mode opened on.
+      final help = ZenoScreenHelp.of(_s.screenContext);
+      if (help != null) {
+        return _ReplyCard(
+          key: ValueKey('intro:${help.heading}'),
+          onHide: () => setState(() => _putAway = 0),
+          // Scrolls on a short screen, or with the keyboard up.
+          child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(help.heading,
+                key: const Key('zeno-text-intro'),
+                style: const TextStyle(color: BrokaColors.textHigh, fontSize: 15.5, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 3),
+            Text(help.body, style: const TextStyle(color: BrokaColors.textMid, fontSize: 13.5, height: 1.4)),
+            const SizedBox(height: 10),
+            Wrap(
+              key: const Key('zeno-text-chips'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final text in help.suggestions) _Chip(text: text, onTap: () => _submit(text))],
+            ),
+          ])),
+        );
+      }
       return _ReplyCard(
         key: const ValueKey('greeting'),
         onHide: () => setState(() => _putAway = 0),
@@ -567,9 +593,10 @@ class _Chip extends StatelessWidget {
             // Sent exactly as if typed.
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
               child: Center(
                 widthFactor: 1,
+                heightFactor: 1,
                 child: Text(text,
                     style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w600)),
               ),

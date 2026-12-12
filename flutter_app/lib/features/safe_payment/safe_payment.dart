@@ -243,6 +243,9 @@ Future<void> openZenoEscrowGuide(BuildContext context, {String prompt = zenoEscr
 /// The escrow services, on a screen of their own.
 Future<void> openEscrowServices(BuildContext context, {SafePaymentRepository? repository}) =>
     Navigator.of(context).push(MaterialPageRoute<void>(
+      // The same name as main.dart's route for this screen: Zeno knows the
+      // screen by it (ZenoScreenContext), however it was opened.
+      settings: const RouteSettings(name: '/escrow-services'),
       builder: (_) => EscrowServicesScreen(repository: repository),
     ));
 
