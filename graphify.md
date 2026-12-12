@@ -506,18 +506,18 @@ Counts: admin 132, optional 7, public 75, token 6, user 237.
 | POST | `/verify/purchase` | user | `purchase_verification` (backend/api/routers/verify.py:156) |
 | GET | `/verify/status` | user | `check_status` (backend/api/routers/verify.py:564) |
 | GET | `/verify/tiers` | public | `list_tiers` (backend/api/routers/verify.py:150) |
-| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:305) |
-| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:366) |
-| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:339) |
-| POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:101) |
-| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:264) |
-| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:560) |
-| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:623) |
-| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:601) |
-| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:440) |
-| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:489) |
-| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:530) |
-| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:282) |
+| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:312) |
+| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:373) |
+| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:346) |
+| POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:107) |
+| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:271) |
+| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:567) |
+| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:630) |
+| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:608) |
+| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:447) |
+| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:496) |
+| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:537) |
+| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:289) |
 
 ## Backend modules
 
@@ -1663,6 +1663,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `zeno_check_ins.dart` — What Zeno says when the user has gone quiet in voice mode (2026-10-09).
 - `zeno_greetings.dart` — How Zeno says hello when voice mode or Text Mode opens (2026-12-12).
 - `zeno_intro.dart` — Zeno introducing itself to a new user - as a conversation (2026-10-10).
+- `zeno_screen_help.dart` — What Zeno offers first on a screen it knows (2026-12-13).
 - `zeno_session.dart` — Zeno, staying with the user from screen to screen.
 - `zeno_tour.dart` — Zeno showing a new user around BROKA (2026-10-09).
 - `zeno_voice_sound.dart` — Whether Zeno speaks its replies in voice mode (2026-12-13).
@@ -1945,6 +1946,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `zeno_chat_test.dart` — Zeno's conversation after the 2026-09-26 pass: it survives closing the screen (and the app), it can be started over, it sends Zeno only the…
 - `zeno_insights_trial_test.dart` — Zeno's insights without a plan: three free looks, then BROKA Premium (2026-10-12).
 - `zeno_photo_test.dart` — Zeno can look at a photo (2026-10-02).
+- `zeno_screen_context_test.dart` — Zeno knows the screen in front - Home and Escrow Services, nothing else yet (2026-12-13): which page it is (ZenoRouteWatch.page, ZenoScreen…
 - `zeno_sessions_test.dart` — Today's free Zeno sessions (2026-11-12, backend premium/zeno_sessions.py): a free account asks Zeno about two listings a day and starts two…
 - `zeno_sms_prompts_test.dart` — How Zeno asks about SMS alerts on the sell wizard's last step (ZenoSmsPrompts, ZenoStreamingBubble): ten phrasings, never the same one twic…
 - `zeno_voice_anywhere_test.dart` — Zeno's voice pass of 2026-10-09:
@@ -2145,7 +2147,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Voice mode closer to the reference: a dark glass sphere that floats, sans-serif words, and Zeno's voice on (2026-12-13)
+- `CHANGES.md` — Zeno knows when it is on Home or Escrow Services (2026-12-13)
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
