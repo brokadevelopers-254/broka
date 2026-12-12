@@ -772,6 +772,8 @@ class AIBrokerService:
         listing: Optional[dict] = None,
         image_base64: Optional[str] = None,
         escrow: Optional[str] = None,
+        moment: str = "",
+        opener: Optional[str] = None,
     ) -> dict:
         """One turn of Zeno as the user's assistant: talk, and - when asked -
         name ONE thing to do (open a screen, search, hand over to the Buying
@@ -806,6 +808,11 @@ class AIBrokerService:
         [escrow], when set, is the step of Zeno's escrow walkthrough the
         user is on and what that service publishes about itself
         (zeno_assistant/escrow_walkthrough.knowledge) - BROKA's own text.
+
+        [moment] is the day and time of day in Nairobi; [opener], on a
+        message that is only a greeting, one thing worth bringing up
+        (zeno_assistant/conversation.py) - so "hi" does not get the same
+        "buying, selling or browsing?" every time.
         """
         transcript = "\n".join(
             f"{'User' if h.get('role') == 'user' else 'Zeno'}: "
@@ -938,6 +945,20 @@ class AIBrokerService:
                f"helps, don't recite it, and be honest and specific about it):\n{known}\n\n"
                if known else "")
             + about
+            # 2026-12-12: every greeting got "are we buying, selling or just
+            # looking around?" - the prompt said nothing about how to talk.
+            + "CONVERSATION - talk like a person, not a menu:\n"
+            "- Never ask whether they are buying, selling or just browsing / looking around, and "
+            "never list what you can do unless they ask what you can do.\n"
+            "- Never repeat yourself: don't reuse a greeting, question or phrasing you already used "
+            "in the conversation so far.\n"
+            "- Answer what they actually said first. Ask at most one question, and only a specific "
+            "one.\n"
+            + (f"- It is {moment} in Nairobi; let that colour a greeting when it fits.\n" if moment else "")
+            + (f"- Their newest message is just a greeting or small talk: greet back in their own "
+               f"register (Sheng to Sheng, playful to playful), react to how they said it, then {opener}. "
+               f"One or two sentences.\n" if opener else "")
+            + "\n"
             + "Never claim you did something you did not do, never invent listings or prices you "
             "have not seen, and never say you placed a call - the app does that after the user "
             "confirms. When you pick an action, the reply is a short confirmation of it "

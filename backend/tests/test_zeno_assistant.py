@@ -533,6 +533,46 @@ class TestTheUsersOwnData:
         assert out["facts"] == [] and "WHAT YOU KNOW ABOUT THIS USER" not in prompts[0]
 
     @pytest.mark.asyncio
+    async def test_a_greeting_gets_something_to_say_not_the_same_menu(self, client, monkeypatch):
+        # Reported 2026-12-12: "yooh" and "hey, hey" both got "Hey Xavier! What are
+        # we doing today - buying, selling, or just having a look around?"
+        me = await _user("Xavier Greeted")
+        prompts = []
+        _model_seq(monkeypatch, [{"reply": "Yooh! Twende.", "action": {"type": "NONE"}}] * 2, prompts)
+        monkeypatch.setattr("api.domains.zeno_assistant.conversation.opener",
+                            lambda *a, **k: "share one quick, specific tip for spotting a fake listing")
+        out = await _turn(client, me, "yooh")
+        assert out["facts"] == []
+        assert "Never ask whether they are buying, selling or just browsing" in prompts[0]
+        assert "Never repeat yourself" in prompts[0]
+        assert "just a greeting or small talk" in prompts[0]
+        assert "share one quick, specific tip for spotting a fake listing" in prompts[0]
+        assert "in Nairobi" in prompts[0]
+        # A request is answered, not greeted.
+        await _turn(client, me, "is 30k fair for a used fridge?")
+        assert "Never ask whether they are buying" in prompts[1]
+        assert "just a greeting or small talk" not in prompts[1]
+
+    def test_what_counts_as_only_a_greeting(self):
+        from api.domains.zeno_assistant.conversation import is_small_talk
+        for said in ("yooh", "Hey, hey.", "hi zeno", "Niaje", "sasa vipi", "good morning Zeno!",
+                     "how are you?", "Mambo", "hello 👋"):
+            assert is_small_talk(said), said
+        for said in ("hi, find me a PS5", "hey what's my rating", "open my inbox", "",
+                     "habari ya bei ya Axio 2012?"):
+            assert not is_small_talk(said), said
+
+    def test_the_moment_is_nairobis(self):
+        from datetime import datetime
+        from api.domains.zeno_assistant.conversation import moment, opener
+        # 17:00 UTC is 20:00 in Nairobi; 21:30 UTC is 00:30 the next day there.
+        assert moment(datetime(2026, 12, 12, 17, 0)) == "Saturday evening, 12 December"
+        assert moment(datetime(2026, 12, 12, 21, 30)) == "Sunday early morning, 13 December"
+        import random
+        picks = {opener(datetime(2026, 12, 12, 9, 0), random.Random(seed)) for seed in range(40)}
+        assert len(picks) > 4 and any("festive" in p for p in picks)
+
+    @pytest.mark.asyncio
     async def test_the_model_can_ask_for_data_once(self, client, monkeypatch):
         me = await _seller("Ian Asked")
         prompts = []

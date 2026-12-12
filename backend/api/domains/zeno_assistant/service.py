@@ -46,7 +46,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.database import User
 from api.domains.ai_broker.service import AIBrokerService
 from api.domains.escrow_directory import catalogue
-from . import contacts, escrow_walkthrough, fraud_guidance, guides, intents, knowledge, listing_context
+from . import (contacts, conversation, escrow_walkthrough, fraud_guidance, guides, intents, knowledge,
+               listing_context)
 
 logger = logging.getLogger(__name__)
 
@@ -384,6 +385,9 @@ async def assistant_turn(
     walking = escrow_walkthrough.in_progress(history)
     service = AIBrokerService()
     name = await _first_name(db, user_id)
+    # Something to say after "hi" other than the same menu (conversation.py).
+    now_is = conversation.moment()
+    idea = conversation.opener() if conversation.is_small_talk(message) and about is None else None
 
     async def ask(known: dict[str, str], may_ask: bool) -> dict:
         return await service.assistant_turn(
@@ -399,6 +403,8 @@ async def assistant_turn(
             listing=about,
             image_base64=image_base64,
             escrow=escrow_walkthrough.knowledge(walking) if walking else None,
+            moment=now_is,
+            opener=idea,
         )
 
     calls = 1
