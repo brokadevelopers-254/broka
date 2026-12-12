@@ -73,6 +73,7 @@ import 'domain/zeno_action.dart';
 import 'presentation/zeno_action_card.dart' show ZenoActionPhase;
 import 'zeno_action_runner.dart';
 import 'zeno_check_ins.dart';
+import 'zeno_screen_help.dart';
 import 'zeno_tour.dart';
 import 'zeno_voice_sound.dart';
 
@@ -267,6 +268,11 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
 
   /// [screenContext] when the listeners were last told of it.
   ZenoScreenContext? _shownContext;
+
+  /// Zeno's opening line this session, until the user answers it - while
+  /// it is unanswered, Text Mode's follows the page (see _greet).
+  ZenoChatLine? _opener;
+  ZenoScreenContext? _openerFor;
 
   final ZenoAssistantRepository _repository;
   final BrokaTts _tts;
@@ -492,6 +498,12 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     _tts.playing.addListener(_onTtsPlaying);
     notifyListeners();
     await voice.open();
+    // Zeno speaks first - not on the tour's demo, which has its own words,
+    // and not into a microphone that failed to open.
+    if (!docked && !tour.active && voice.isOpen) {
+      _greet(voice: true);
+      return;
+    }
     _touch();
   }
 
@@ -505,6 +517,49 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     _textMode = true;
     _view = ZenoSessionView.chat;
     notifyListeners();
+    // After the panel is up, so its opening is written out as it arrives.
+    _greet(voice: false);
+  }
+
+  /// Zeno opens the conversation (zeno_screen_help.dart): one short
+  /// question about the page in front, shown - and in voice mode said -
+  /// and the first line of the history the next turn sends, so the user's
+  /// "a phone" answers it. Not saved with the conversation on its own: it
+  /// is said again the next time.
+  void _greet({required bool voice}) {
+    final screen = screenContext;
+    final o = ZenoScreenHelp.opener(
+      screen: screen,
+      voice: voice,
+      firstName: _firstName ?? '',
+      language: ApiService.currentUserLanguage,
+    );
+    _heard = null;
+    _reply = o.text;
+    _holdReply = false;
+    _answered = o.text;
+    _suggestions = o.replies;
+    _opener = _addLine(fromZeno: true, text: o.text);
+    _openerFor = screen;
+    _history.add({'role': 'assistant', 'content': o.text});
+    notifyListeners();
+    if (voice && !_muted) {
+      unawaited(_speak(o.text));
+    } else {
+      _touch();
+    }
+  }
+
+  /// The user moved to another page before answering: Text Mode's opening
+  /// is about the page they are on now. Once answered, it stays.
+  void _regreet() {
+    final o = _opener;
+    if (o == null || !_textMode || _thinking || !identical(_lines.lastOrNull, o)) return;
+    final screen = screenContext;
+    if (screen == _openerFor) return;
+    _lines.remove(o);
+    if (_history.isNotEmpty && _history.last['content'] == o.text) _history.removeLast();
+    _greet(voice: false);
   }
 
   /// A new session's first state, and its conversation picked up: from the
@@ -527,6 +582,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     _draft = null;
     _suggestions = const [];
     _link = null;
+    _opener = null;
     _opened = null;
     _guideVisited.clear();
     _history.clear();
@@ -831,6 +887,12 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     // it after the history itself.
     final chat = _chat;
     final history = _context(chat, 20);
+    // The Zeno tab's own history does not have Zeno's opening line.
+    final opener = _opener;
+    if (chat != null && opener != null && !history.any((h) => h['content'] == opener.text)) {
+      history.add({'role': 'assistant', 'content': opener.text});
+    }
+    _opener = null;
     _history.add({'role': 'user', 'content': text});
     chat?.sessionHeard(text);
     // Spoken only while the microphone is open: a turn typed into Text
@@ -1239,6 +1301,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
         final now = screenContext;
         if (now != _shownContext) {
           _shownContext = now;
+          _regreet();
           notifyListeners();
         }
       });

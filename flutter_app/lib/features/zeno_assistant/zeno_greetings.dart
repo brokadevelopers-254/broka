@@ -9,7 +9,9 @@
 // not generated: there before any network, and free.
 //
 // Each is two parts, drawn as the voice screen draws its greeting: a line
-// in white and a question in Zeno's violet.
+// in white and a question in Zeno's violet. Since 2026-12-13 every one ends
+// with a question the user can answer in a few words: Zeno opens the
+// conversation with it (zeno_screen_help.dart).
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -68,9 +70,9 @@ class ZenoGreetings {
           _Part.morning => const [('Habari ya asubuhi, {name}!', 'Leo tufanye nini?')],
           _Part.afternoon => const [('Habari ya mchana, {name}!', 'Nikusaidie na nini?')],
           _Part.evening => const [('Jioni njema, {name}!', 'Siku yako ilikuwaje?')],
-          _Part.night => const [('Bado uko macho, {name}?', 'Niko hapa - niambie.')],
+          _Part.night => const [('Bado uko macho, {name}?', 'Nikusaidie na nini?')],
         },
-        ('Sasa {name}!', voice ? 'Niko tayari kukusikiliza.' : 'Niko tayari - niandikie.'),
+        ('Sasa {name}!', 'Nikutafutie nini leo?'),
         ('Karibu tena, {name}!', 'Unatafuta nini leo?'),
         ('Mambo, {name}!', 'Nikuangalilie bei ya kitu?'),
       ];
@@ -98,9 +100,9 @@ class ZenoGreetings {
         ("I'm all ears, {name}.", 'What are we working on?'),
       ] else ...const [
         ('Good to see you, {name}!', 'How can I help?'),
-        ('Hey {name}!', 'Ask me anything - prices, sellers, how-tos.'),
+        ('Hey {name}!', 'Want me to find something, or check a price?'),
       ],
-      ('Karibu, {name}!', "Tell me what you're after."),
+      ('Karibu, {name}!', "What are you after today?"),
       ('Niaje, {name}!', 'Want a quick price check on something?'),
       if (month == 12) ('Festive season is here, {name}!', 'Shopping for gifts?'),
       if (month == 1) ('Happy new year, {name}!', 'Anything you want to sell or find this month?'),
