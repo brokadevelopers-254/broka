@@ -197,10 +197,20 @@ day:
 - BROKA's logo and name at the top, with a settings button (captions,
   Zeno's voice) and minimise.
 - A glass sphere (`ZenoOrb` with `halo: true`; until 2026-12-12 an
-  edgeless halo) in place of the wireframe globe: a luminous rim, two thin
-  rings round it, and five waveform bars near its top. It is placed from
-  the screen's size alone, so nothing that changes during a conversation
-  moves it.
+  edgeless halo) in place of the wireframe globe. Since 2026-12-13 its body
+  is dark and nearly clear and its light is at the edge: a bright rim with a
+  bloom, two long rings of light swinging slowly round it, and five thin
+  waveform bars above the words. It is placed from the screen's size alone,
+  and floats gently with its words and capsule (`ZenoLiveOverlay.floatBy`,
+  5 points up and down over seven seconds) - never with a change of state,
+  and not at all with reduced motion.
+- Voice mode is written in sans-serif (`ZenoLiveOverlay.fontFamily`;
+  Roboto on Android), as the reference is.
+- **Zeno's voice is on in voice mode** (2026-12-13; silent until asked from
+  2026-10-25). The speaker in the header, and the voice settings, turn it
+  off; the choice is kept on the phone (`zeno_voice_sound.dart`). The Zeno
+  tab's typed chat keeps its own speaker, off until tapped, and Text Mode
+  never speaks.
 - The conversation written inside the sphere, centred, at the largest size
   that fits (smaller for a long answer, scrolling inside a fade past
   13.5pt), and the status capsule low inside it ("Zeno is listening…",

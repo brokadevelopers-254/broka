@@ -70,6 +70,13 @@ Future<void> _loadFonts() async {
   await roboto.load();
   final icons = FontLoader('MaterialIcons')..addFont(font(_fontDir, 'MaterialIcons-Regular.otf'));
   await icons.load();
+  // Voice mode's face (ZenoLiveOverlay.fontFamily): Roboto, as Android
+  // draws "sans-serif".
+  final sans = FontLoader('sans-serif');
+  for (final f in const ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf']) {
+    sans.addFont(font(_fontDir, f));
+  }
+  await sans.load();
   final fallback = FontLoader('FlutterTest');
   for (final f in const ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf']) {
     fallback.addFont(font(_fontDir, f));
@@ -293,9 +300,11 @@ void main() {
 
       // 4. Speaking: the state the session puts the voice in around Zeno's
       // reply (its audio is not played here).
-      await _run(tester, const Duration(seconds: 3));
+      // Zeno's voice is on: its words wait for the audio, which is not
+      // played here, until the session stops waiting (3.5s).
+      await _run(tester, const Duration(seconds: 8));
       session.voice!.setZenoSpeaking(true);
-      await _run(tester, const Duration(milliseconds: 900));
+      await _run(tester, const Duration(milliseconds: 1200));
       await _shot(tester, d, '04-voice-speaking');
       session.voice!.setZenoSpeaking(false);
 

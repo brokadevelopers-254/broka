@@ -104,6 +104,7 @@ import '../features/premium/presentation/premium_upsell.dart';
 import '../features/safe_payment/payments_shown.dart';
 import '../features/safe_payment/counterparty_details.dart' show TransactionRole;
 import '../features/safe_payment/transaction_preparation.dart' show PreparationServices, openProviderFromLink;
+import '../features/zeno_assistant/zeno_voice_sound.dart';
 import '../features/zeno_assistant/data/zeno_assistant_repository.dart';
 import '../features/zeno_assistant/domain/zeno_about_listing.dart';
 import '../features/zeno_assistant/domain/zeno_action.dart';
@@ -434,6 +435,11 @@ class _ZenoScreenState extends State<ZenoScreen>
   // speaker turns its voice on. Starting audible meant every reply was read
   // aloud to someone who may only have wanted to read them.
   bool _ttsEnabled = false;
+
+  /// Whether a reply is read aloud: in voice mode Zeno's voice is on unless
+  /// the user muted it there (ZenoVoiceSound, 2026-12-13); typed, the
+  /// header's speaker decides.
+  bool get _speaks => _voice.isOpen ? ZenoVoiceSound.on.value : _ttsEnabled;
 
   // Voice input (Deepgram voice-card pass, 2026-09-18).
   //
@@ -876,7 +882,7 @@ class _ZenoScreenState extends State<ZenoScreen>
             suggestions: data.suggestions, link: data.link);
         setState(() {
           _voiceSaid = reply;
-          _voiceHeld = _ttsEnabled && _voice.isOpen && reply.isNotEmpty;
+          _voiceHeld = _speaks && _voice.isOpen && reply.isNotEmpty;
           // A reply that opens a screen is shown whole, not written out word
           // by word: it is a confirmation, and the screen is what the user
           // is waiting for.
@@ -954,7 +960,7 @@ class _ZenoScreenState extends State<ZenoScreen>
   Future<void> _afterReply(_Turn turn, int epoch) async {
     final voice = _voice.isOpen;
     final action = turn.action;
-    if (_ttsEnabled && turn.message.content.isNotEmpty) unawaited(_speak(turn.message.content));
+    if (_speaks && turn.message.content.isNotEmpty) unawaited(_speak(turn.message.content));
     if (action == null || !action.runsByItself) return;
     await Future<void>.delayed(Duration(milliseconds: voice ? 1100 : 750));
     if (!mounted || epoch != _epoch || _actionPhase[turn] != ZenoActionPhase.pending) return;
@@ -1165,13 +1171,13 @@ class _ZenoScreenState extends State<ZenoScreen>
           // criteria it would have watched for have moved on.
           if (data['phase'] == 'RESULTS') _watching = false;
           _voiceSaid = reply;
-          _voiceHeld = _ttsEnabled && _voice.isOpen && reply.isNotEmpty;
+          _voiceHeld = _speaks && _voice.isOpen && reply.isNotEmpty;
           _addArriving(turn, writing: true);
           if (matches.isNotEmpty) _dealing.add(turn);
           _typing = false;
         });
         _persist();
-        if (_ttsEnabled && reply.isNotEmpty) _speak(reply);
+        if (_speaks && reply.isNotEmpty) _speak(reply);
       },
       onFailure: (msg, code) {
         if (code == 402) {
@@ -1225,7 +1231,7 @@ class _ZenoScreenState extends State<ZenoScreen>
   Future<void> _speak(String text) async {
     // A reply that was already on its way when the user paused is shown, not
     // read: Pause means quiet until Resume.
-    if (!_ttsEnabled || _voicePaused) return;
+    if (!_speaks || _voicePaused) return;
     // The same playback the screen already did, with the voice card told
     // about it so it can show "Zeno is speaking..." and then go back to
     // listening. The existing TTS toggle still governs whether this runs at
@@ -1273,7 +1279,7 @@ class _ZenoScreenState extends State<ZenoScreen>
   void _openVoice() {
     final session = _session;
     if (!_isBuying && session != null) {
-      session.start(service: widget.voiceService, muted: !_ttsEnabled);
+      session.start(service: widget.voiceService);
       return;
     }
     setState(() {
@@ -1287,6 +1293,15 @@ class _ZenoScreenState extends State<ZenoScreen>
   void _toggleTts() {
     _tts.stop();
     setState(() => _ttsEnabled = !_ttsEnabled);
+  }
+
+  /// Voice mode's own speaker (this screen's voice view: the Buying
+  /// Agent's, a listing's): kept for next time, like the session's.
+  void _toggleVoiceSound() {
+    _tts.stop();
+    _voice.setZenoSpeaking(false);
+    unawaited(ZenoVoiceSound.set(!ZenoVoiceSound.on.value));
+    setState(() {});
   }
 
   /// Voice mode's keyboard button: back to the composer.
@@ -1627,9 +1642,9 @@ class _ZenoScreenState extends State<ZenoScreen>
               thinkingLabel: _searching ? 'Zeno is hunting' : 'Zeno is thinking',
               actionCard: _voiceCard(),
               burst: _confetti,
-              muted: !_ttsEnabled,
+              muted: !ZenoVoiceSound.on.value,
               paused: _voicePaused,
-              onToggleMute: _toggleTts,
+              onToggleMute: _toggleVoiceSound,
               onPause: _pauseVoice,
               onResume: _resumeVoice,
               onClose: () => unawaited(_endVoice()),
