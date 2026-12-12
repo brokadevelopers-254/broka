@@ -561,7 +561,7 @@ void main() {
       expect(find.byType(ZenoLiveOverlay), findsOneWidget);
       expect(find.byType(ZenoOrb), findsOneWidget, reason: 'the full-screen view, with Zeno in its orb');
       expect(find.byType(ZenoVoiceCard), findsNothing, reason: 'not the compact card');
-      expect(find.text('Try saying'), findsOneWidget);
+      expect(find.byKey(const Key('zeno-voice-tip')), findsOneWidget, reason: 'the Buying Agent\'s tip, the first time');
 
       socket.emit(deepgramResults('an iPhone 13 under 60K', isFinal: true, speechFinal: true));
       await run(tester, const Duration(seconds: 3));

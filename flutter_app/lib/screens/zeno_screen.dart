@@ -1638,6 +1638,7 @@ class _ZenoScreenState extends State<ZenoScreen>
               hints: _isBuying
                   ? _buyingVoiceHints
                   : (_about != null ? _listingVoiceHints : ZenoLiveOverlay.defaultHints),
+              tipKey: _isBuying ? 'buying' : (_about != null ? 'listing' : 'assistant'),
               child: conversation,
             )
           : conversation,

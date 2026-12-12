@@ -13,8 +13,8 @@
 //   expanded   the full-screen voice view (zeno_live_overlay.dart);
 //   docked     a pill over whatever screen is showing, still listening -
 //              what opening a screen does to it;
-//   chat       Text Mode's panel over the screen in front
-//              (zeno_text_chat.dart);
+//   chat       Text Mode over the screen in front, ready to type
+//              (zeno_text_chat.dart: a floating bar since 2026-12-12);
 //   closed     nothing listening, nothing on screen.
 //
 // Text Mode (2026-12-11) is the same session without a microphone: the
@@ -22,8 +22,7 @@
 // startText() opens the panel with no voice controller made, no permission
 // asked for and no speech provider connected. Its turns are the same turns
 // (send), with the same actions and safeguards, and Zeno opening a screen
-// minimises the panel into the pill (docked, [textMode]) rather than
-// covering the screen it opened. Voice mode's keyboard comes here too
+// docks it ([docked] and [textMode]): the bar stays, the keyboard goes. Voice mode's keyboard comes here too
 // (switchToText): the microphone stops first, and the conversation goes on
 // in the panel. [lines] is the conversation as the panel shows it.
 //

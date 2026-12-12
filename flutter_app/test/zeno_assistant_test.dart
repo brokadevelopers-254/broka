@@ -14,6 +14,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,6 +31,7 @@ import 'package:broka/features/zeno_assistant/presentation/zeno_live_overlay.dar
 import 'package:broka/features/zeno_assistant/presentation/zeno_orb.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_session_host.dart';
 import 'package:broka/features/zeno_assistant/zeno_action_runner.dart';
+import 'package:broka/features/zeno_assistant/zeno_greetings.dart';
 import 'package:broka/features/zeno_assistant/zeno_session.dart';
 import 'package:broka/screens/listing_search_screen.dart';
 import 'package:broka/screens/zeno_screen.dart';
@@ -43,6 +45,39 @@ import 'support/fake_voice.dart';
 import 'support/preparation_harness.dart';
 
 void main() {
+  // 2026-12-12: "Hi Humphery, I'm listening. What can I do for you?" every
+  // time voice mode opened, the Zeno tab's paragraph every time Text Mode did.
+  group("Zeno's hello", () {
+    setUp(ZenoGreetings.debugReset);
+
+    test('follows the time of day in Nairobi, and has no name in it without one', () {
+      // 06:00 UTC is 09:00 in Nairobi; 17:00 UTC is 20:00 there.
+      final morning = {
+        for (var i = 0; i < 30; i++)
+          ZenoGreetings.next(voice: true, firstName: 'Amina', now: DateTime.utc(2026, 7, 3, 6), random: Random(i)).line
+      };
+      expect(morning.any((l) => l.contains('morning')), isTrue);
+      expect(morning.any((l) => l.contains('evening')), isFalse);
+      final evening = {
+        for (var i = 0; i < 30; i++)
+          ZenoGreetings.next(voice: false, now: DateTime.utc(2026, 7, 3, 17), random: Random(i)).line
+      };
+      expect(evening.any((l) => l.contains('evening')), isTrue);
+      expect(evening.any((l) => l.contains('{name}') || l.contains(' ,') || l.contains(' !')), isFalse);
+    });
+
+    test('is never the same twice running, and Swahili for Swahili', () {
+      var last = '';
+      for (var i = 0; i < 40; i++) {
+        final g = ZenoGreetings.next(voice: true, firstName: 'Juma');
+        expect(g.line, isNot(last));
+        last = g.line;
+      }
+      final sw = ZenoGreetings.next(voice: false, firstName: 'Juma', language: 'swahili', now: DateTime.utc(2026, 7, 3, 6));
+      expect('${sw.line} ${sw.ask}', isNot(contains('What')));
+    });
+  });
+
   // Written for a build that shows payments. The default build hides them
   // (payments_shown.dart): see the "payments hidden" tests.
   setUpAll(() => paymentsShown = true);
@@ -646,7 +681,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.mic_none_rounded));
       await run(tester, const Duration(milliseconds: 900));
       expect(find.byType(ZenoOrb), findsOneWidget);
-      expect(find.text('Try saying'), findsOneWidget);
+      expect(find.byKey(const Key('zeno-voice-tip')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.byTooltip('End voice'));
@@ -1250,7 +1285,7 @@ void main() {
           seen[state] = [tester.getRect(orb), tester.getRect(tray), tester.getRect(pause), tester.getRect(end)];
 
       expect(find.text('Zeno is listening…'), findsOneWidget);
-      expect(find.text('Try saying'), findsOneWidget);
+      expect(find.byKey(const Key('zeno-voice-tip')), findsOneWidget);
       note('listening');
 
       socket.emit(deepgramResults(
@@ -1379,7 +1414,8 @@ void main() {
       expect(mic.running, isFalse, reason: 'it would take what is said while typing');
       expect(session.chatting && session.textMode, isTrue);
       expect(find.byKey(const Key('zeno-text-chat')), findsOneWidget);
-      expect(find.text('find me a phone'), findsOneWidget, reason: 'the conversation came along');
+      // The conversation came along: Zeno's answer over the bar, and what
+      // was said in the history of the next turn (below).
       expect(find.text('Sure - what kind of phone?'), findsOneWidget);
       expect(find.text('Home'), findsOneWidget, reason: 'over the same screen');
 
@@ -1401,7 +1437,7 @@ void main() {
       await openVoice(tester, service: fakeVoice(permitted: false));
       expect(find.textContaining('Microphone access is needed'), findsOneWidget);
       expect(find.text('Voice stopped'), findsOneWidget);
-      expect(find.text('Tap Zeno to try again'), findsOneWidget);
+      expect(find.textContaining('Tap Zeno to try again'), findsOneWidget);
       session.end();
       await letTeardownFinish(tester);
 
@@ -1484,6 +1520,61 @@ void main() {
       await run(tester, const Duration(milliseconds: 300));
       expect(session.chatting, isTrue);
       expect(find.byKey(const Key('zeno-text-chat')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    testWidgets('"Try saying" is a tip, shown once on this phone - and Zeno says hello differently next time',
+        (tester) async {
+      // Reported 2026-12-12: the rotating "Try saying" under the greeting was
+      // hard to tell from what Zeno was saying.
+      ZenoGreetings.debugReset();
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester);
+      final tip = find.byKey(const Key('zeno-voice-tip'));
+      expect(tip, findsOneWidget);
+      expect(find.textContaining('Tip', findRichText: true), findsWidgets);
+      final orbRect = tester.getRect(orb);
+      expect(tester.getRect(tip).top, greaterThan(orbRect.center.dy),
+          reason: 'under the sphere, apart from the words in it');
+      final first = _greetingShown(tester);
+      expect(first, isNot(contains("I'm listening. What can I do for you?")));
+      session.end();
+      await letTeardownFinish(tester);
+
+      // A new app, so a new session with a new voice of its own; the same
+      // phone (its saved settings).
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester);
+      expect(tip, findsNothing, reason: 'once means once');
+      expect(_greetingShown(tester), isNot(first), reason: 'not the same hello twice running');
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    testWidgets('a long answer stays inside the sphere, smaller rather than spilling over its rim', (tester) async {
+      tester.view.physicalSize = const Size(360, 800) * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      const long = 'A 2014 Axio in good condition goes for about KES 850K to 950K in Nairobi right now, a little '
+          'more with low mileage and a clean service record. Want me to find you one under 900K?';
+      answer(long);
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester);
+      await say(tester, 'what is a fair price for a 2014 axio', then: const Duration(seconds: 3));
+      final words = find.text(long);
+      expect(words, findsOneWidget);
+      final sphere = tester.getRect(orb);
+      final r = sphere.width / 2 * ZenoOrb.sphereShare;
+      // Longer than the room even at its smallest size, it scrolls inside a
+      // fade: what is drawn is the viewport, not the whole text.
+      final scroller = find.ancestor(of: words, matching: find.byType(SingleChildScrollView));
+      final box = tester.getRect(scroller.evaluate().isEmpty ? words : scroller.first);
+      for (final corner in [box.topLeft, box.topRight, box.bottomLeft, box.bottomRight]) {
+        expect((corner - sphere.center).distance, lessThan(r * 1.02), reason: 'inside the rim');
+      }
       expect(tester.takeException(), isNull);
       session.end();
       await letTeardownFinish(tester);
@@ -1609,3 +1700,10 @@ class _ScriptedVoice implements RealtimeSttProvider {
   ProviderLanguageConfig languageFor(String? brokaLanguage) =>
       const ProviderLanguageConfig(model: 'scripted', language: 'en', supported: true);
 }
+
+/// The two lines of Zeno's hello on the voice screen.
+String _greetingShown(WidgetTester tester) => [
+      for (final t in tester.widgetList<Text>(
+          find.descendant(of: find.byType(ZenoLiveOverlay), matching: find.byType(Text))))
+        (t.textSpan?.toPlainText() ?? t.data ?? ''),
+    ].firstWhere((s) => s.contains('\n'), orElse: () => '');

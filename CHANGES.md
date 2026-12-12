@@ -1,3 +1,57 @@
+# Zeno's voice screen as a glass sphere, Text Mode as a floating bar, greetings that change, and voice turns that are not refused early (2026-12-12)
+
+Asked for, from screenshots of the 2026-12-11 build on a phone: voice mode drawn
+like the reference image; "Try saying" shown once, because it read as more of
+Zeno talking; Text Mode as a compact bar like the existing typed pill, not a
+panel covering most of the screen, and not sitting on the bottom navigation;
+the selector to show 10 voice requests a day, not 3, and look better; and Zeno
+to stop greeting every message with "buying, selling, or just looking around?".
+`ZENO_ACTIONS.md` ("Voice or text, from the orb") describes the result.
+
+- **Voice screen** (`zeno_orb.dart`, `zeno_live_overlay.dart`): a glass sphere
+  with a luminous rim, two thin rings and five waveform bars, the
+  conversation written inside it at the largest size that fits, and the status
+  capsule low inside it; sweeps of violet and blue light in the corners. The
+  sphere never moves or changes size. End keeps its X, and the top right keeps
+  minimise, since voice carries on in a pill over other screens.
+- **The tip**: the rotating "Try saying" lines are gone from the greeting. One
+  example shows under the sphere, marked "Tip", the first time each kind of
+  voice conversation opens on the phone (`tipKey`), and never again.
+- **Greetings** (`zeno_greetings.dart`): Zeno's hello in voice and in Text Mode
+  is picked by the time of day in Nairobi, in English or Swahili, and is never
+  the same twice running. It replaces "Hi Humphery, I'm listening. What can I
+  do for you?" and the Zeno tab's paragraph.
+- **Conversation** (`zeno_assistant/conversation.py`, the assistant prompt):
+  rules against the buying/selling/browsing menu, against listing features
+  unasked, and against repeating itself; the day and time of day in Nairobi;
+  and, for a message that is only a greeting, one idea to bring up, picked at
+  random. No extra model call, no data read for a greeting.
+- **Text Mode** (`zeno_text_chat.dart`): one bar (Zeno's face, the field, send,
+  the microphone, close) with Zeno's latest answer above it, floating 40 to
+  110dp above the bottom navigation, or above the keyboard. Nothing dims the
+  screen behind it, and back belongs to the screen. Zeno opening a screen
+  puts the keyboard away and leaves the bar. The microphone button opens voice
+  mode only when tapped. The minimised Text Mode pill is gone.
+- **Selector** (`zeno_mode_selector.dart`): Zeno's face in a ring, gradient
+  icons, a meter of today's voice requests, and an "Unlimited" tag on Text
+  Mode. Only a daily allowance is said to renew at midnight: the build
+  showed "Used for today · renews at midnight" over the old server's three
+  lifetime tries. Settings no longer says to hold the orb to type.
+- **Why the phone still showed 3**: the API the app talks to
+  (`broka-api-development.up.railway.app`) still reported
+  `free_trial.voice_requests: 3` on 2026-12-12, so the 2026-12-11 backend change
+  had not been deployed there. That push's CI run had also failed: on
+  PostgreSQL, twelve voice turns at once got 9 answers instead of 10.
+- **The race behind that failure** (`premium/entitlements._add`): a turn whose
+  guarded UPDATE found no row for the day refused as soon as it saw a row,
+  although another turn had created that row a moment earlier with room left.
+  It now runs the guard again against the row. The new test
+  `test_a_turn_racing_the_days_first_is_not_refused` plays that order on
+  SQLite and PostgreSQL and fails on the old code.
+- **Not verified**: on a phone. The screenshots come from the Flutter test
+  renderer. The deployed API's allowance changes only when the backend is
+  deployed.
+
 # Zeno asks "voice or text?", Text Mode over any screen, a calmer voice screen, and ten free voice requests a day (2026-12-11)
 
 Asked for: a tap on Zeno's floating orb asks how to use Zeno (Voice Mode or
