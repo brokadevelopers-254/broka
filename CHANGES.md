@@ -1,3 +1,33 @@
+# Voice mode closer to the reference: a dark glass sphere that floats, sans-serif words, and Zeno's voice on (2026-12-13)
+
+Asked for, from the 2026-12-12 build on a phone beside the reference image: the
+voice screen "still not there", a slight animation so the sphere is not fixed in
+place, and Zeno's voice (TTS) on in voice mode with a way to turn it off.
+
+- **The sphere** (`zeno_orb.dart`): the body was a bright blue ball; it is dark
+  and nearly clear now, with the light at the edge - a bright rim and bloom,
+  blue at the top and right, violet low on the left, a white glint. The rings
+  are long arcs of light that swing slowly; the waveform is five thin bars.
+  The body and rim are drawn once into an image, so their blurs cost one frame.
+- **Floating** (`zeno_live_overlay.dart`): the sphere, its words and its capsule
+  rise and fall 5 points over seven seconds, drifting slightly sideways. The
+  controls stay put; nothing moves with a change of state; reduced motion
+  holds it still.
+- **Words**: in sans-serif (Roboto on Android) inside the sphere, a size
+  smaller and medium weight; the question above an answer takes one line.
+  The capsule and the controls' tray glow as the reference's do, and the
+  light sweeps in the corners are brighter.
+- **Zeno's voice** (`zeno_voice_sound.dart`): on in voice mode unless the user
+  turned it off - from the new speaker button in the header or the voice
+  settings - and the choice is kept on the phone. The Buying Agent's and a
+  listing's voice mode follow it too. The Zeno tab's typed chat keeps its
+  speaker, off until tapped; Text Mode never speaks.
+- **Still different from the reference, on purpose**: BROKA's own logo, End as
+  an X rather than a telephone, and minimise at the top right (voice carries on
+  in a pill over other screens).
+- **Not verified**: on a phone - the screenshots in `docs/screenshots/zeno-voice-text/`
+  come from the Flutter test renderer, which plays no audio.
+
 # Zeno's voice screen as a glass sphere, Text Mode as a floating bar, greetings that change, and voice turns that are not refused early (2026-12-12)
 
 Asked for, from screenshots of the 2026-12-11 build on a phone: voice mode drawn

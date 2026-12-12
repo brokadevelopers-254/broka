@@ -1,4 +1,4 @@
-# Screenshots: Zeno's voice screen and Text Mode (2026-12-12)
+# Screenshots: Zeno's voice screen and Text Mode (2026-12-12, voice redrawn 2026-12-13)
 
 These pictures were made for the pull request that redrew voice mode as a glass sphere and
 turned Text Mode into a floating bar. They show what the code renders. They are **not**
@@ -17,7 +17,7 @@ Serif, which is what an Android phone uses. Shots are at 2x, saved as JPEG.
 | `393x873-02-voice-listening.jpg` | voice mode listening: a greeting inside the sphere, and the one-time tip under it |
 | `393x873-02b-voice-hearing.jpg` | the user's words as they are heard, with "Send now" |
 | `393x873-03-voice-thinking.jpg` | thinking: what was asked, and the status capsule |
-| `393x873-04-voice-speaking.jpg` | speaking: what was asked, small, over Zeno's answer |
+| `393x873-04-voice-speaking.jpg` | speaking: what was asked, on one line, over Zeno's answer |
 | `393x873-05-voice-paused.jpg` | paused: Resume lit, the sphere dimmed |
 | `393x873-06-text-mode-over-home.jpg` | "Tap to show keyboard": Text Mode's bar over Home, Zeno's answer and its replies above it |
 | `393x873-07-text-mode-over-settings.jpg` | the same bar over another screen, keyboard away |

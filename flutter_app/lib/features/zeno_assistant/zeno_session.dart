@@ -74,6 +74,7 @@ import 'presentation/zeno_action_card.dart' show ZenoActionPhase;
 import 'zeno_action_runner.dart';
 import 'zeno_check_ins.dart';
 import 'zeno_tour.dart';
+import 'zeno_voice_sound.dart';
 
 enum ZenoSessionView { closed, expanded, docked, chat }
 
@@ -176,6 +177,8 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
         _tts = tts ?? BrokaTts.instance,
         _checkIns = checkIns ?? ZenoCheckIns() {
     routes = ZenoRouteWatch(_onRoutePushed, _onTopChanged);
+    // Long before voice mode is first opened: whether the user muted Zeno.
+    unawaited(ZenoVoiceSound.load());
   }
 
   /// Attach to the app's Navigator (MaterialApp.navigatorObservers).
@@ -242,9 +245,10 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   ZenoAction? _action;
   ZenoActionPhase? _phase;
   int _burst = 0;
-  // Silent until asked (2026-10-25): voice mode still listens and writes
-  // Zeno's words, but nothing is read aloud until the speaker is tapped.
-  bool _muted = true;
+  // Zeno's voice in voice mode: on unless the user turned it off
+  // (zeno_voice_sound.dart, 2026-12-13). It was silent until asked from
+  // 2026-10-25; asked for from a phone, voice mode speaks again.
+  bool _muted = !ZenoVoiceSound.on.value;
   bool _typing = false;
 
   /// Voice mode's Pause: the microphone is off and Zeno is quiet, and the
@@ -409,7 +413,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
       return docked ? resumeMic() : expand(from: from);
     }
     _begin();
-    if (muted != null) _muted = muted;
+    _muted = muted ?? !ZenoVoiceSound.on.value;
     _origin = docked ? dockOrigin : from;
     _view = docked ? ZenoSessionView.docked : ZenoSessionView.expanded;
     final voice = _voice ??= _makeVoice(service);
@@ -548,7 +552,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     // Asked for again: after midnight it is there, and before it the next
     // turn says so again.
     _voiceUsedUp = false;
-    if (muted != null) _muted = muted;
+    _muted = muted ?? !ZenoVoiceSound.on.value;
     _origin = docked ? dockOrigin : from;
     _view = docked ? ZenoSessionView.docked : ZenoSessionView.expanded;
     final voice = _voice ??= _makeVoice(service);
@@ -692,6 +696,8 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
 
   void toggleMute() {
     _muted = !_muted;
+    // Kept for next time: muted once, muted until turned on again.
+    unawaited(ZenoVoiceSound.set(!_muted));
     if (_muted) interrupt();
     notifyListeners();
   }

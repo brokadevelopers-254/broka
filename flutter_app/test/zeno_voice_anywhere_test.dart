@@ -35,6 +35,7 @@ import 'package:broka/features/zeno_assistant/zeno_check_ins.dart';
 import 'package:broka/features/zeno_assistant/zeno_intro.dart';
 import 'package:broka/features/zeno_assistant/zeno_session.dart';
 import 'package:broka/features/zeno_assistant/zeno_tour.dart';
+import 'package:broka/features/zeno_assistant/zeno_voice_sound.dart';
 import 'package:broka/features/buy_agent/presentation/widgets/agent_motion.dart' show AgentScanCard;
 import 'package:broka/screens/listing_search_screen.dart';
 import 'package:broka/screens/settings_screen.dart';
@@ -116,6 +117,10 @@ void main() {
     clearFakeRequests();
     SharedPreferences.setMockInitialValues({});
     ZenoLauncherPrefs.reset();
+    // No audio plays here, and a reply read aloud waits for it: Zeno's
+    // voice is off in these tests unless one turns it on.
+    ZenoVoiceSound.debugReset();
+    ZenoVoiceSound.on.value = false;
   });
 
   tearDown(() {

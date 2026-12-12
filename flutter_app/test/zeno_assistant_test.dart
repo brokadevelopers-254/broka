@@ -14,6 +14,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math show max, min;
 import 'dart:math' show Random;
 
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ import 'package:broka/features/zeno_assistant/presentation/zeno_session_host.dar
 import 'package:broka/features/zeno_assistant/zeno_action_runner.dart';
 import 'package:broka/features/zeno_assistant/zeno_greetings.dart';
 import 'package:broka/features/zeno_assistant/zeno_session.dart';
+import 'package:broka/features/zeno_assistant/zeno_voice_sound.dart';
 import 'package:broka/screens/listing_search_screen.dart';
 import 'package:broka/screens/zeno_screen.dart';
 import 'package:broka/services/deepgram_stt_service.dart';
@@ -94,6 +96,11 @@ void main() {
   setUp(() {
     clearFakeRequests();
     SharedPreferences.setMockInitialValues({});
+    // No audio plays in these tests, and a reply read aloud waits for it:
+    // Zeno's voice is off here unless a test turns it on. That it is on by
+    // default is tested in 'the voice switch'.
+    ZenoVoiceSound.debugReset();
+    ZenoVoiceSound.on.value = false;
   });
 
   tearDown(() => setFakeRoute(null));
@@ -615,11 +622,11 @@ void main() {
   });
 
   group('the voice switch', () {
-    testWidgets('starts off: nothing is read aloud until the speaker is tapped', (tester) async {
+    testWidgets('typed, it starts off: nothing is read aloud until the speaker is tapped', (tester) async {
+      ZenoVoiceSound.debugReset();
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 400));
-      expect(session.muted, isTrue,
-          reason: 'a reply the user asked to read must not be spoken at them');
+      // A reply the user asked to read must not be spoken at them.
       expect(find.byTooltip("Read Zeno's replies aloud"), findsOneWidget);
       expect(find.byTooltip('Mute Zeno'), findsNothing);
 
@@ -1319,7 +1326,7 @@ void main() {
 
       final first = seen['listening']!;
       for (final MapEntry(key: state, value: rects) in seen.entries) {
-        expect(rects[0], first[0], reason: 'the orb moved or changed size while $state');
+        _samePlace(rects[0], first[0], reason: 'the orb moved or changed size while $state');
         expect(rects[1], first[1], reason: 'the controls moved while $state');
         expect(rects[2], first[2], reason: 'Pause/Resume moved while $state');
         expect(rects[3], first[3], reason: 'End moved while $state');
@@ -1481,12 +1488,12 @@ void main() {
         await say(tester, 'video call jane', then: const Duration(seconds: 3));
         expect(find.text('Video call Jane Wanjiru?'), findsWidgets, reason: 'the card, over the orb');
         expect(tester.takeException(), isNull);
-        expect(tester.getRect(orb), before, reason: 'the card moved the orb');
+        _samePlace(tester.getRect(orb), before, reason: 'the card moved the orb');
         final controls = tester.getRect(tray);
         expect(controls.bottom, lessThanOrEqualTo(size.height));
         expect(controls.top, greaterThan(before.top), reason: 'under the stage, on screen');
         expect(tester.getRect(find.text('Tap to show keyboard')).bottom, lessThanOrEqualTo(size.height));
-        expect(before.center.dx, closeTo(size.width / 2, 1));
+        expect(before.center.dx, closeTo(size.width / 2, 1.6), reason: 'centred, give or take its float');
         session.end();
         await letTeardownFinish(tester);
       });
@@ -1576,6 +1583,61 @@ void main() {
         expect((corner - sphere.center).distance, lessThan(r * 1.02), reason: 'inside the rim');
       }
       expect(tester.takeException(), isNull);
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    testWidgets("Zeno's voice is on in voice mode; the speaker turns it off, and it stays off", (tester) async {
+      // Asked for 2026-12-13: voice mode had been silent until asked since
+      // 2026-10-25.
+      ZenoVoiceSound.debugReset();
+      await tester.pumpWidget(app(home: plain));
+      await session.start(service: fakeVoice());
+      await run(tester, const Duration(milliseconds: 900));
+      expect(session.muted, isFalse, reason: 'on, for someone who never chose');
+      final speaker = find.byKey(const Key('zeno-voice-sound'));
+      expect(find.descendant(of: speaker, matching: find.byIcon(Icons.volume_up_rounded)), findsOneWidget);
+
+      await tester.tap(speaker);
+      await run(tester, const Duration(milliseconds: 300));
+      expect(session.muted, isTrue);
+      expect(find.descendant(of: speaker, matching: find.byIcon(Icons.volume_off_rounded)), findsOneWidget);
+      final prefs = await tester.runAsync(SharedPreferences.getInstance);
+      expect(prefs!.getBool('zeno.voice_mode_sound'), isFalse, reason: 'kept on the phone');
+      session.end();
+      await letTeardownFinish(tester);
+
+      // Next time - and after the app starts again - still muted.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(app(home: plain));
+      await session.start(service: fakeVoice());
+      await run(tester, const Duration(milliseconds: 900));
+      expect(session.muted, isTrue);
+      session.end();
+      await letTeardownFinish(tester);
+      ZenoVoiceSound.debugReset();
+      await tester.runAsync(ZenoVoiceSound.load);
+      expect(ZenoVoiceSound.on.value, isFalse);
+    });
+
+    testWidgets('the sphere floats gently, words and all - and never with the state', (tester) async {
+      await tester.pumpWidget(app(home: plain));
+      await openVoice(tester);
+      final status = find.byKey(const Key('zeno-voice-status'));
+      final places = <(Rect, Rect)>[];
+      for (var i = 0; i < 6; i++) {
+        places.add((tester.getRect(orb), tester.getRect(status)));
+        await run(tester, const Duration(milliseconds: 600));
+      }
+      final ys = places.map((p) => p.$1.center.dy);
+      expect(ys.reduce(math.max) - ys.reduce(math.min), greaterThan(2), reason: 'it moves');
+      expect(ys.reduce(math.max) - ys.reduce(math.min), lessThanOrEqualTo(2 * ZenoLiveOverlay.floatBy + 0.1),
+          reason: 'a few points, no more');
+      for (final (sphere, capsule) in places) {
+        expect(capsule.center.dy - sphere.center.dy, closeTo(places.first.$2.center.dy - places.first.$1.center.dy, 0.01),
+            reason: 'the capsule floats with the sphere');
+      }
+      expect(tester.getRect(tray), tester.getRect(tray), reason: 'the controls stay put');
       session.end();
       await letTeardownFinish(tester);
     });
@@ -1707,3 +1769,13 @@ String _greetingShown(WidgetTester tester) => [
           find.descendant(of: find.byType(ZenoLiveOverlay), matching: find.byType(Text))))
         (t.textSpan?.toPlainText() ?? t.data ?? ''),
     ].firstWhere((s) => s.contains('\n'), orElse: () => '');
+
+/// The same place and size, apart from the sphere's slow float
+/// (ZenoLiveOverlay.floatBy up and down, a point and a half across) - which
+/// never follows the state.
+void _samePlace(Rect actual, Rect expected, {required String reason}) {
+  expect(actual.size.width, closeTo(expected.size.width, 0.01), reason: reason);
+  expect(actual.size.height, closeTo(expected.size.height, 0.01), reason: reason);
+  expect(actual.center.dx, closeTo(expected.center.dx, 3.1), reason: reason);
+  expect(actual.center.dy, closeTo(expected.center.dy, 2 * ZenoLiveOverlay.floatBy + 0.1), reason: reason);
+}

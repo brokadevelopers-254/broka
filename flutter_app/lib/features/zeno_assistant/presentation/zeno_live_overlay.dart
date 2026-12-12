@@ -104,6 +104,15 @@ class ZenoLiveOverlay extends StatefulWidget {
     this.voiceUsedUp = false,
   });
 
+  /// How far the sphere floats up and down, in logical pixels.
+  static const floatBy = 5.0;
+
+  /// The face voice mode is written in (2026-12-13): the reference the user
+  /// sent is in a clean sans-serif, and the app's serif read as a book page
+  /// inside a sphere of light. Android draws this as Roboto; elsewhere it is
+  /// the platform's own sans-serif.
+  static const fontFamily = 'sans-serif';
+
   /// What the assistant can be asked, a new one every few seconds while
   /// nothing has been said.
   static const defaultHints = [
@@ -360,11 +369,15 @@ class _LiveView extends StatefulWidget {
   State<_LiveView> createState() => _LiveViewState();
 }
 
-class _LiveViewState extends State<_LiveView> {
+class _LiveViewState extends State<_LiveView> with SingleTickerProviderStateMixin {
   /// Captions, from the settings. Per opening of voice mode: a user who
   /// wants only the orb turns them off and gets them back next time.
   bool _captions = true;
   bool _settings = false;
+
+  /// The sphere's slow float: one rise and fall every seven seconds.
+  late final AnimationController _float =
+      AnimationController(vsync: this, duration: const Duration(seconds: 7));
 
   /// Zeno's hello for this opening of voice mode: a different one each
   /// time (zeno_greetings.dart), fixed while it is open.
@@ -429,6 +442,19 @@ class _LiveViewState extends State<_LiveView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Still under reduced motion: a floating thing is exactly what it asks
+    // to be spared.
+    if (BrokaMotion.reduced(context)) {
+      _float.stop();
+      _float.value = 0;
+    } else if (!_float.isAnimating) {
+      _float.repeat();
+    }
+  }
+
+  @override
   void didUpdateWidget(_LiveView old) {
     super.didUpdateWidget(old);
     if (!identical(old.overlay.controller, _c)) {
@@ -441,6 +467,7 @@ class _LiveViewState extends State<_LiveView> {
   @override
   void dispose() {
     _c.removeListener(_onController);
+    _float.dispose();
     super.dispose();
   }
 
@@ -493,7 +520,9 @@ class _LiveViewState extends State<_LiveView> {
       // (closing voice returns to it) but not read through the captions. A
       // calmed sky's backdrop is partly see-through, for screens that have
       // their own background; this one has none.
-      child: ColoredBox(
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(fontFamily: ZenoLiveOverlay.fontFamily),
+        child: ColoredBox(
         color: BrokaColors.bg,
         child: ConstellationBackground(
         animate: !still,
@@ -509,6 +538,8 @@ class _LiveViewState extends State<_LiveView> {
               return Column(children: [
                 _Header(
                   compact: compact,
+                  muted: overlay.muted,
+                  onSound: overlay.onToggleMute,
                   settingsOpen: _settings,
                   onSettings: () => setState(() => _settings = !_settings),
                   onClose: overlay.onMinimize ?? overlay.onClose,
@@ -559,6 +590,7 @@ class _LiveViewState extends State<_LiveView> {
             ),
           ],
         ]),
+        ),
         ),
       ),
     );
@@ -618,19 +650,21 @@ class _LiveViewState extends State<_LiveView> {
         // The sphere's size and centre come from the stage alone - never
         // from the words, the card or the state - so it stays where it is.
         final r = math
-            .min(math.min(room.maxWidth * 0.36, (room.maxHeight - gap - lineHeight) / 2 * 0.94), 230.0)
-            .clamp(40.0, 230.0)
+            .min(math.min(room.maxWidth * 0.375, (room.maxHeight - gap - lineHeight) / 2 * 0.94), 240.0)
+            .clamp(40.0, 240.0)
             .toDouble();
         final canvas = 2 * r / ZenoOrb.sphereShare;
         final group = 2 * r + gap + lineHeight;
         final cx = room.maxWidth / 2;
         final cy = math.max(r, (room.maxHeight - group) / 2 + r);
         // Inside the sphere, between the bars and the capsule.
-        final textTop = cy - 0.47 * r;
-        final textBottom = cy + 0.5 * r;
-        final textWidth = 1.62 * r;
-        final small = compact || r < 125;
-        return Stack(children: [
+        final textTop = cy - 0.37 * r;
+        final textBottom = cy + 0.46 * r;
+        final textWidth = 1.56 * r;
+        // The sphere, its words and its capsule float together, gently: a
+        // few points up and down over seconds (2026-12-13). Never with the
+        // state - nothing jumps when Zeno starts talking.
+        final sphere = Stack(clipBehavior: Clip.none, children: [
           Positioned(
             key: const Key('zeno-voice-orb'),
             left: cx - canvas / 2,
@@ -668,14 +702,14 @@ class _LiveViewState extends State<_LiveView> {
                     englishOnly: _heard.englishOnly,
                     // Larger words in a larger sphere: a tablet's is twice a
                     // phone's.
-                    big: small ? 21 : (r * 0.17).clamp(23.0, 34.0).toDouble(),
+                    big: (r * 0.15).clamp(17.0, 30.0).toDouble(),
                   )
                 : const SizedBox.shrink(),
           ),
           Positioned(
             left: 0,
             right: 0,
-            top: cy + 0.68 * r - 17,
+            top: cy + 0.63 * r - 17,
             height: 34,
             child: Center(
               child: _StatusCapsule(
@@ -684,6 +718,21 @@ class _LiveViewState extends State<_LiveView> {
                     thinking: thinking, paused: paused, voiceUsedUp: usedUp, thinkingLabel: overlay.thinkingLabel),
                 tone: _tone(state, paused: paused, thinking: thinking, usedUp: usedUp),
               ),
+            ),
+          ),
+        ]);
+        return Stack(children: [
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _float,
+              builder: (context, child) {
+                final a = _float.value * 2 * math.pi;
+                return Transform.translate(
+                  offset: Offset(1.5 * math.sin(a * 2 + 0.6), ZenoLiveOverlay.floatBy * math.sin(a)),
+                  child: child,
+                );
+              },
+              child: sphere,
             ),
           ),
           Positioned(
@@ -797,6 +846,9 @@ class _DepthPainter extends CustomPainter {
       // Low on the left, sweeping up towards the middle.
       (from: Offset(-0.1 * w, 0.8 * h), via: Offset(0.22 * w, 0.64 * h), to: Offset(0.7 * w, 0.66 * h),
           color: BrokaColors.neonPurple, strength: 1.0),
+      // Across the right side, as in the reference.
+      (from: Offset(1.08 * w, 0.4 * h), via: Offset(0.9 * w, 0.5 * h), to: Offset(0.7 * w, 0.56 * h),
+          color: BrokaColors.neonBlue, strength: 0.55),
       // Low on the right, falling away to the bottom.
       (from: Offset(1.1 * w, 0.62 * h), via: Offset(0.78 * w, 0.78 * h), to: Offset(0.42 * w, 1.02 * h),
           color: BrokaColors.neonBlue, strength: 0.9),
@@ -817,24 +869,24 @@ class _DepthPainter extends CustomPainter {
         path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 26
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18)
-          ..shader = fade(0.16 * s.strength),
+          ..strokeWidth = 34
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22)
+          ..shader = fade(0.26 * s.strength),
       );
       canvas.drawPath(
         path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 5
+          ..strokeWidth = 6
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4)
-          ..shader = fade(0.32 * s.strength),
+          ..shader = fade(0.5 * s.strength),
       );
       canvas.drawPath(
         path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..shader = fade(0.7 * s.strength),
+          ..strokeWidth = 1.6
+          ..shader = fade(0.95 * s.strength),
       );
     }
   }
@@ -849,6 +901,8 @@ class _DepthPainter extends CustomPainter {
 class _Header extends StatelessWidget {
   const _Header({
     required this.compact,
+    required this.muted,
+    required this.onSound,
     required this.settingsOpen,
     required this.onSettings,
     required this.onClose,
@@ -856,6 +910,11 @@ class _Header extends StatelessWidget {
   });
 
   final bool compact;
+
+  /// Zeno's voice: on unless the user turned it off (2026-12-13), and
+  /// turned off or on again right here rather than only in the settings.
+  final bool muted;
+  final VoidCallback? onSound;
   final bool settingsOpen;
   final VoidCallback onSettings;
   final VoidCallback onClose;
@@ -911,6 +970,16 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
+        if (onSound != null) ...[
+          const SizedBox(width: 8),
+          BrokaHeaderButton(
+            key: const Key('zeno-voice-sound'),
+            icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+            active: !muted,
+            tooltip: muted ? "Turn on Zeno's voice" : "Mute Zeno's voice",
+            onTap: onSound!,
+          ),
+        ],
         const SizedBox(width: 8),
         BrokaHeaderButton(
           key: const Key('zeno-voice-settings-button'),
@@ -1097,7 +1166,7 @@ class _Transcript extends StatelessWidget {
   double get _big => big;
 
   TextStyle _strong(double size) =>
-      TextStyle(color: Colors.white, fontSize: size, fontWeight: FontWeight.w700, height: 1.28, shadows: lift);
+      TextStyle(color: Colors.white, fontSize: size, fontWeight: FontWeight.w600, height: 1.3, shadows: lift);
 
   @override
   Widget build(BuildContext context) {
@@ -1167,6 +1236,7 @@ class _Transcript extends StatelessWidget {
             TextSpan(
               text: '\n${greeting.ask}',
               style: _strong(size).copyWith(
+                fontWeight: FontWeight.w500,
                 foreground: Paint()
                   ..shader = const LinearGradient(colors: [Color(0xFFB79CFF), Color(0xFF8DA2FF)])
                       .createShader(const Rect.fromLTWH(0, 0, 260, 30)),
@@ -1247,18 +1317,19 @@ class _Exchange extends StatelessWidget {
     final p = progress;
     return Column(children: [
       if (youSaid.isNotEmpty) ...[
+        // One line: the question is context, the answer is what to read.
         Text(youSaid,
-            maxLines: 2,
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             style: TextStyle(
               color: BrokaColors.textMid.withOpacity(0.95),
-              fontSize: 13.5,
+              fontSize: 12.5,
               height: 1.3,
               fontWeight: FontWeight.w600,
               shadows: _Transcript.lift,
             )),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
       ],
       Expanded(
         child: p == null
@@ -1502,12 +1573,15 @@ class _StatusCapsuleState extends State<_StatusCapsule> with SingleTickerProvide
       label: widget.text,
       excludeSemantics: true,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
+        padding: const EdgeInsets.fromLTRB(12, 7, 14, 7),
         decoration: BoxDecoration(
-          color: const Color(0xB30B1022),
+          color: const Color(0xD90A0F2A),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: BrokaColors.neonPurple.withOpacity(0.32)),
-          boxShadow: [BoxShadow(color: BrokaColors.neonPurple.withOpacity(0.12), blurRadius: 14)],
+          border: Border.all(color: BrokaColors.neonBlue.withOpacity(0.55)),
+          boxShadow: [
+            BoxShadow(color: BrokaColors.neonBlue.withOpacity(0.28), blurRadius: 12),
+            BoxShadow(color: BrokaColors.neonPurple.withOpacity(0.14), blurRadius: 20),
+          ],
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Container(
@@ -1663,15 +1737,18 @@ class _Controls extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(30),
-            gradient: LinearGradient(colors: [
-              BrokaColors.neonPurple.withOpacity(0.75),
-              BrokaColors.neonBlue.withOpacity(0.55),
-              BrokaColors.neonCyan.withOpacity(0.35),
+            gradient: const LinearGradient(colors: [
+              BrokaColors.neonPurple,
+              Color(0xFF6D5DF6),
+              BrokaColors.neonBlue,
             ]),
-            boxShadow: [BoxShadow(color: BrokaColors.neonPurple.withOpacity(0.16), blurRadius: 22)],
+            boxShadow: [
+              BoxShadow(color: BrokaColors.neonPurple.withOpacity(0.38), blurRadius: 24, offset: const Offset(-8, 0)),
+              BoxShadow(color: BrokaColors.neonBlue.withOpacity(0.34), blurRadius: 24, offset: const Offset(8, 0)),
+            ],
           ),
           child: Container(
-            margin: const EdgeInsets.all(1),
+            margin: const EdgeInsets.all(1.4),
             padding: EdgeInsets.symmetric(vertical: compact ? 8 : 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(29),
@@ -1750,7 +1827,7 @@ class _Control extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final edge = danger ? BrokaColors.danger.withOpacity(0.65) : BrokaColors.neonPurple.withOpacity(0.45);
+    final edge = danger ? BrokaColors.danger.withOpacity(0.7) : BrokaColors.neonPurple.withOpacity(0.85);
     // A width of its own, not its word's: "Resume" is longer than "Pause",
     // and the control must not grow or shift when one becomes the other.
     return Opacity(
@@ -1785,8 +1862,8 @@ class _Control extends StatelessWidget {
                   boxShadow: [
                     BoxShadow(
                       color: (lit ? BrokaColors.neonBlue : (danger ? BrokaColors.danger : BrokaColors.neonPurple))
-                          .withOpacity(lit ? 0.45 : 0.16),
-                      blurRadius: lit ? 20 : 12,
+                          .withOpacity(lit ? 0.45 : 0.3),
+                      blurRadius: lit ? 20 : 14,
                     ),
                   ],
                 ),
