@@ -163,7 +163,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   /// sequence's slower hand-off.
   Future<void> _decideNextScreen({bool quick = false}) async {
     if (!mounted) return;
-    Route smoothRoute(Widget page) => _smoothRoute(page, quick: quick);
+    Route smoothRoute(Widget page, {String? name}) => _smoothRoute(page, quick: quick, name: name);
     // ApiService.loadSavedSession() already ran in main() before runApp,
     // so currentUserId is populated here if a session exists.
     final loggedIn = ApiService.currentUserId != null && ApiService.authToken != null;
@@ -199,9 +199,9 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
         // chat opened, or it is being asked about): Home goes where this
         // screen was, under whatever opened.
         if (splash.isCurrent) {
-          nav.pushReplacement(smoothRoute(const HomeScreen()));
+          nav.pushReplacement(smoothRoute(const HomeScreen(), name: '/home'));
         } else {
-          nav.replace(oldRoute: splash, newRoute: smoothRoute(const HomeScreen()));
+          nav.replace(oldRoute: splash, newRoute: smoothRoute(const HomeScreen(), name: '/home'));
         }
       }
       DeepLinkService.instance.appReady(openPending: false);
@@ -210,7 +210,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     if (loggedIn && coldStartCall != null) {
       // Home underneath, so Back from the call or the conversation lands
       // there - not on this splash screen, which has already done its job.
-      Navigator.of(context).pushReplacement(smoothRoute(const HomeScreen()));
+      Navigator.of(context).pushReplacement(smoothRoute(const HomeScreen(), name: '/home'));
       await NotificationService.instance.navigateFromPayload(coldStartCall);
       DeepLinkService.instance.appReady(openPending: false);
       return;
@@ -258,7 +258,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     if (!mounted) return;
     if (freshDraft) {
       final nav = Navigator.of(context);
-      nav.pushReplacement(smoothRoute(const HomeScreen()));
+      nav.pushReplacement(smoothRoute(const HomeScreen(), name: '/home'));
       nav.push(smoothRoute(const SellPhotosScreen()));
       // A store link that opened the app goes on top; Back returns here.
       DeepLinkService.instance.appReady();
@@ -269,7 +269,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     // Splash now always lands on Home — account-gated actions (Sell, talk
     // to Zeno, negotiations, Profile) prompt sign-up only when actually
     // attempted (see lib/utils/auth_gate.dart), not up front.
-    Navigator.of(context).pushReplacement(smoothRoute(const HomeScreen()));
+    Navigator.of(context).pushReplacement(smoothRoute(const HomeScreen(), name: '/home'));
     // A store link that opened the app goes on top; Back returns to Home.
     DeepLinkService.instance.appReady();
   }
@@ -283,8 +283,12 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   /// that haven't been through this redesign pass yet. Once the login
   /// screen gets its own pass, this is the natural place to add a Hero
   /// handoff for the logo itself.
-  Route _smoothRoute(Widget page, {bool quick = false}) {
+  Route _smoothRoute(Widget page, {bool quick = false, String? name}) {
     return PageRouteBuilder(
+      // Home goes by its route's name here as everywhere else ('/home', as
+      // main.dart and sign-in push it): Zeno knows the screen by it
+      // (ZenoScreenContext), and this is how most launches reach it.
+      settings: RouteSettings(name: name),
       transitionDuration: Duration(milliseconds: quick ? 220 : 700),
       reverseTransitionDuration: const Duration(milliseconds: 400),
       pageBuilder: (_, __, ___) => page,

@@ -99,7 +99,10 @@ _PLAIN_START = re.compile(
     r"^(?:escrow|escrow payments?|pay with escrow|paying with escrow|help me pay with escrow|"
     r"what is escrow|what'?s escrow|how does escrow work|explain escrow|how do i pay (?:a |the )?(?:seller|store) safely|"
     r"how (?:do|can|should) i pay safely|paying safely|how do i get paid safely|how (?:do i|to) use escrow|"
-    r"walk me through (?:paying with |using )?escrow(?: step by step)?|walk me through it step by step)$")
+    r"walk me through (?:paying with |using )?escrow(?: step by step)?|walk me through it step by step|"
+    # The escrow screen's seller opener (2026-12-13), and how sellers ask it.
+    r"(?:i'?m (?:selling|the seller)[.,]? )?how (?:do|can|will) i (?:receive|get) (?:the )?(?:money|paid|payment) "
+    r"(?:through|with|via|using) escrow)$")
 _SELLER_HINT = re.compile(r"\bsell(?:ing|er)?\b|get(?:ting)? paid|receive (?:the )?(?:money|payment)")
 
 

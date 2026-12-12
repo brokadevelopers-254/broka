@@ -140,9 +140,28 @@ class ZenoRouteWatch extends NavigatorObserver {
 
   Route<dynamic>? top;
 
+  /// The Navigator's routes as this observer has seen them, bottom first -
+  /// for [page]: what is under a dialog is only known by keeping the stack.
+  final List<Route<dynamic>> _stack = [];
+
+  /// The page in front: the top route that is a whole screen - not a
+  /// dialog, a sheet or a menu over it (2026-12-13). A dialog over Home is
+  /// still Home to Zeno.
+  Route<dynamic>? get page {
+    for (var i = _stack.length - 1; i >= 0; i--) {
+      if (_stack[i] is PageRoute) return _stack[i];
+    }
+    return null;
+  }
+
+  /// What Zeno knows of the page in front - read when it is asked for, so
+  /// it is never a copy that has gone stale.
+  ZenoScreenContext? get screenContext => ZenoScreenContext.of(page);
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     top = route;
+    _stack.add(route);
     _onPush(route);
     _onTop?.call();
   }
@@ -150,20 +169,64 @@ class ZenoRouteWatch extends NavigatorObserver {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (identical(route, top)) top = previousRoute;
+    _stack.remove(route);
     _onTop?.call();
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (identical(route, top)) top = previousRoute;
+    _stack.remove(route);
     _onTop?.call();
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     if (identical(oldRoute, top)) top = newRoute;
+    final i = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (newRoute != null) {
+      if (i < 0) {
+        _stack.add(newRoute);
+      } else {
+        _stack[i] = newRoute;
+      }
+    } else if (i >= 0) {
+      _stack.removeAt(i);
+    }
     if (newRoute != null) _onPush(newRoute);
     _onTop?.call();
+  }
+}
+
+/// The screens Zeno knows how to help with, by what they are for
+/// (2026-12-13). Only these two for now; every other screen is none - Zeno
+/// is the general assistant there, as before.
+///
+/// Sent with each turn as `screen_context` ([wire]), so Zeno's answers know
+/// where the user is, and used to pick what Zeno offers first. A hint about
+/// where the user is - never part of the conversation, never a message.
+enum ZenoScreenContext {
+  /// Home: browsing the marketplace.
+  home('home', '/home'),
+
+  /// The independent escrow services (safe_payment/escrow_services_screen.dart).
+  escrowServices('escrow_services', '/escrow-services');
+
+  const ZenoScreenContext(this.wire, this.routeName);
+
+  /// What the server accepts (backend zeno_assistant/router.py).
+  final String wire;
+
+  /// The route that is this screen. By name, never by position: the first
+  /// route is not necessarily Home.
+  final String routeName;
+
+  static ZenoScreenContext? of(Route<dynamic>? route) {
+    final name = route?.settings.name;
+    for (final c in values) {
+      if (c.routeName == name) return c;
+    }
+    return null;
   }
 }
 
@@ -196,6 +259,14 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   /// Goes up each time the screen in front changes - for what is drawn
   /// over it (the floating orb), told after the frame that changed it.
   final ValueNotifier<int> screenChanged = ValueNotifier(0);
+
+  /// The page in front, as far as Zeno knows how to help with it
+  /// (ZenoScreenContext) - read from the Navigator each time, so a turn
+  /// sent after the user moved on says where they are now.
+  ZenoScreenContext? get screenContext => routes.screenContext;
+
+  /// [screenContext] when the listeners were last told of it.
+  ZenoScreenContext? _shownContext;
 
   final ZenoAssistantRepository _repository;
   final BrokaTts _tts;
@@ -775,6 +846,9 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
       // turn before answering and the reply after, under this attempt's id.
       conversationMode: 'assistant',
       clientTurnId: newClientTurnId(),
+      // Where the user is as they send it: Text Mode stays open from screen
+      // to screen, and so does voice in its pill.
+      screenContext: screenContext?.wire,
     );
 
     switch (result) {
@@ -1158,7 +1232,15 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
       _screenNotifyScheduled = true;
       SchedulerBinding.instance.addPostFrameCallback((_) {
         _screenNotifyScheduled = false;
-        if (!_disposed) screenChanged.value++;
+        if (_disposed) return;
+        screenChanged.value++;
+        // What Zeno offers first follows the page (Text Mode's opening,
+        // voice mode's). Only redrawn: nothing is sent, nothing cleared.
+        final now = screenContext;
+        if (now != _shownContext) {
+          _shownContext = now;
+          notifyListeners();
+        }
       });
       SchedulerBinding.instance.ensureVisualUpdate();
     }

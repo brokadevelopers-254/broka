@@ -1,3 +1,30 @@
+# Zeno knows when it is on Home or Escrow Services (2026-12-13)
+
+Asked for: Zeno opened from Home helps find something to buy, opened from
+Escrow Services helps with escrow, for a buyer or a seller, and its answers -
+not only its suggestions - know which screen the user is on, in the same
+session as they move between them. Only those two screens. `ZENO_ACTIONS.md`
+("Knowing the screen") describes the result.
+
+- **App**: `ZenoScreenContext` (`home`, `escrow_services`), read from the page
+  in front by route name through the existing `ZenoRouteWatch`, which now keeps
+  the route stack so a dialog or sheet keeps the page under it. Sent with every
+  session turn as `screen_context`. Shown on the mode selector, Text Mode's
+  opening card and voice mode's greeting and tip (`zeno_screen_help.dart`).
+- **Route names**: `openEscrowServices()` pushed the screen with no name, and
+  the splash pushed Home with none - how most launches reach it. Both now carry
+  the names `main.dart` gives those routes.
+- **Server**: `screen_context` is a strict `Literal`; the model gets BROKA's own
+  text about the screen in the instructions, never in the conversation, and it
+  is not stored. The written walkthrough and scam answers still come first.
+- **Fixed on the way**: "Help me find a listing" went straight to the Buying
+  Agent as a hunt for "a listing"; a find that names nothing now goes to the
+  model, which asks what. The seller's escrow opener now starts the written
+  walkthrough on the seller's side.
+- **Not changed**: voice allowances, Buying Agent quotas, payments, the website.
+- **Not verified**: on a phone, and with a real model - the tests check what the
+  model is told, not what it says.
+
 # Voice mode closer to the reference: a dark glass sphere that floats, sans-serif words, and Zeno's voice on (2026-12-13)
 
 Asked for, from the 2026-12-12 build on a phone beside the reference image: the

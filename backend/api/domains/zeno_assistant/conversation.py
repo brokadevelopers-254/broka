@@ -18,6 +18,12 @@ and two things to talk about that cost no extra call and no database read:
 
 Greetings still fetch none of the user's own data (knowledge.py): a page of
 numbers on every "hi" is what the topics exist to avoid.
+
+2026-12-13: and where the user is. The app sends which screen is in front
+when it is one Zeno knows how to help with (SCREENS: Home, Escrow Services);
+screen_guidance() is BROKA's own text about it, for the prompt's trusted
+part - never the user's words, never stored with the conversation. It is a
+hint about what they may want, not an instruction to do anything.
 """
 from __future__ import annotations
 
@@ -75,12 +81,70 @@ _SEASONAL = {
 }
 
 
-def opener(now: Optional[datetime] = None, rnd: Optional[random.Random] = None) -> str:
-    """One thing to bring up after greeting back."""
+def opener(now: Optional[datetime] = None, rnd: Optional[random.Random] = None,
+           screen: Optional[str] = None) -> str:
+    """One thing to bring up after greeting back - on a screen Zeno knows,
+    one about what that screen is for."""
     pick = rnd or random
+    if screen in _SCREEN_IDEAS:
+        return pick.choice(_SCREEN_IDEAS[screen])
     local = (now or datetime.utcnow()) + _NAIROBI
     ideas = list(_IDEAS)
     seasonal = _SEASONAL.get(local.month)
     if seasonal:
         ideas.append(seasonal)
     return pick.choice(ideas)
+
+
+# ── The screen the user is on ────────────────────────────────────────────────
+
+HOME, ESCROW_SERVICES = "home", "escrow_services"
+SCREENS = (HOME, ESCROW_SERVICES)
+
+_SCREEN_IDEAS = {
+    HOME: (
+        "ask what they are looking for today - the item, roughly what they want to spend and where they are",
+        "offer to find them something on BROKA, and ask for the one detail that matters most: what it is",
+    ),
+    ESCROW_SERVICES: (
+        "offer to explain how escrow keeps a payment safe, for a buyer or a seller",
+        "offer to walk them through paying - or getting paid - with one of the independent escrow services",
+    ),
+}
+
+_SCREEN_GUIDANCE = {
+    HOME: (
+        "WHERE THE USER IS: BROKA's Home screen - browsing the marketplace. This is a hint about what they "
+        "may want, not something they said.\n"
+        "- Lean towards helping them find something to buy on BROKA: work out what they want.\n"
+        "- Before handing a hunt to the Buying Agent (FIND_FOR_ME), know at least WHAT they want, in words "
+        "a search can use (\"a used iPhone 13\", not \"a listing\" or \"something\"). If they have not "
+        "said, ask - one short question at a time: the item or category first, then their budget, then "
+        "where they are, then anything that matters (condition, size, storage, brand). Once the item and "
+        "their budget or area are known, offer the hunt with FIND_FOR_ME and a query in their words.\n"
+        "- Comparing or choosing between options: ask what they are deciding between, or offer the hunt.\n"
+        "- Never describe, price or promise a listing, seller or stock you have not been shown: the Buying "
+        "Agent finds the real ones."
+    ),
+    ESCROW_SERVICES: (
+        "WHERE THE USER IS: BROKA's Escrow Services screen - looking at the independent escrow services or "
+        "learning how to pay or get paid through one. This is a hint, not a request to pay: never assume "
+        "they are about to make a payment.\n"
+        "- Lean towards explaining escrow and how to use an independent provider, for whichever side they "
+        "are on: a buyer pays the provider, not the seller, and releases the money only after checking the "
+        "item; a seller hands over only once the provider itself shows the money is held, and is paid when "
+        "the buyer confirms. The provider holds the money and decides disputes.\n"
+        "- BROKA is not one of the providers: it does not hold, move or guarantee money, and cannot confirm "
+        "a payment. Make that distinction plain.\n"
+        "- Compare providers only from the facts in FRAUD PREVENTION above; a fee or limit not stated there "
+        "is unknown - say so and point to the provider's own site.\n"
+        "- Offer the step-by-step walkthrough (the user can say \"walk me through paying with escrow\", or "
+        "\"I'm selling - how do I get paid with escrow?\"), and name the scam patterns above where they fit."
+    ),
+}
+
+
+def screen_guidance(screen: Optional[str]) -> str:
+    """BROKA's own words about the screen [screen], for the prompt - or ""
+    for a screen it does not know."""
+    return _SCREEN_GUIDANCE.get(screen or "", "")

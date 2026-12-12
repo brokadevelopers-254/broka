@@ -25,6 +25,7 @@ import '../../../services/zeno_voice_controller.dart';
 import '../../../theme/motion.dart';
 import '../../buy_agent/presentation/widgets/agent_hud.dart' show AgentWaves;
 import '../domain/zeno_action.dart';
+import '../zeno_screen_help.dart';
 import '../zeno_session.dart';
 import '../zeno_tour.dart';
 import 'zeno_action_card.dart';
@@ -114,6 +115,9 @@ class _SessionLayer extends StatelessWidget {
         listenable: session,
         builder: (context, _) {
           final voice = session.voice;
+          // What Zeno offers first on the page in front (Home, Escrow
+          // Services); elsewhere its usual hello and examples.
+          final help = ZenoScreenHelp.of(session.screenContext);
           return Stack(fit: StackFit.expand, children: [
             if (voice != null)
               ZenoLiveOverlay(
@@ -139,6 +143,9 @@ class _SessionLayer extends StatelessWidget {
                 // The keyboard is Text Mode now: the panel over this screen.
                 onKeyboard: session.switchToText,
                 onInterrupt: session.interrupt,
+                intro: help == null ? null : (heading: help.heading, body: help.body),
+                hints: help?.voiceHints ?? ZenoLiveOverlay.defaultHints,
+                tipKey: 'assistant.${session.screenContext?.wire ?? 'any'}',
                 child: const SizedBox.shrink(),
               ),
             _Dock(

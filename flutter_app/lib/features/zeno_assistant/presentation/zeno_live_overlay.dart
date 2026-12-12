@@ -100,6 +100,7 @@ class ZenoLiveOverlay extends StatefulWidget {
     this.onMinimize,
     this.hints = defaultHints,
     this.tipKey = 'assistant',
+    this.intro,
     this.thinkingLabel = 'Zeno is thinking',
     this.voiceUsedUp = false,
   });
@@ -213,6 +214,10 @@ class ZenoLiveOverlay extends StatefulWidget {
   /// Examples of what to say, for whichever conversation this is. The
   /// first is the tip shown once, under the sphere ([tipKey]).
   final List<String> hints;
+
+  /// What Zeno opens with on a screen it knows (zeno_screen_help.dart), in
+  /// place of its greeting: a question and what it can do there.
+  final ({String heading, String body})? intro;
 
   /// Which kind of conversation [hints] are for - the assistant, the
   /// Buying Agent, a listing's questions: each kind's tip is shown once on
@@ -691,6 +696,7 @@ class _LiveViewState extends State<_LiveView> with SingleTickerProviderStateMixi
                 ? _Transcript(
                     words: words,
                     greeting: _greeting,
+                    intro: overlay.intro,
                     heard: heard,
                     interim: _heard.interim,
                     youSaid: overlay.youSaid ?? '',
@@ -1133,6 +1139,7 @@ class _Transcript extends StatelessWidget {
   const _Transcript({
     required this.words,
     required this.greeting,
+    required this.intro,
     required this.heard,
     required this.interim,
     required this.youSaid,
@@ -1147,6 +1154,7 @@ class _Transcript extends StatelessWidget {
 
   final _Words words;
   final ZenoGreeting greeting;
+  final ({String heading, String body})? intro;
   final String heard;
   final String interim;
   final String youSaid;
@@ -1227,6 +1235,17 @@ class _Transcript extends StatelessWidget {
         child = youSaid.isEmpty
             ? const SizedBox.shrink(key: ValueKey('thinking'))
             : _Fit(key: const ValueKey('thinking'), max: _big, spans: (size) => [TextSpan(text: youSaid, style: _strong(size))]);
+      case _Words.hints when intro != null:
+        child = _Fit(
+          key: const ValueKey('intro'),
+          max: big * 1.04,
+          spans: (size) => [
+            TextSpan(text: intro!.heading, style: _strong(size)),
+            TextSpan(
+                text: '\n${intro!.body}',
+                style: _plain(size * 0.6).copyWith(color: const Color(0xFFC9C2F0), fontWeight: FontWeight.w500)),
+          ],
+        );
       case _Words.hints:
         child = _Fit(
           key: const ValueKey('hints'),

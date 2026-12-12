@@ -38,6 +38,10 @@ class ZenoAssistantRepository {
     // Idempotency for the user turn: a retry after a lost response replays
     // the stored reply instead of appending a duplicate turn.
     String? clientTurnId,
+    // The screen in front, when it is one Zeno knows (ZenoScreenContext.wire:
+    // 'home', 'escrow_services'): a hint for Zeno's answer, not part of the
+    // conversation.
+    String? screenContext,
   }) async {
     try {
       final res = await _client.post('/zeno/assistant/turn', {
@@ -49,6 +53,7 @@ class ZenoAssistantRepository {
         if (imageBase64 != null) 'image_base64': imageBase64,
         if (conversationMode != null) 'conversation_mode': conversationMode,
         if (clientTurnId != null) 'client_turn_id': clientTurnId,
+        if (screenContext != null) 'screen_context': screenContext,
       });
       if (res is! Map) return const Failure('Zeno sent back nothing usable.');
       return Success(ZenoTurnResult.fromJson(res.cast<String, dynamic>()));
