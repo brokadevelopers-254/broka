@@ -506,18 +506,18 @@ Counts: admin 132, optional 7, public 75, token 6, user 237.
 | POST | `/verify/purchase` | user | `purchase_verification` (backend/api/routers/verify.py:156) |
 | GET | `/verify/status` | user | `check_status` (backend/api/routers/verify.py:564) |
 | GET | `/verify/tiers` | public | `list_tiers` (backend/api/routers/verify.py:150) |
-| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:260) |
-| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:321) |
-| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:294) |
-| POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:99) |
-| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:219) |
-| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:515) |
-| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:578) |
-| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:556) |
-| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:395) |
-| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:444) |
-| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:485) |
-| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:237) |
+| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:305) |
+| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:366) |
+| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:339) |
+| POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:101) |
+| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:264) |
+| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:560) |
+| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:623) |
+| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:601) |
+| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:440) |
+| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:489) |
+| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:530) |
+| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:282) |
 
 ## Backend modules
 
@@ -1646,14 +1646,17 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `domain/zeno_sessions.dart` — Today's Zeno sessions for an account without a plan (backend api/domains/premium/zeno_sessions.py, GET /zeno/sessions/today).
 - `presentation/zeno_action_card.dart` — What Zeno is doing, or asking to do, under its reply - in the typed conversation and, larger, in voice mode.
 - `presentation/zeno_autolist_screen.dart` — Zeno listing an item from its photo (2026-10-08) - "I only take the photo; Zeno does the rest." The app's side of backend api/domains/zeno_…
+- `presentation/zeno_back_guard.dart` — The back button, for what Zeno draws over a screen (2026-12-11).
 - `presentation/zeno_describe_screen.dart` — Zeno writing a listing's description with the seller (2026-10-06) opened from the sell wizard's Description step when Zeno's look at the ph…
 - `presentation/zeno_guide_card.dart` — A guide from Zeno - "how do I open a store?", "tips to sell faster" - as steps to follow rather than a paragraph to remember.
 - `presentation/zeno_intro_chat.dart` — Zeno's introduction, on screen (zeno_intro.dart has the conversation): full screen over Home, the first time a new account sees it.
 - `presentation/zeno_launcher.dart` — Zeno's orb, floating at the edge of every screen (2026-10-09).
 - `presentation/zeno_live_overlay.dart` — Voice mode - talking to Zeno the way one talks to Siri.
+- `presentation/zeno_mode_selector.dart` — The floating orb's question: voice, or text? (2026-12-11)
 - `presentation/zeno_orb.dart` — Zeno's orb - what the user talks to in voice mode.
 - `presentation/zeno_pricing_screen.dart` — Zeno pricing the listing a seller is writing (2026-10-05) - opened from the sell wizard's Price step, for Pro and Elite (PRICING.md section…
 - `presentation/zeno_session_host.dart` — Where Zeno's session (zeno_session.dart) shows: above every screen.
+- `presentation/zeno_text_chat.dart` — Text Mode - Zeno's conversation, typed, over whatever screen is open (2026-12-11).
 - `presentation/zeno_tour_layer.dart` — Zeno's tour of BROKA, on screen (zeno_tour.dart has the script and the moves): drawn by the session host above every screen.
 - `zeno_action_runner.dart` — Doing what Zeno said it would.
 - `zeno_check_ins.dart` — What Zeno says when the user has gone quiet in voice mode (2026-10-09).
@@ -2139,7 +2142,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Four listed escrow providers, three retired, and a "Prepare your deal" step before any provider's site opens (2026-12-09)
+- `CHANGES.md` — Zeno asks "voice or text?", Text Mode over any screen, a calmer voice screen, and ten free voice requests a day (2026-12-11)
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
