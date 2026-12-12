@@ -52,13 +52,16 @@ Voice mode is the app's, not the Zeno tab's: `ZenoSession`
 (`flutter_app/lib/features/zeno_assistant/zeno_session.dart`), mounted
 above the Navigator. A `NAVIGATE`, `SEARCH` or `OPEN_CHAT` docks it in a pill
 that keeps listening, and the screen Zeno opened is replaced by the next one
-it opens.
+it opens. Text Mode (2026-12-11, below) is the same session without a
+microphone: the same actions shrink its panel into a pill of its own.
 
 It ends, and releases the microphone:
 - for a call;
 - when the Buying Agent takes over (it has its own voice);
 - on signing out;
-- when the app leaves the foreground.
+- when the app leaves the foreground. Text Mode holds no microphone, so it
+  stays through that, with whatever was being typed, and ends only when
+  the app is closed.
 
 The microphone also stops, with the session still on:
 - when another voice session takes it (`ZenoVoiceController`'s one-holder
@@ -127,12 +130,75 @@ Premium card comes from `GET /pricing/plans`.
 ## Zeno's orb on every screen (2026-10-09)
 
 `zeno_launcher.dart`, drawn by the session host: a signed-in user's way
-into voice from any screen. Tap: voice mode, grown from the orb. Hold: the
-Zeno tab. Drag: anywhere, remembered. Hidden on `/splash`, `/auth`,
+to Zeno from any screen. Tap: since 2026-12-11, the mode selector (below);
+until then, voice mode at once. Hold: nothing since 2026-12-11 (it used to
+open the Zeno tab, which stays in the tab bar). Drag: anywhere, remembered.
+Hidden on `/splash`, `/auth`,
 `/voip-call`, `/selfie`, `/zeno`, `/buying-agent` (the Buying Agent's
 routes are named for this), any `PopupRoute`, a screen that calls
 `ZenoLauncher.hideOver` (the listing camera), while the keyboard is up and
 while the session is on screen. Settings has its switch.
+
+## Voice or text, from the orb (2026-12-11)
+
+A tap on the orb asks "How would you like to use Zeno?"
+(`presentation/zeno_mode_selector.dart`). The selector is a card over the
+open screen, drawn by the session host. It is not a route, so nothing is
+pushed and the screen underneath keeps its scroll position and its
+half-filled forms.
+
+| Choice | What opens | Microphone |
+|---|---|---|
+| Voice Mode | the full-screen voice view, grown out of the orb | yes |
+| Text Mode | the conversation in a panel over the same screen (`presentation/zeno_text_chat.dart`) | never |
+| Cancel | nothing | no |
+
+- **Voice Mode** shows what is left of today's voice requests from
+  `GET /premium/me` ("8 of 10 left today"). When none are left, it reads
+  "Used for today · renews at midnight" and opens no microphone, because
+  every turn would only be refused.
+- **Text Mode** is `ZenoSession.startText()`. It creates no
+  `ZenoVoiceController`, so it never asks for the microphone and never
+  connects to Deepgram. Its turns are `ZenoSession.send()`: the same
+  `POST /zeno/assistant/turn`, the "assistant" conversation, the same
+  transcript in `ZenoChatStore` and the same action cards (a call still
+  waits for a tap).
+  - The panel takes 72% of the screen's height, up to 560dp wide on a
+    tablet.
+  - An action that opens a screen shrinks the panel into its pill, so the
+    panel does not cover what Zeno opened.
+- **"Tap to show keyboard"** in voice mode is `switchToText()`. It stops the
+  microphone first, then carries on in Text Mode with the same
+  conversation. Inside the Zeno tab it still ends voice and focuses that
+  screen's own composer.
+- **Voice used up mid-conversation.** A 402 for `voice_requests` pauses
+  voice mode, disables Resume and offers "Continue in Text Mode". What the
+  user had just said waits in the Text Mode composer.
+- **Back** cancels the selector and minimises the panel into its pill,
+  leaving the screen under them where it was
+  (`presentation/zeno_back_guard.dart`). The host sits above the Navigator,
+  so the guard holds the pop of the route in front, the way `PopScope`
+  does.
+
+The voice view itself (`zeno_live_overlay.dart`) was redrawn on the same
+day:
+- BROKA's logo and name at the top, with a settings button (captions,
+  Zeno's voice) and minimise.
+- A soft halo orb (`ZenoOrb` with `halo: true`) in place of the wireframe
+  globe, with a small waveform at its centre. The orb is placed from the screen's size
+  alone, so nothing that changes during a conversation moves it.
+- The conversation written over the orb, and a status capsule under it
+  ("Zeno is listening…", "thinking…", "speaking…", "Paused",
+  "Reconnecting…").
+- Pause/Resume and End in one glass tray at the bottom, laid out the same
+  in every state.
+- With reduced motion it is drawn still.
+
+The server's side: a free account has 10 voice requests a day, renewing at
+midnight in Kenya (`FREE_TRIAL`, `entitlements._free_period`). A turn that
+fails (an exception, the fallback answer, or a reply that could not be
+saved) gives its request back to the day it was counted in, even if
+midnight has passed since. `PRICING.md` has the numbers for every plan.
 
 ## Asking about a listing (2026-09-29)
 

@@ -189,6 +189,32 @@ class ZenoScreen extends StatefulWidget {
   /// "Ask Zeno" beside escrow, send it.
   static const escrowOpener = 'Help me pay with escrow';
 
+  /// Zeno's greeting at the top of a new assistant conversation - here, and
+  /// in Text Mode's panel (zeno_text_chat.dart), which is the same one.
+  static String assistantWelcome({String firstName = '', String language = 'english'}) {
+    final greet = firstName.isNotEmpty ? ', $firstName' : '';
+    return switch (language) {
+      'swahili' => 'Habari$greet! Mimi ni Zeno, msaidizi wako binafsi mwenye akili hapa BROKA. Ninaweza kukutafutia unachotaka, kutathmini bei, kugundua udanganyifu na kukupeleka popote kwenye app. Niulize chochote! ✨',
+      'luo'     => 'Misawa$greet! An Zeno, jakony mar ohala mar BROKA. Anyalo konyi nyiso nengo maber, neno wach miriambo, kata loso hera. Penj gimoro amora! 🤝',
+      'kikuyu'  => 'Wĩmwega$greet! Nĩ niĩ Zeno, mũteithia waku wa biashara wa BROKA. Ngũkuteithia gũthagania thaara, gwĩkira mahinda ma mũrũgamo, kana gũtheria wĩhĩo. Ĩũlĩria kĩndũ kĩothe! 🤝',
+      _ when paymentsShown => 'Hello$greet! I\'m Zeno, your personal intelligent assistant on BROKA. I can find what you\'re after, tell you whether a price is fair, spot suspicious listings and take you anywhere in the app - and when it\'s time to pay, I\'ll walk you through paying safely with an escrow service, step by step. Ask me anything! ✨',
+      _         => 'Hello$greet! I\'m Zeno, your personal intelligent assistant on BROKA. I can find what you\'re after, tell you whether a price is fair, spot suspicious listings and take you anywhere in the app. Ask me anything! ✨',
+    };
+  }
+
+  /// The assistant's openers, before anything has been asked: here, and in
+  /// Text Mode's panel.
+  static List<(String, String)> get assistantSuggestions => [
+    // First, because it is what a first deal needs most - while payments
+    // are shown at all (payments_shown.dart).
+    if (paymentsShown) ('🛡️', ZenoScreen.escrowOpener),
+    ('🚗', 'Is KES 800K fair for a Toyota Axio 2012?'),
+    ('🏪', 'How do I open an online store?'),
+    ('⭐', 'What do you think of my rating?'),
+    ('🤝', 'Tips to close a deal faster'),
+    ('🔍', 'How do I spot a fake listing?'),
+  ];
+
   /// Something the user already said elsewhere, sent as their first turn
   /// the moment the screen opens: the Buying Agent's query from Home's
   /// search bar, or a question tapped on a listing's "Ask Zeno" card.
@@ -430,16 +456,7 @@ class _ZenoScreenState extends State<ZenoScreen>
     return n != null && n.isNotEmpty ? n.split(' ').first : '';
   }
 
-  static List<(String, String)> get _assistantSuggestions => [
-    // First, because it is what a first deal needs most - while payments
-    // are shown at all (payments_shown.dart).
-    if (paymentsShown) ('🛡️', ZenoScreen.escrowOpener),
-    ('🚗', 'Is KES 800K fair for a Toyota Axio 2012?'),
-    ('🏪', 'How do I open an online store?'),
-    ('⭐', 'What do you think of my rating?'),
-    ('🤝', 'Tips to close a deal faster'),
-    ('🔍', 'How do I spot a fake listing?'),
-  ];
+  static List<(String, String)> get _assistantSuggestions => ZenoScreen.assistantSuggestions;
 
   // Openers, not filters: each one is deliberately under-specified so Zeno
   // has something real to ask about, which is the whole shape of the flow.
@@ -763,14 +780,8 @@ class _ZenoScreenState extends State<ZenoScreen>
       return;
     }
 
-    final welcomeMsg = switch (_langKey) {
-      'swahili' => 'Habari$greet! Mimi ni Zeno, msaidizi wako binafsi mwenye akili hapa BROKA. Ninaweza kukutafutia unachotaka, kutathmini bei, kugundua udanganyifu na kukupeleka popote kwenye app. Niulize chochote! ✨',
-      'luo'     => 'Misawa$greet! An Zeno, jakony mar ohala mar BROKA. Anyalo konyi nyiso nengo maber, neno wach miriambo, kata loso hera. Penj gimoro amora! 🤝',
-      'kikuyu'  => 'Wĩmwega$greet! Nĩ niĩ Zeno, mũteithia waku wa biashara wa BROKA. Ngũkuteithia gũthagania thaara, gwĩkira mahinda ma mũrũgamo, kana gũtheria wĩhĩo. Ĩũlĩria kĩndũ kĩothe! 🤝',
-      _ when paymentsShown => 'Hello$greet! I\'m Zeno, your personal intelligent assistant on BROKA. I can find what you\'re after, tell you whether a price is fair, spot suspicious listings and take you anywhere in the app - and when it\'s time to pay, I\'ll walk you through paying safely with an escrow service, step by step. Ask me anything! ✨',
-      _         => 'Hello$greet! I\'m Zeno, your personal intelligent assistant on BROKA. I can find what you\'re after, tell you whether a price is fair, spot suspicious listings and take you anywhere in the app. Ask me anything! ✨',
-    };
-    _turns.add(_Turn(Message(role: 'broker', content: welcomeMsg)));
+    _turns.add(_Turn(Message(
+        role: 'broker', content: ZenoScreen.assistantWelcome(firstName: _firstName, language: _langKey))));
   }
 
   /// Adds a bubble that should arrive rather than just be there.

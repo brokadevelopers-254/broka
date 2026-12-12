@@ -3,9 +3,15 @@
 // Voice mode could be opened from two places: the Zeno tab's microphone,
 // and holding the Zeno tab on Home - which nobody finds by accident. A
 // phone's assistant is a button press away whatever is on screen, so Zeno
-// is too: a small orb on the edge of every signed-in screen. Tap it and
-// voice mode grows out of it; hold it for the typed conversation; drag it
-// up, down or to the other side, and it stays where it was put.
+// is too: a small orb on the edge of every signed-in screen. Drag it up,
+// down or to the other side, and it stays where it was put.
+//
+// 2026-12-11: a tap asks how to use Zeno (zeno_mode_selector.dart) - Voice
+// Mode, which grows out of the orb as before, or Text Mode, Zeno's
+// conversation in a panel over the same screen. Typing used to be a long
+// press on the orb, opening the Zeno tab: nothing on screen said so, and it
+// took the user away from the screen they were on. The long press is gone;
+// the tap shows both.
 //
 // It keeps out of the way where it would be in it: on the splash and
 // sign-in, in a call, over a camera, over the Zeno tab and the Buying
@@ -21,12 +27,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/utils/result.dart';
 import '../../../main.dart' show BrokaColors;
 import '../../../services/api_service.dart';
 import '../../../theme/motion.dart';
 import '../../../widgets/zeno_avatar.dart';
+import '../../premium/domain/premium.dart';
 import '../zeno_session.dart';
 import '../zeno_tour.dart';
+import 'zeno_mode_selector.dart';
 
 /// Whether the orb is on, and where the user left it.
 class ZenoLauncherPrefs {
@@ -83,9 +92,12 @@ class ZenoLauncherPrefs {
 }
 
 class ZenoLauncher extends StatefulWidget {
-  const ZenoLauncher({super.key, required this.session});
+  const ZenoLauncher({super.key, required this.session, this.loadStatus});
 
   final ZenoSession session;
+
+  /// For the mode selector's voice count; null is GET /premium/me.
+  final Future<Result<PremiumStatus>> Function()? loadStatus;
 
   /// Screens it never floats over, by route name.
   static const hiddenOn = {
@@ -162,16 +174,33 @@ class _ZenoLauncherState extends State<ZenoLauncher> with SingleTickerProviderSt
     return Offset(x, y);
   }
 
-  void _talk(Size box, Offset at) {
+  /// Where the orb was when it was tapped, while its question is open.
+  Offset? _choosingAt;
+
+  /// The orb tapped: how would the user like to use Zeno?
+  void _choose(Offset at) {
+    HapticFeedback.selectionClick();
+    setState(() => _choosingAt = at);
+  }
+
+  /// Voice Mode: the voice view grows out of the orb, as a tap used to do.
+  void _talk(Size box) {
+    final at = _choosingAt;
+    setState(() => _choosingAt = null);
+    if (at == null) return;
     HapticFeedback.mediumImpact();
     final c = at + const Offset(ZenoLauncher.size / 2, ZenoLauncher.size / 2);
     _s.start(from: Alignment(c.dx / box.width * 2 - 1, c.dy / box.height * 2 - 1));
   }
 
-  void _openChat() {
+  /// Text Mode: the panel over this screen - no route, no microphone.
+  void _type() {
+    setState(() => _choosingAt = null);
     HapticFeedback.selectionClick();
-    _s.routes.navigator?.pushNamed('/zeno');
+    _s.startText();
   }
+
+  void _cancel() => setState(() => _choosingAt = null);
 
   @override
   Widget build(BuildContext context) {
@@ -184,68 +213,98 @@ class _ZenoLauncherState extends State<ZenoLauncher> with SingleTickerProviderSt
         final at = _drag ?? _place(box, mq.padding);
         // During the tour's "I'm everywhere" step, the orb shows itself off.
         final spotlight = _s.tour.step?.id == 'anywhere';
-        return AnimatedPositioned(
-          duration: _drag != null ? Duration.zero : BrokaMotion.of(context, BrokaMotion.standard),
-          curve: BrokaMotion.accent,
-          left: at.dx,
-          top: at.dy,
-          // Built only while it shows: hidden, nothing of it turns or ticks.
-          child: AnimatedSwitcher(
-            duration: BrokaMotion.of(context, BrokaMotion.quick),
-            switchInCurve: BrokaMotion.accent,
-            switchOutCurve: BrokaMotion.exit,
-            transitionBuilder: (child, a) => FadeTransition(
-              opacity: a,
-              child: ScaleTransition(scale: Tween(begin: 0.4, end: 1.0).animate(a), child: child),
+        final choosingAt = _choosingAt;
+        if (!shown && choosingAt != null) {
+          // The orb has gone - Zeno opened, another screen, the keyboard -
+          // and its question with it, for good: not back the next time the
+          // orb is.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _choosingAt != null && !_shown(context)) setState(() => _choosingAt = null);
+          });
+        }
+        return Stack(fit: StackFit.expand, children: [
+          _orb(context, box: box, at: at, shown: shown, spotlight: spotlight),
+          if (shown && choosingAt != null)
+            Positioned.fill(
+              child: ZenoModeSelector(
+                session: _s,
+                from: Alignment(
+                  (choosingAt.dx + ZenoLauncher.size / 2) / box.width * 2 - 1,
+                  (choosingAt.dy + ZenoLauncher.size / 2) / box.height * 2 - 1,
+                ),
+                loadStatus: widget.loadStatus,
+                onVoice: () => _talk(box),
+                onText: _type,
+                onCancel: _cancel,
+              ),
             ),
-            child: !shown
-                ? const SizedBox.square(key: ValueKey('off'), dimension: ZenoLauncher.size)
-                : Semantics(
-                  key: const ValueKey('on'),
-                  button: true,
-                  label: 'Talk to Zeno',
-                  hint: 'Hold to type to Zeno instead',
-                  child: Tooltip(
-                    message: 'Talk to Zeno',
-                    child: GestureDetector(
-                      key: const Key('zeno-launcher'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _talk(box, at),
-                      onLongPress: _openChat,
-                      onTapDown: (_) => _press.forward(),
-                      onTapUp: (_) => _press.reverse(),
-                      onTapCancel: () => _press.reverse(),
-                      onPanStart: (_) => setState(() => _drag = at),
-                      onPanUpdate: (d) => setState(() {
-                        final p = (_drag ?? at) + d.delta;
-                        _drag = Offset(
-                          p.dx.clamp(0.0, box.width - ZenoLauncher.size),
-                          p.dy.clamp(mq.padding.top, box.height - ZenoLauncher.size - mq.padding.bottom),
-                        );
-                      }),
-                      onPanEnd: (_) {
-                        final p = _drag ?? at;
-                        final onLeft = p.dx + ZenoLauncher.size / 2 < box.width / 2;
-                        ZenoLauncherPrefs.savePosition((p.dy / box.height).clamp(0.0, 1.0), onLeft);
-                        setState(() => _drag = null);
-                      },
-                      child: AnimatedBuilder(
-                        animation: _press,
-                        builder: (_, child) => Transform.scale(scale: 1 - 0.08 * _press.value, child: child),
-                        child: _LauncherOrb(spotlight: spotlight),
-                      ),
-                    ),
+        ]);
+      },
+    );
+  }
+
+  Widget _orb(BuildContext context,
+      {required Size box, required Offset at, required bool shown, required bool spotlight}) {
+    final mq = MediaQuery.of(context);
+    return AnimatedPositioned(
+      duration: _drag != null ? Duration.zero : BrokaMotion.of(context, BrokaMotion.standard),
+      curve: BrokaMotion.accent,
+      left: at.dx,
+      top: at.dy,
+      // Built only while it shows: hidden, nothing of it turns or ticks.
+      child: AnimatedSwitcher(
+        duration: BrokaMotion.of(context, BrokaMotion.quick),
+        switchInCurve: BrokaMotion.accent,
+        switchOutCurve: BrokaMotion.exit,
+        transitionBuilder: (child, a) => FadeTransition(
+          opacity: a,
+          child: ScaleTransition(scale: Tween(begin: 0.4, end: 1.0).animate(a), child: child),
+        ),
+        child: !shown
+            ? const SizedBox.square(key: ValueKey('off'), dimension: ZenoLauncher.size)
+            : Semantics(
+              key: const ValueKey('on'),
+              button: true,
+              label: 'Ask Zeno',
+              hint: 'Choose Voice Mode or Text Mode',
+              child: Tooltip(
+                message: 'Ask Zeno',
+                child: GestureDetector(
+                  key: const Key('zeno-launcher'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _choose(at),
+                  onTapDown: (_) => _press.forward(),
+                  onTapUp: (_) => _press.reverse(),
+                  onTapCancel: () => _press.reverse(),
+                  onPanStart: (_) => setState(() => _drag = at),
+                  onPanUpdate: (d) => setState(() {
+                    final p = (_drag ?? at) + d.delta;
+                    _drag = Offset(
+                      p.dx.clamp(0.0, box.width - ZenoLauncher.size),
+                      p.dy.clamp(mq.padding.top, box.height - ZenoLauncher.size - mq.padding.bottom),
+                    );
+                  }),
+                  onPanEnd: (_) {
+                    final p = _drag ?? at;
+                    final onLeft = p.dx + ZenoLauncher.size / 2 < box.width / 2;
+                    ZenoLauncherPrefs.savePosition((p.dy / box.height).clamp(0.0, 1.0), onLeft);
+                    setState(() => _drag = null);
+                  },
+                  child: AnimatedBuilder(
+                    animation: _press,
+                    builder: (_, child) => Transform.scale(scale: 1 - 0.08 * _press.value, child: child),
+                    child: _LauncherOrb(spotlight: spotlight),
                   ),
                 ),
-          ),
-        );
-      },
+              ),
+            ),
+      ),
     );
   }
 }
 
 /// Zeno in a turning ring of its colours, a counter-turning dashed orbit,
-/// a soft halo that breathes, and a small microphone: tap to talk.
+/// a soft halo that breathes, and a small microphone.
 class _LauncherOrb extends StatefulWidget {
   const _LauncherOrb({required this.spotlight});
 

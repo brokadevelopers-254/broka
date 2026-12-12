@@ -40,6 +40,7 @@ import 'package:broka/services/api_service.dart';
 import 'package:broka/services/broka_tts.dart';
 import 'package:broka/services/deepgram_stt_service.dart';
 import 'package:broka/services/realtime_stt.dart';
+import 'package:broka/services/zeno_chat_store.dart';
 import 'package:broka/services/zeno_voice_controller.dart';
 
 import 'support/fake_api.dart';
@@ -806,8 +807,41 @@ void main() {
 
   group("Zeno's orb", () {
     final orb = find.byKey(const Key('zeno-launcher'));
+    final selector = find.byKey(const Key('zeno-mode-selector'));
 
-    testWidgets('signed in, it is on the screen, and a tap opens voice', (tester) async {
+    // 2026-12-11: a tap asks - Voice Mode or Text Mode - instead of opening
+    // voice by itself, and the long press to the Zeno tab is gone.
+    testWidgets('signed in, it is on the screen, and a tap asks how - opening nothing yet', (tester) async {
+      ApiService.currentUserId = 'u1';
+      var voices = 0;
+      await tester.pumpWidget(app(voice: () {
+        voices++;
+        return DeepgramSttService(
+          microphone: MicrophoneSource(recorder: FakeRecorder()),
+          fetchToken: () async => 't',
+          connect: (_, __) => FakeSocket(),
+        );
+      }));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(orb, findsOneWidget);
+
+      await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 600));
+      expect(selector, findsOneWidget);
+      expect(find.text('How would you like to use Zeno?'), findsOneWidget);
+      expect(find.text('Get help in the way you prefer.'), findsOneWidget);
+      expect(find.text('Voice Mode'), findsOneWidget);
+      expect(find.text('Speak naturally with Zeno'), findsOneWidget);
+      expect(find.text('Text Mode'), findsOneWidget);
+      expect(find.text('Type your question or request'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(session.isActive, isFalse, reason: 'the tap no longer starts voice');
+      expect(voices, 0, reason: 'no speech provider made, so no microphone asked for');
+      expect(find.text('Home'), findsOneWidget, reason: 'over the screen, not a route');
+      expect(find.textContaining('route /zeno'), findsNothing);
+    });
+
+    testWidgets('Voice Mode: the voice session, grown out of the orb, listening', (tester) async {
       ApiService.currentUserId = 'u1';
       final mic = FakeRecorder();
       await tester.pumpWidget(app(
@@ -818,26 +852,163 @@ void main() {
         ),
       ));
       await run(tester, const Duration(milliseconds: 600));
-      expect(orb, findsOneWidget);
-
+      final at = tester.getCenter(orb);
       await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const Key('zeno-mode-voice')));
       await run(tester, const Duration(milliseconds: 900));
       expect(session.isActive, isTrue);
       expect(session.expanded, isTrue);
+      expect(session.textMode, isFalse);
       expect(mic.running, isTrue, reason: 'listening');
+      expect(selector, findsNothing);
       expect(orb, findsNothing, reason: 'Zeno is open: the orb steps aside');
+      // Grown from where the orb was.
+      final size = tester.getSize(find.byType(MaterialApp));
+      expect(session.origin.x, closeTo(at.dx / size.width * 2 - 1, 0.01));
+      expect(session.origin.y, closeTo(at.dy / size.height * 2 - 1, 0.01));
       session.end();
       await letTeardownFinish(tester);
     });
 
-    testWidgets('held, it opens the typed conversation', (tester) async {
+    testWidgets('Text Mode: the panel over this screen - nothing pushed, no microphone', (tester) async {
+      ApiService.currentUserId = 'u1';
+      var voices = 0;
+      await tester.pumpWidget(app(voice: () {
+        voices++;
+        return DeepgramSttService(
+          microphone: MicrophoneSource(recorder: FakeRecorder()),
+          fetchToken: () async => 't',
+          connect: (_, __) => FakeSocket(),
+        );
+      }));
+      await run(tester, const Duration(milliseconds: 600));
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      final before = session.routes.top;
+      await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const Key('zeno-mode-text')));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(session.chatting, isTrue);
+      expect(session.textMode, isTrue);
+      expect(find.byKey(const Key('zeno-text-chat')), findsOneWidget);
+      expect(find.text('Ask Zeno anything…'), findsOneWidget);
+      expect(identical(session.routes.top, before), isTrue, reason: 'no route pushed');
+      expect(nav.canPop(), isFalse);
+      expect(find.text('Home'), findsOneWidget, reason: 'the screen underneath is still there');
+      expect(voices, 0);
+      expect(session.voice, isNull, reason: 'Text Mode makes no voice controller at all');
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets('Cancel puts the question away, and so does back - the screen stays', (tester) async {
+      ApiService.currentUserId = 'u1';
+      await tester.pumpWidget(app());
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      nav.pushNamed('/inbox');
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const Key('zeno-mode-cancel')));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(selector, findsNothing);
+      expect(session.isActive, isFalse);
+      expect(orb, findsOneWidget);
+
+      await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 600));
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await run(tester, const Duration(milliseconds: 600));
+      expect(selector, findsNothing);
+      expect(find.text('route /inbox '), findsOneWidget, reason: 'back closed the question, not the inbox');
+      expect(session.isActive, isFalse);
+    });
+
+    testWidgets('held, it no longer opens the Zeno tab: it says what it is, and a tap does the rest', (tester) async {
       ApiService.currentUserId = 'u1';
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 600));
       await tester.longPress(orb);
       await run(tester, const Duration(milliseconds: 600));
-      expect(find.text('route /zeno '), findsOneWidget);
-      expect(orb, findsNothing, reason: 'the Zeno tab has its own microphone');
+      expect(find.textContaining('route /zeno'), findsNothing, reason: 'no hidden way into the Zeno tab');
+      expect(find.text('Ask Zeno'), findsOneWidget, reason: 'its tooltip');
+      expect(session.isActive, isFalse);
+      await run(tester, const Duration(seconds: 2));
+      await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 600));
+      expect(selector, findsOneWidget);
+    });
+
+    testWidgets("the question shows what is left of today's voice", (tester) async {
+      ApiService.currentUserId = 'u1';
+      setFakeRoute((uri) => uri.path == '/premium/me'
+          ? {
+              'enabled': true,
+              'plan': null,
+              'usage': {
+                'voice_requests': {
+                  'allowance': 10, 'used': 2, 'left': 8, 'per': 'day',
+                  'renews_at': DateTime.now().toUtc().add(const Duration(hours: 5)).toIso8601String().replaceAll('Z', ''),
+                },
+              },
+              'trial': {'voice_requests': 8},
+            }
+          : null);
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 600));
+      expect(find.text('8 of 10 left today'), findsOneWidget);
+    });
+
+    testWidgets("today's voice used: Voice Mode says when it renews and opens no microphone; Text Mode works",
+        (tester) async {
+      ApiService.currentUserId = 'u1';
+      setFakeRoute((uri) {
+        if (uri.path == '/premium/me') {
+          return {
+            'enabled': true,
+            'plan': null,
+            'usage': {
+              'voice_requests': {
+                'allowance': 10, 'used': 10, 'left': 0, 'per': 'day',
+                'renews_at': DateTime.now().toUtc().add(const Duration(hours: 5)).toIso8601String().replaceAll('Z', ''),
+              },
+            },
+          };
+        }
+        if (uri.path == '/zeno/assistant/turn') return {'reply': 'Typed, and answered.', 'action': null};
+        return null;
+      });
+      var voices = 0;
+      await tester.pumpWidget(app(voice: () {
+        voices++;
+        return DeepgramSttService(
+          microphone: MicrophoneSource(recorder: FakeRecorder()),
+          fetchToken: () async => 't',
+          connect: (_, __) => FakeSocket(),
+        );
+      }));
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(orb);
+      await run(tester, const Duration(milliseconds: 600));
+      expect(find.text('Used for today · renews at midnight'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('zeno-mode-voice')));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(find.byKey(const Key('zeno-mode-used-up')), findsOneWidget);
+      expect(find.textContaining('voice renews at midnight'), findsOneWidget);
+      expect(session.isActive, isFalse);
+      expect(voices, 0, reason: 'a microphone that could only be refused is not opened');
+
+      await tester.tap(find.byKey(const Key('zeno-mode-text')));
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.enterText(find.byKey(const Key('zeno-text-field')), 'a phone under 20K');
+      await tester.tap(find.byKey(const Key('zeno-text-send')));
+      await run(tester, const Duration(seconds: 3));
+      expect(find.text('Typed, and answered.'), findsOneWidget);
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
     });
 
     testWidgets('not when signed out, over sign-in or a call, over a dialog - or switched off', (tester) async {
@@ -888,7 +1059,7 @@ void main() {
       expect(ZenoLauncherPrefs.enabled.value, isTrue);
     });
 
-    testWidgets('dragged across, it stays on the side it was put', (tester) async {
+    testWidgets('dragged across, it stays on the side it was put - and the drag opens nothing', (tester) async {
       ApiService.currentUserId = 'u1';
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 600));
@@ -897,8 +1068,403 @@ void main() {
       await tester.drag(orb, Offset(-width * 0.8, -60));
       await run(tester, const Duration(milliseconds: 800));
       expect(tester.getCenter(orb).dx, lessThan(width / 2));
+      expect(selector, findsNothing, reason: 'moving it is not asking it anything');
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('zeno_launcher_left'), isTrue);
     });
   });
+
+  // ── Text Mode (2026-12-11) ────────────────────────────────────────────────
+
+  group('Text Mode', () {
+    final panel = find.byKey(const Key('zeno-text-chat'));
+    final field = find.byKey(const Key('zeno-text-field'));
+
+    Future<void> openText(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('zeno-launcher')));
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const Key('zeno-mode-text')));
+      await run(tester, const Duration(milliseconds: 600));
+    }
+
+    Future<void> type(WidgetTester tester, String text, {Duration then = const Duration(seconds: 3)}) async {
+      await tester.enterText(field, text);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('zeno-text-send')));
+      await run(tester, then);
+    }
+
+    List<Map> turns() => [
+          for (final r in fakeRequests)
+            if (r.uri.path == '/zeno/assistant/turn') r.json as Map,
+        ];
+
+    testWidgets('no microphone: no permission asked for, no speech connection opened', (tester) async {
+      ApiService.currentUserId = 'u1';
+      setFakeRoute((uri) => uri.path == '/zeno/assistant/turn' ? {'reply': 'Hi! How can I help?', 'action': null} : null);
+      final mic = _CountingRecorder();
+      var connections = 0;
+      var voices = 0;
+      await tester.pumpWidget(app(voice: () {
+        voices++;
+        return DeepgramSttService(
+          microphone: MicrophoneSource(recorder: mic),
+          fetchToken: () async => 't',
+          connect: (_, __) {
+            connections++;
+            return FakeSocket();
+          },
+        );
+      }));
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      await type(tester, 'hello zeno');
+      expect(find.text('Hi! How can I help?'), findsOneWidget);
+      expect(voices, 0, reason: 'no speech provider is made for Text Mode');
+      expect(mic.permissionAsks, 0, reason: 'so the microphone permission is never asked for');
+      expect(mic.startCount, 0);
+      expect(connections, 0);
+      expect(session.voice, isNull);
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets("a typed turn is the assistant's own: POST /zeno/assistant/turn, as text, in its conversation",
+        (tester) async {
+      ApiService.currentUserId = 'u1';
+      setFakeRoute((uri) => uri.path == '/zeno/assistant/turn'
+          ? {'reply': 'About 850K to 950K.', 'action': null, 'suggestions': ['Find me one', 'Is that fair?']}
+          : null);
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      await type(tester, "what's a fair price for a 2014 axio");
+      final body = turns().single;
+      expect(body['message'], "what's a fair price for a 2014 axio");
+      expect(body['mode'], 'text', reason: 'never one of the day\'s voice requests');
+      expect(body['conversation_mode'], 'assistant');
+      expect(find.text("what's a fair price for a 2014 axio"), findsOneWidget);
+      expect(find.text('About 850K to 950K.'), findsOneWidget);
+      // Zeno's replies to tap, sent as if typed.
+      await tester.tap(find.text('Find me one'));
+      await run(tester, const Duration(seconds: 3));
+      expect(turns().last['message'], 'Find me one');
+      expect((turns().last['history'] as List).map((h) => (h as Map)['content']),
+          containsAll(["what's a fair price for a 2014 axio", 'About 850K to 950K.']));
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets('the saved conversation is picked up, and what is said is saved with it', (tester) async {
+      ApiService.currentUserId = 'u1';
+      await ZenoChatStore.save(
+        'assistant',
+        ZenoConversation(
+          turns: const [
+            ZenoStoredTurn(role: 'user', content: 'show me sofas'),
+            ZenoStoredTurn(role: 'broker', content: 'Here are some sofas near you.'),
+          ],
+          history: const [
+            {'role': 'user', 'content': 'show me sofas'},
+            {'role': 'assistant', 'content': 'Here are some sofas near you.'},
+          ],
+          savedAt: DateTime.now().toUtc(),
+        ),
+      );
+      setFakeRoute((uri) => uri.path == '/zeno/assistant/turn' ? {'reply': 'A grey one, then.', 'action': null} : null);
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      expect(find.text('show me sofas'), findsOneWidget);
+      expect(find.text('Here are some sofas near you.'), findsOneWidget);
+      await type(tester, 'something grey');
+      expect((turns().single['history'] as List).map((h) => (h as Map)['content']),
+          containsAll(['show me sofas', 'Here are some sofas near you.']),
+          reason: 'the same conversation, carried on');
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      final saved = await tester.runAsync(() => ZenoChatStore.load('assistant'));
+      expect(saved!.turns.map((t) => t.content),
+          containsAllInOrder(['show me sofas', 'Here are some sofas near you.', 'something grey', 'A grey one, then.']));
+    });
+
+    testWidgets('minimised and closed, the screen underneath is exactly where it was', (tester) async {
+      ApiService.currentUserId = 'u1';
+      setFakeRoute((uri) => uri.path == '/zeno/assistant/turn' ? {'reply': 'Sure thing.', 'action': null} : null);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      _Feed.builds = 0;
+      await tester.pumpWidget(app(home: _Feed(controller: scroll)));
+      await run(tester, const Duration(milliseconds: 600));
+      scroll.jumpTo(1200);
+      await run(tester, const Duration(milliseconds: 100));
+
+      await openText(tester);
+      await type(tester, 'hi');
+      expect(panel, findsOneWidget);
+      // A tap on the screen above the panel puts it away into its pill.
+      await tester.tapAt(const Offset(20, 40));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(session.docked && session.textMode, isTrue);
+      expect(find.byKey(const Key('zeno-text-pill')), findsOneWidget);
+      expect(scroll.offset, 1200, reason: 'not scrolled by the tap that put the panel away');
+      // ...and back, with the conversation.
+      await tester.tap(find.byKey(const Key('zeno-text-pill')));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(find.text('Sure thing.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('zeno-text-close')));
+      await run(tester, const Duration(milliseconds: 600));
+      expect(session.isActive, isFalse);
+      expect(panel, findsNothing);
+      expect(scroll.offset, 1200);
+      expect(_Feed.builds, 1, reason: 'the screen was never rebuilt from scratch');
+      expect(find.text('Item 20'), findsOneWidget, reason: 'and shows what it showed');
+    });
+
+    testWidgets('back puts the panel away, not the screen under it', (tester) async {
+      ApiService.currentUserId = 'u1';
+      await tester.pumpWidget(app());
+      tester.state<NavigatorState>(find.byType(Navigator).first).pushNamed('/inbox');
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await run(tester, const Duration(milliseconds: 600));
+      expect(panel, findsNothing);
+      expect(session.docked && session.textMode, isTrue, reason: 'minimised, the conversation kept');
+      expect(find.text('route /inbox '), findsOneWidget, reason: 'still on the inbox');
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets('Zeno opening a screen puts the panel into its pill, out of the way', (tester) async {
+      ApiService.currentUserId = 'u1';
+      setFakeRoute((uri) => uri.path == '/zeno/assistant/turn'
+          ? {'reply': 'Opening your inbox.', 'action': {'type': 'NAVIGATE', 'destination': 'inbox'}}
+          : null);
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      await type(tester, 'open my inbox');
+      expect(find.text('route /inbox '), findsOneWidget, reason: 'through the action runner');
+      expect(panel, findsNothing);
+      expect(session.docked && session.textMode, isTrue);
+      expect(find.byKey(const Key('zeno-text-pill')), findsOneWidget);
+      expect(find.text('Opening your inbox.'), findsOneWidget, reason: "the pill says what Zeno did");
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets('a call waits for its Call button in the panel, as everywhere', (tester) async {
+      ApiService.currentUserId = 'u1';
+      setFakeRoute((uri) {
+        if (uri.path == '/zeno/assistant/turn') {
+          return {
+            'reply': 'Calling Jane - just confirm.',
+            'action': {
+              'type': 'CALL', 'contact': 'jane', 'call_type': 'audio', 'requires_confirmation': true,
+              'target': {
+                'listing_id': 'listing-9', 'listing_name': 'Toyota Axio 2014', 'peer_id': 'seller-9',
+                'peer_name': 'Jane Wanjiru', 'role': 'buyer', 'buyer_id': 'me',
+              },
+            },
+          };
+        }
+        if (uri.path == '/calls/initiate') return {'room_id': 'room-1', 'call_token': 'call-tok'};
+        return null;
+      });
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      await type(tester, 'call jane', then: const Duration(seconds: 5));
+      expect(find.text('Call Jane Wanjiru?'), findsOneWidget);
+      expect(fakeRequests.where((r) => r.uri.path == '/calls/initiate'), isEmpty, reason: 'no call without a tap');
+      await tester.tap(find.text('Call'));
+      await run(tester, const Duration(seconds: 1));
+      expect(fakeRequests.where((r) => r.uri.path == '/calls/initiate'), hasLength(1));
+      expect(find.textContaining('route /voip-call'), findsOneWidget);
+      expect(session.isActive, isFalse);
+    });
+
+    testWidgets("today's voice used mid-conversation: it says when it renews, and Text Mode carries on", (tester) async {
+      ApiService.currentUserId = 'u1';
+      var turn = 0;
+      setFakeRoute((uri) {
+        if (uri.path != '/zeno/assistant/turn') return null;
+        turn++;
+        // The spoken turn is refused for the day's voice; the typed one
+        // after it is answered - typing is never counted.
+        return turn == 1
+            ? const FakeResponse({
+                'detail': {
+                  'code': 'ALLOWANCE_USED', 'feature': 'voice_requests', 'plan': null, 'upgrade_to': 'plus',
+                  'message': "You've used today's 10 free voice requests. They renew at midnight, and typing "
+                      'to Zeno stays free until then - or BROKA Plus gives you 15 a day, from KES 199.',
+                },
+              }, statusCode: 402)
+            : {'reply': 'Here are phones under 20K.', 'action': null};
+      });
+      late FakeSocket socket;
+      final mic = FakeRecorder();
+      await tester.pumpWidget(app(voice: () => DeepgramSttService(
+            microphone: MicrophoneSource(recorder: mic),
+            fetchToken: () async => 't',
+            connect: (_, __) => socket = FakeSocket(),
+          )));
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const Key('zeno-launcher')));
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const Key('zeno-mode-voice')));
+      await run(tester, const Duration(milliseconds: 900));
+      socket.emit(deepgramResults('find me a phone under 20K', isFinal: true, speechFinal: true));
+      await run(tester, const Duration(seconds: 2));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await run(tester, const Duration(milliseconds: 600));
+
+      expect(find.textContaining('They renew at midnight'), findsOneWidget);
+      expect(find.text('Voice renews at midnight'), findsOneWidget);
+      expect(mic.running, isFalse, reason: 'every further sentence would be refused');
+      expect(session.expanded, isTrue, reason: 'the full view stays to say so');
+      expect(tester.widget<Opacity>(find.descendant(
+              of: find.byKey(const Key('zeno-voice-pause')), matching: find.byType(Opacity)).first).opacity,
+          lessThan(1), reason: 'Resume rests until midnight');
+      expect(find.text('Resume'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('zeno-voice-text-mode')));
+      await run(tester, const Duration(seconds: 1));
+      expect(session.chatting && session.textMode, isTrue);
+      expect(tester.widget<TextField>(field).controller!.text, 'find me a phone under 20K',
+          reason: 'what was said is ready to send, not to be said again');
+      await tester.tap(find.byKey(const Key('zeno-text-send')));
+      await run(tester, const Duration(seconds: 3));
+      expect(turns().last['mode'], 'text');
+      expect(turns().last['message'], 'find me a phone under 20K');
+      expect(find.text('Here are phones under 20K.'), findsOneWidget);
+      expect(mic.startCount, 1, reason: 'no microphone opened for the typed turn');
+      session.end();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets('stepping out of the app leaves Text Mode as it was - it has no microphone to stop', (tester) async {
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      ApiService.currentUserId = 'u1';
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      await tester.enterText(field, 'the seller said 0712');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await run(tester, const Duration(milliseconds: 300));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await run(tester, const Duration(milliseconds: 300));
+      expect(session.chatting, isTrue);
+      expect(tester.widget<TextField>(field).controller!.text, 'the seller said 0712', reason: 'nothing typed is lost');
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets("a reply that never came: Try again sends it once more", (tester) async {
+      ApiService.currentUserId = 'u1';
+      var attempt = 0;
+      setFakeRoute((uri) {
+        if (uri.path != '/zeno/assistant/turn') return null;
+        attempt++;
+        return attempt == 1 ? const FakeResponse.error() : {'reply': 'There you are.', 'action': null};
+      });
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      await openText(tester);
+      await type(tester, 'hello?');
+      expect(find.textContaining("couldn't reach Zeno"), findsOneWidget);
+      await tester.tap(find.byKey(const Key('zeno-text-retry')));
+      await run(tester, const Duration(seconds: 3));
+      expect(find.text('There you are.'), findsOneWidget);
+      expect(find.text('hello?'), findsOneWidget, reason: 'asked once on screen, not twice');
+      expect(find.textContaining("couldn't reach Zeno"), findsNothing);
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets('fits a 320dp phone at 1.3x text, keyboard up', (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      ApiService.currentUserId = 'u1';
+      setFakeRoute((uri) => uri.path == '/zeno/assistant/turn'
+          ? {'reply': 'Here is a long answer, the kind that wraps over several lines of a narrow phone.', 'action': null}
+          : null);
+      // The keyboard up: 260 of the 568 points.
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(
+            size: Size(320, 568), textScaler: TextScaler.linear(1.3), viewInsets: EdgeInsets.only(bottom: 260)),
+        child: app(),
+      ));
+      await run(tester, const Duration(milliseconds: 600));
+      session.startText();
+      await run(tester, const Duration(milliseconds: 600));
+      await type(tester, 'a question');
+      expect(tester.takeException(), isNull);
+      final composer = tester.getRect(field);
+      expect(composer.bottom, lessThanOrEqualTo(568 - 260), reason: 'the composer sits above the keyboard');
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+
+    testWidgets('on a tablet the panel keeps a phone-like width', (tester) async {
+      tester.view.physicalSize = const Size(1600, 2560);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+      ApiService.currentUserId = 'u1';
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      session.startText();
+      await run(tester, const Duration(milliseconds: 600));
+      final rect = tester.getRect(panel);
+      expect(rect.width, lessThanOrEqualTo(560));
+      expect(rect.center.dx, closeTo(400, 1), reason: 'centred');
+      expect(rect.height, closeTo(1280 * 0.72, 2), reason: 'about three quarters of the height');
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
+    });
+  });
+}
+
+/// A recorder that counts the permission prompts it would have shown.
+class _CountingRecorder extends FakeRecorder {
+  int permissionAsks = 0;
+
+  @override
+  Future<bool> hasPermission({bool request = true}) async {
+    permissionAsks++;
+    return super.hasPermission(request: request);
+  }
+}
+
+/// A long list, scrolled: the screen Text Mode must leave where it was.
+class _Feed extends StatefulWidget {
+  const _Feed({required this.controller});
+
+  final ScrollController controller;
+  static int builds = 0;
+
+  @override
+  State<_Feed> createState() => _FeedState();
+}
+
+class _FeedState extends State<_Feed> {
+  @override
+  void initState() {
+    super.initState();
+    _Feed.builds++;
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: ListView.builder(
+          controller: widget.controller,
+          itemCount: 200,
+          itemExtent: 60,
+          itemBuilder: (_, i) => Text('Item $i'),
+        ),
+      );
 }
