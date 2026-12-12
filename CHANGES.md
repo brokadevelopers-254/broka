@@ -1,3 +1,24 @@
+# Zeno starts the conversation, and voice errors keep their internals to themselves (2026-12-13)
+
+Asked for, from the phone: instead of fixed suggestions, Zeno opens the
+conversation itself, specific to the screen, in Text Mode and voice mode, in
+words that keep the user talking and need only a short answer; and no internal
+detail such as "ASSEMBLYAI_HANDSHAKE_TIMEOUT" on screen.
+
+- **Zeno speaks first** (`zeno_screen_help.dart`, `ZenoSession._greet`): one short
+  question - on Home, what they are shopping for; on Escrow Services, "are you
+  buying or selling?", which the written walkthrough answers, with short replies
+  to tap; elsewhere a time-of-day greeting that ends with a question (all of
+  `zeno_greetings.dart` now do). Said aloud in voice mode unless muted. It is the
+  first line of the history the next turn sends, so "a phone" is an answer; not
+  saved on its own. The card of four fixed suggestions is gone.
+- **Replies that keep it going**: the assistant prompt now asks for one easy
+  question at the end, answerable in a word or two, and to read a short message
+  as the answer to Zeno's opening question.
+- **Voice errors**: the failure code is no longer drawn under the message; it is
+  written to the device log when the failure happens.
+- **Not verified**: on a phone, or with a real model and real speech.
+
 # Zeno knows when it is on Home or Escrow Services (2026-12-13)
 
 Asked for: Zeno opened from Home helps find something to buy, opened from

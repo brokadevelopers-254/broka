@@ -158,9 +158,11 @@ class ZenoVoiceController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   /// What failed, as a short code - "ASSEMBLYAI_HANDSHAKE_FAILED" (the
-  /// provider answered and refused) against "DEEPGRAM_NETWORK_UNREACHABLE" -
-  /// shown small under the error. Diagnostics are printed in debug builds
-  /// only, so on a release phone this is the one trace of why.
+  /// provider answered and refused) against "DEEPGRAM_NETWORK_UNREACHABLE".
+  /// For logs and support, never the screen (2026-12-13): it was shown
+  /// under the error, and named the speech provider and an internal stage
+  /// to every user whose voice did not connect. It is written to the
+  /// device log when the failure happens (_failWith).
   String? get errorReference => _errorReference;
 
   /// Whether the card should be mounted at all.
@@ -596,6 +598,8 @@ class ZenoVoiceController extends ChangeNotifier {
     _stopStallWatch();
     _errorMessage = _messageFor(e.failure);
     _errorReference = referenceFor(e);
+    // Kept out of the UI, so here: on a release phone, the trace of why.
+    debugPrint('[voice] failed: ${e.failure.name} ($_errorReference)');
     _interim = '';
     _level = 0;
     _set(VoiceSessionState.error);
