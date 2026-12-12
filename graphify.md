@@ -1665,6 +1665,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `zeno_intro.dart` — Zeno introducing itself to a new user - as a conversation (2026-10-10).
 - `zeno_session.dart` — Zeno, staying with the user from screen to screen.
 - `zeno_tour.dart` — Zeno showing a new user around BROKA (2026-10-09).
+- `zeno_voice_sound.dart` — Whether Zeno speaks its replies in voice mode (2026-12-13).
 
 ### `flutter_app/lib/core/`
 
@@ -2144,7 +2145,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Zeno's voice screen as a glass sphere, Text Mode as a floating bar, greetings that change, and voice turns that are not refused early (2026…
+- `CHANGES.md` — Voice mode closer to the reference: a dark glass sphere that floats, sans-serif words, and Zeno's voice on (2026-12-13)
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
