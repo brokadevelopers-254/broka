@@ -13,14 +13,13 @@ THE RULE
    listing was sold (`reviews.store_id`). Unambiguous, and the only case
    where a store is genuinely named by the data.
 
-2. A chat-only review has no deal and therefore no listing. Since
-   2026-10-22 no new one can be written (reviews/service.py: a deal is
-   what proves the buyer dealt with the seller), but the rows posted
-   before that are real and stay readable. Such a row belongs to the
-   seller's shop when the seller has exactly one live store: one owner,
-   one shop, no ambiguity. A seller with two shops gets no such
-   attribution, because picking one would be a guess, and the review
-   stays on the person's profile where it already lives.
+2. A chat-only review - from a conversation where the seller answered,
+   with no deal (reviews/service.py; none could be written from
+   2026-10-22 to 2026-12-14) - has no deal and therefore no listing.
+   Such a row belongs to the seller's shop when the seller has exactly
+   one live store: one owner, one shop, no ambiguity. A seller with two
+   shops gets no such attribution, because picking one would be a guess,
+   and the review stays on the person's profile where it already lives.
 
    A review of a personal listing (a deal with no store) also has no
    `store_id`, but it is not a chat review and must NOT join the owner's

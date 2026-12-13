@@ -210,8 +210,8 @@ export function StoreDetails({
               <div className={`card ${styles.detailsCard}`}>
                 <p className={styles.strongLine}>No reviews yet</p>
                 <p className={styles.mutedLine}>
-                  Reviews come from buyers who had a deal on this store&apos;s products. They are written in
-                  the BROKA app, and yours will help the next buyer.
+                  Reviews come from buyers who had a deal on this store&apos;s products, or a chat the store
+                  answered. They are written in the BROKA app, and yours will help the next buyer.
                 </p>
               </div>
             ) : (
@@ -272,7 +272,8 @@ export function StoreDetails({
                   </p>
                 )}
                 <p className={styles.reviewsNote}>
-                  Reviews are written in the BROKA app by buyers who had a deal on this store&apos;s products.
+                  Reviews are written in the BROKA app by buyers who had a deal on this store&apos;s products, or a
+                  chat the store answered.
                 </p>
               </>
             )}

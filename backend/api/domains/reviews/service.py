@@ -1,14 +1,28 @@
-"""Reviews Service v4.0
+"""Reviews Service v5.0
 
 A review is a buyer's word on a seller - and, when the product was sold
-through a store, on that store too. It is a record of a deal that happened,
-not an opinion anyone may post.
+through a store, on that store too. It is the account of someone who dealt
+with the seller, not an opinion anyone may post.
 
-WHO MAY REVIEW: only the buyer of a deal with the seller, one review per
-deal. A Deal row exists only when the two sides reached one in the app, so
-it is the proof that they actually dealt. A conversation alone is not: any
-account can open a chat and post a comment, which is exactly the random
-review this rule exists to stop (until 2026-10-22 a chat was enough).
+WHO MAY REVIEW (2026-12-14):
+  * the buyer of a deal with the seller, one review per deal; or
+  * a buyer who has had a conversation with the seller and has no deal
+    with them: once per seller.
+
+From 2026-10-22 only a deal counted. That rule was written for a BROKA
+where buyers paid through the app, so a Deal row marked every real sale;
+with payments outside the app, nothing creates one, and no buyer could
+review anyone. A conversation counts again, but only a real one: in one
+thread - about one of the seller's listings, or with their shop - the buyer
+wrote and the seller answered (_conversations). Before 2026-10-22 one
+message from the buyer was enough, so any account could say "hi" and post
+a comment: the random review the deal rule was there to stop. A seller who
+never answered has not dealt with that buyer.
+
+A conversation review names no deal and no store (reviews.deal_id and
+store_id NULL). It is about the person; it is the shop's too only when the
+seller runs exactly one live store (stores/review_scope.py), which is why
+a store's page offers one only then.
 
 WHY NOT "COMPLETED": BROKA holds no money while buyers pay sellers
 directly, so a deal never reaches released here and requiring it meant
@@ -30,13 +44,15 @@ the only way a review leaves the record.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Optional
 from fastapi import HTTPException
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from api.database import Review, Deal, DealStatus, Listing, User
+from api.database import Review, Deal, DealStatus, Listing, NegotiationMessage, User
 from api.models.store import Store
 from api.core.events import publish, ReviewSubmitted
 from api.core.audit import record_audit
@@ -50,10 +66,13 @@ logger = logging.getLogger(__name__)
 NOT_A_PURCHASE = (DealStatus.cancelled, DealStatus.refunded)
 REVIEWABLE_STATUSES = tuple(s for s in DealStatus if s not in NOT_A_PURCHASE)
 
-# Prefix older app builds used for a chat-only "deal". Reads nothing any
-# more, but a request still carrying one gets a plain answer instead of a
-# 404 that looks like a broken screen.
+# A conversation is offered to the app as a reviewable "deal" whose id is
+# this prefix and the seller's id, so every installed build - the ones from
+# before 2026-10-22 too - reviews it through the screen it already has.
 CHAT_REVIEW_PREFIX = "chat:"
+
+# What a conversation's entry says it is, in my_reviewable_deals' "status".
+CONVERSATION = "conversation"
 
 # One limit for every surface that writes or displays a review comment.
 # The API schema enforces it before the body reaches here; this check is
@@ -83,9 +102,8 @@ class ReviewService:
                 detail=f"A review comment can be at most {MAX_REVIEW_COMMENT} characters",
             )
         if deal_id.startswith(CHAT_REVIEW_PREFIX):
-            raise HTTPException(
-                status_code=403,
-                detail="A review needs a deal. Open the deal you had with this seller to rate it.")
+            return await self._submit_conversation_review(
+                deal_id[len(CHAT_REVIEW_PREFIX):], reviewer_id, rating, text)
 
         # Validate deal access
         r = await self.db.execute(select(Deal).where(Deal.id == deal_id))
@@ -149,11 +167,176 @@ class ReviewService:
             comment=text,
         ))
 
-    async def _save(self, review: Review) -> dict:
+    async def _submit_conversation_review(
+        self, seller_id: str, reviewer_id: str, rating: int, text: str,
+    ) -> dict:
+        """A review of a seller the reviewer has had a conversation with and
+        has no deal with: once per seller (uq_reviews_seller_reviewer_nodeal)."""
+        if not seller_id or seller_id == reviewer_id:
+            raise HTTPException(status_code=403, detail="You can't review yourself")
+        if await self.db.get(User, seller_id) is None:
+            raise HTTPException(status_code=404, detail="Seller not found")
+        if await self._reviewed_without_deal(seller_id, reviewer_id):
+            raise HTTPException(status_code=409, detail="You have already reviewed this seller")
+        # One buyer, one say about a seller: with a deal, it is the deal
+        # that is reviewed. A conversation review on top would count the
+        # same buyer twice in the seller's average.
+        if await self._dealt_with(reviewer_id, seller_id):
+            raise HTTPException(
+                status_code=409,
+                detail="You have a deal with this seller - review it from that deal")
+        if seller_id not in await self._conversations(reviewer_id, seller_id=seller_id):
+            raise HTTPException(
+                status_code=403,
+                detail="You can review a seller once you've talked with them in BROKA "
+                       "and they've answered you")
+        return await self._save(Review(
+            deal_id=None,
+            reviewer_id=reviewer_id,
+            seller_id=seller_id,
+            store_id=None,
+            rating=rating,
+            comment=text,
+        ), duplicate="You have already reviewed this seller")
+
+    async def _reviewed_without_deal(self, seller_id: str, reviewer_id: str) -> bool:
+        r = await self.db.execute(select(Review.id).where(
+            Review.seller_id == seller_id, Review.reviewer_id == reviewer_id,
+            Review.deal_id.is_(None)))
+        return r.first() is not None
+
+    async def _dealt_with(self, buyer_id: str, seller_id: str) -> bool:
+        """The buyer has a deal with the seller that is theirs to review, or
+        has reviewed one: their review of this seller is the deal's."""
+        reviewed = exists(select(Review.id).where(
+            Review.deal_id == Deal.id, Review.reviewer_id == buyer_id))
+        r = await self.db.execute(select(Deal.id).where(
+            Deal.buyer_id == buyer_id,
+            Deal.seller_id == seller_id,
+            or_(Deal.status.in_(REVIEWABLE_STATUSES), reviewed),
+        ).limit(1))
+        return r.first() is not None
+
+    async def _conversations(
+        self, buyer_id: str, *, seller_id: Optional[str] = None,
+    ) -> dict[str, tuple[str, Optional[datetime]]]:
+        """The sellers [buyer_id] has had a conversation with - optionally
+        only [seller_id] - each with what it was about and when the buyer
+        last wrote: {seller_id: (listing or shop name, time)}.
+
+        A conversation is one thread - about one of the seller's listings,
+        or with their shop - where the buyer wrote and the seller wrote back:
+        direct messages, messages through Zeno, a photo or a voice note, any
+        of them. Zeno's own lines are not the seller's (sender "broker"). A
+        stranger's single "hi" is not a conversation, so it earns no review.
+        """
+        answer = aliased(NegotiationMessage)
+        found: dict[str, tuple[str, Optional[datetime]]] = {}
+
+        # visibility-ok: selects listing names and times, and tests that the seller wrote back; no content is read
+        on_listings = (
+            select(Listing.seller_id, Listing.name, NegotiationMessage.created_at)
+            .join(Listing, Listing.id == NegotiationMessage.listing_id)
+            .where(
+                NegotiationMessage.buyer_id == buyer_id,
+                NegotiationMessage.sender_id == buyer_id,
+                Listing.seller_id != buyer_id,
+                exists(select(answer.id).where(
+                    answer.listing_id == NegotiationMessage.listing_id,
+                    answer.buyer_id == buyer_id,
+                    answer.sender_id == Listing.seller_id,
+                )),
+            )
+        )
+        # A shop's own thread: no listing, the shop's owner answering.
+        # visibility-ok: selects shop names and times, and tests that the owner wrote back; no content is read
+        with_shops = (
+            select(Store.owner_id, Store.name, NegotiationMessage.created_at)
+            .join(Store, Store.id == NegotiationMessage.store_id)
+            .where(
+                NegotiationMessage.listing_id.is_(None),
+                NegotiationMessage.buyer_id == buyer_id,
+                NegotiationMessage.sender_id == buyer_id,
+                Store.owner_id != buyer_id,
+                exists(select(answer.id).where(
+                    answer.store_id == NegotiationMessage.store_id,
+                    answer.listing_id.is_(None),
+                    answer.buyer_id == buyer_id,
+                    answer.sender_id == Store.owner_id,
+                )),
+            )
+        )
+        if seller_id:
+            on_listings = on_listings.where(Listing.seller_id == seller_id)
+            with_shops = with_shops.where(Store.owner_id == seller_id)
+        for q in (on_listings, with_shops):
+            rows = (await self.db.execute(
+                q.order_by(NegotiationMessage.created_at.desc()).limit(500))).all()
+            for sid, name, at in rows:
+                if not sid:
+                    continue
+                known = found.get(sid)
+                # The newest conversation names what it was about.
+                if known is None or (at is not None and (known[1] is None or at > known[1])):
+                    found[sid] = (name, at)
+        return found
+
+    async def _conversation_entries(
+        self, buyer_id: str, *, seller_id: Optional[str], dealt_with: set,
+    ) -> list[dict]:
+        """One reviewable entry per seller the buyer has had a conversation
+        with and has no deal with, newest first, in my_reviewable_deals'
+        shape - its deal id CHAT_REVIEW_PREFIX and the seller's id."""
+        talked = {
+            sid: about for sid, about in
+            (await self._conversations(buyer_id, seller_id=seller_id)).items()
+            if sid not in dealt_with
+        }
+        # A deal of theirs that is no longer in the answer above - one
+        # reviewed before it was cancelled is - still makes the deal the
+        # buyer's review of that seller.
+        for sid in list(talked):
+            if await self._dealt_with(buyer_id, sid):
+                talked.pop(sid)
+        if not talked:
+            return []
+        reviewed = {row[0] for row in (await self.db.execute(
+            select(Review.seller_id).where(
+                Review.reviewer_id == buyer_id, Review.deal_id.is_(None),
+                Review.seller_id.in_(talked)))).all()}
+        sellers = {uid: nickname or name for uid, name, nickname in (await self.db.execute(
+            select(User.id, User.name, User.nickname).where(User.id.in_(talked)))).all()}
+        newest_first = sorted(
+            talked.items(), key=lambda kv: kv[1][1] or datetime.min, reverse=True)
+        return [{
+            "deal_id": f"{CHAT_REVIEW_PREFIX}{sid}",
+            "seller_id": sid,
+            "seller_name": sellers.get(sid) or "Seller",
+            "listing_name": name or "Listing",
+            "store_id": None,
+            "store_name": None,
+            "agreed_price": None,
+            "status": CONVERSATION,
+            "created_at": at.isoformat() if at else None,
+            "completed_at": None,
+            "already_reviewed": sid in reviewed,
+        } for sid, (name, at) in newest_first]
+
+    async def _sole_store_of(self, owner_id: str) -> Optional[str]:
+        """The owner's store when they run exactly one live store - the shop a
+        review without a deal also belongs to (stores/review_scope.py)."""
+        ids = [row[0] for row in (await self.db.execute(
+            select(Store.id).where(Store.owner_id == owner_id, Store.deleted_at.is_(None))
+            .limit(2))).all()]
+        return ids[0] if len(ids) == 1 else None
+
+    async def _save(self, review: Review, *,
+                    duplicate: str = "You have already reviewed this deal") -> dict:
         seller_id, reviewer_id, deal_id = review.seller_id, review.reviewer_id, review.deal_id
         rating = review.rating
         store_id = review.store_id
-        # The check above is a courtesy; uq_reviews_deal_reviewer is the
+        # The check above is a courtesy; uq_reviews_deal_reviewer (and, for a
+        # review without a deal, uq_reviews_seller_reviewer_nodeal) is the
         # guard. Two submissions sent together (a double tap, two phones)
         # both pass the check, and the second insert fails here - at the
         # flush the rating average triggers, or at commit.
@@ -161,12 +344,13 @@ class ReviewService:
             self.db.add(review)
             await record_audit(
                 self.db, reviewer_id, "review_submitted", "review", "",
-                detail=f"deal_id={deal_id} seller_id={seller_id} rating={rating}",
+                detail=(f"deal_id={deal_id}" if deal_id else "basis=conversation")
+                + f" seller_id={seller_id} rating={rating}",
             )
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
-            raise HTTPException(status_code=409, detail="You have already reviewed this deal")
+            raise HTTPException(status_code=409, detail=duplicate)
         await self.db.refresh(review)
         public = self._review_dict(review)
         review_id = review.id
@@ -187,7 +371,14 @@ class ReviewService:
         # time the nightly pass happens to run - a seller who just earned a
         # bad review should see it before their next customer does. Failure
         # here must not fail the review: the rating is recomputed nightly
-        # regardless, and the buyer's words are already committed.
+        # regardless, and the buyer's words are already committed. A review
+        # without a deal is the shop's when its owner runs only that one.
+        if store_id is None and deal_id is None:
+            try:
+                store_id = await self._sole_store_of(seller_id)
+            except Exception as exc:  # noqa: BLE001 - never lose the review
+                await self.db.rollback()
+                logger.warning("[reviews] sole store lookup failed: %s", exc)
         if store_id:
             try:
                 from api.domains.stores.rating import refresh_store_rating
@@ -310,7 +501,33 @@ class ReviewService:
         the row here made a buyer who had reviewed a now-refunded deal look
         like a stranger to the seller and shop, and the UI offered them an
         ineligible state instead of "already reviewed".
+
+        After the deals, one entry per seller the buyer has had a
+        conversation with and no deal (_conversation_entries). Asked about a
+        shop, only its owner's, and only when that is the owner's one live
+        store: a review without a deal is that shop's then, and on any other
+        shop's page "Rate this store" would be a promise the review breaks.
         """
+        deals = await self._reviewable_deals(buyer_id, seller_id, store_id)
+        dealt_with = {d["seller_id"] for d in deals}
+        if store_id:
+            store = (await self.db.execute(
+                select(Store.owner_id).where(Store.id == store_id, Store.deleted_at.is_(None))
+            )).first()
+            if store is None or store.owner_id == buyer_id \
+                    or await self._sole_store_of(store.owner_id) != store_id:
+                return deals
+            chats = await self._conversation_entries(
+                buyer_id, seller_id=store.owner_id, dealt_with=dealt_with)
+        else:
+            chats = await self._conversation_entries(
+                buyer_id, seller_id=seller_id, dealt_with=dealt_with)
+        return deals + chats
+
+    async def _reviewable_deals(
+        self, buyer_id: str, seller_id: Optional[str], store_id: Optional[str],
+    ) -> list[dict]:
+        """my_reviewable_deals' deals, without the conversations."""
         reviewed_deal = exists(select(Review.id).where(
             Review.deal_id == Deal.id,
             Review.reviewer_id == buyer_id,

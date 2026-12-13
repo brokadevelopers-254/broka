@@ -223,6 +223,52 @@ void main() {
       expect(line, contains('Offer KES 20,000'), reason: 'the offer on the table, in the title');
     });
 
+    // 2026-12-14, asked from a phone: buyers never saw a way to review the
+    // seller. A chat the seller answered is enough now, and the room says so
+    // on one quiet line under the conversation, not only in the deal sheet.
+    testWidgets('a buyer the seller answered is told, under the conversation, they can review them',
+        (tester) async {
+      setFakeRoute((uri) {
+        final p = uri.path;
+        if (p == '/negotiate/listing-1/history') {
+          return [{'role': 'broker', 'content': 'Welcome back, Amina.', 'id': 'm1'}];
+        }
+        if (p.startsWith('/negotiate/deal-status')) return {'has_deal': false};
+        if (p == '/auth/user/seller-1') return {'id': 'seller-1', 'name': 'Xavier Bravin'};
+        if (p == '/reviews/my-deals') return {'deals': [_reviewableChat()]};
+        return null;
+      });
+      Object? reviewArgs;
+      final listing = Listing.fromJson({...fakeListingJson(1), 'listing_type': 'fixed', 'status': 'active'});
+      await tester.pumpWidget(MaterialApp(
+        onGenerateRoute: (s) => MaterialPageRoute(
+          settings: s.name == '/review'
+              ? s
+              : RouteSettings(name: s.name, arguments: {'listing': listing, 'role': 'buyer'}),
+          builder: (_) {
+            if (s.name != '/review') return const NegotiateScreen(animateBackground: false);
+            reviewArgs = s.arguments;
+            return const Scaffold(body: Text('review form'));
+          },
+        ),
+      ));
+      await _settle(tester);
+      final hint = find.byKey(const Key('negotiate-review-hint'));
+      expect(hint, findsOneWidget);
+      expect(find.descendant(of: hint, matching: find.text('You can review Xavier')), findsOneWidget);
+
+      await tester.tap(find.text('You can review Xavier'));
+      await _settle(tester);
+      expect(find.text('review form'), findsOneWidget);
+      expect((reviewArgs as Map)['deal_id'], 'chat:seller-1');
+    });
+
+    testWidgets('a buyer the seller never answered sees no review line', (tester) async {
+      await tester.pumpWidget(screen(const NegotiateScreen(animateBackground: false)));
+      await _settle(tester);
+      expect(find.byKey(const Key('negotiate-review-hint')), findsNothing);
+    });
+
     testWidgets('a buyer with a deal to review finds it in the deal sheet', (tester) async {
       setFakeRoute((uri) {
         final p = uri.path;
@@ -733,6 +779,14 @@ Map<String, dynamic> _reviewableDeal() => {
       'deal_id': 'deal-7', 'seller_id': 'seller-1', 'seller_name': 'Xavier Bravin',
       'listing_name': 'Test item 1', 'status': 'agreed', 'agreed_price': 1300,
       'created_at': '2026-11-10T10:00:00', 'already_reviewed': false,
+    };
+
+/// The buyer's chat with seller-1, which the seller answered: reviewable
+/// once, with no deal (GET /reviews/my-deals).
+Map<String, dynamic> _reviewableChat() => {
+      'deal_id': 'chat:seller-1', 'seller_id': 'seller-1', 'seller_name': 'Xavier Bravin',
+      'listing_name': 'Test item 1', 'status': 'conversation', 'agreed_price': null,
+      'created_at': '2026-12-10T10:00:00', 'already_reviewed': false,
     };
 
 void _smallPhone(WidgetTester tester) {

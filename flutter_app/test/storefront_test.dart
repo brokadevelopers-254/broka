@@ -433,8 +433,9 @@ void main() {
       expect(find.byKey(const Key('store-reviews-empty')), findsOneWidget);
       expect(find.text('No reviews yet'), findsOneWidget);
       // Reviews come from a deal, not a completed one: BROKA never learns
-      // that an outside payment landed (2026-10-22).
-      expect(find.textContaining('who had a deal with this store'), findsOneWidget);
+      // that an outside payment landed (2026-10-22) - or from a chat the
+      // store answered (2026-12-14).
+      expect(find.textContaining('who had a deal with this store, or a chat it answered'), findsOneWidget);
       expect(find.byKey(const Key('store-reviews-summary')), findsNothing);
       // No reply time either: nothing recent enough to publish.
       expect(find.byKey(const Key('store-response-time')), findsNothing);

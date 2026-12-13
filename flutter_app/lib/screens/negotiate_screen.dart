@@ -1231,12 +1231,36 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       ));
     }
 
-    if (chips.isEmpty) return const SizedBox.shrink();
+    // A buyer who can review the seller is told here, under the latest
+    // messages, as in the direct chat (2026-12-14): asked from a phone,
+    // the only way in was a row of the deal sheet nobody opened.
+    final review = _role == 'buyer' && _toReview.isNotEmpty ? _reviewHint() : null;
+    if (chips.isEmpty && review == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 8),
-      child: Wrap(spacing: 8, runSpacing: 8, children: chips),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (chips.isNotEmpty) Wrap(spacing: 8, runSpacing: 8, children: chips),
+        if (review != null) review,
+      ]),
     );
   }
+
+  /// "You can review Xavier": one quiet line, in the room's muted text - a
+  /// buyer with a seller to review is told, not pressed.
+  Widget _reviewHint() => Center(
+        key: const Key('negotiate-review-hint'),
+        child: TextButton.icon(
+          onPressed: _writeReview,
+          style: TextButton.styleFrom(
+            foregroundColor: BrokaColors.textMid,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+          ),
+          icon: const Icon(Icons.star_outline_rounded, size: 14, color: BrokaColors.gold),
+          label: Text('You can review ${_counterName.split(' ').first}'),
+        ),
+      );
 
   /// Pill-shaped action button (gradient or outline).
   Widget _chip({
@@ -1789,7 +1813,10 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
                   dense: true,
                   leading: const Icon(Icons.star_outline_rounded, color: BrokaColors.gold),
                   title: Text('Write a review of $cName', style: tileTitle),
-                  subtitle: const Text('You had a deal - your review helps the next buyer.',
+                  subtitle: Text(
+                      _toReview.every((d) => d.fromConversation)
+                          ? "You've talked with them - your review helps the next buyer."
+                          : 'You had a deal - your review helps the next buyer.',
                       style: tileSubtitle),
                   onTap: () => go(_writeReview),
                 ),
@@ -1826,9 +1853,9 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
 
   // ── Reviews ────────────────────────────────────────────────────────────────
 
-  /// The buyer's deals with this seller not yet reviewed. A review needs a
-  /// deal (backend reviews/service.py), so a conversation alone never
-  /// offers one; with one, the deal sheet does - quietly, as a row.
+  /// The buyer's deals with this seller not yet reviewed, or the chat the
+  /// seller answered (backend reviews/service.py). Offered in the deal
+  /// sheet, and on one quiet line under the conversation (_reviewHint).
   List<ReviewableDeal> _toReview = const [];
 
   Future<void> _loadReviewable() async {

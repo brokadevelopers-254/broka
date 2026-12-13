@@ -67,6 +67,14 @@ Map<String, dynamic> _deal({bool reviewed = false}) => {
       'completed_at': '2026-09-03T10:00:00', 'already_reviewed': reviewed,
     };
 
+/// The chat the seller answered, as GET /reviews/my-deals offers it.
+Map<String, dynamic> _conversation({bool reviewed = false}) => {
+      'deal_id': 'chat:seller-1', 'seller_id': 'seller-1', 'seller_name': 'Grace Akinyi',
+      'listing_name': 'Samsung A54', 'store_id': null, 'store_name': null, 'agreed_price': null,
+      'status': 'conversation', 'created_at': '2026-12-10T10:00:00', 'completed_at': null,
+      'already_reviewed': reviewed,
+    };
+
 class _PostedReview extends StatefulWidget {
   const _PostedReview();
 
@@ -279,13 +287,13 @@ void main() {
       expect(bars, [0.5, 0.5, 0, 0, 0]);
     });
 
-    testWidgets('someone who never bought from the seller is told why they cannot review',
+    testWidgets('someone the seller never answered is told why they cannot review',
         (tester) async {
       await open(tester);
       expect(find.byKey(const Key('write-review')), findsNothing);
       await tester.scrollUntilVisible(find.byKey(const Key('review-eligibility')), 200);
       expect(textIn(tester, const Key('review-eligibility')),
-          'Only buyers who had a deal with Grace Akinyi can review them.');
+          "You can review Grace Akinyi once you've talked in a chat and they've answered you.");
       // Asked about this seller's deals only.
       final ask = fakeRequests.singleWhere((r) => r.uri.path == '/reviews/my-deals');
       expect(ask.uri.queryParameters['seller_id'], 'seller-1');
@@ -319,6 +327,28 @@ void main() {
           find.text('Phone exactly as described.'), 200);
       expect(find.byKey(const Key('reviews-error')), findsNothing);
       expect(textIn(tester, const Key('reviews-summary')), contains('2 reviews'));
+    });
+
+    // 2026-12-14: nothing in the app makes a deal while buyers pay sellers
+    // directly, so nobody was ever offered a review. A chat the seller
+    // answered is enough now; the server offers it as a "chat:" entry.
+    testWidgets('a buyer the seller answered in a chat is offered a review of them', (tester) async {
+      backend(myDeals: [_conversation()]);
+      final opened = await open(tester);
+      expect(find.byKey(const Key('review-eligibility')), findsNothing);
+      await tester.scrollUntilVisible(find.byKey(const Key('write-review')), 200);
+      await tester.tap(find.byKey(const Key('write-review')));
+      await tester.pumpAndSettle();
+      expect(opened.single.name, '/review');
+      expect((opened.single.arguments as Map)['deal_id'], 'chat:seller-1');
+    });
+
+    testWidgets('a buyer who reviewed the seller from a chat is told so', (tester) async {
+      backend(myDeals: [_conversation(reviewed: true)]);
+      await open(tester);
+      expect(find.byKey(const Key('write-review')), findsNothing);
+      await tester.scrollUntilVisible(find.byKey(const Key('review-eligibility')), 200);
+      expect(textIn(tester, const Key('review-eligibility')), "You've reviewed Grace Akinyi.");
     });
 
     testWidgets('a buyer with a completed deal goes straight to reviewing it', (tester) async {

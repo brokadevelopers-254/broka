@@ -3834,8 +3834,9 @@ class _NegotiationScreenState extends State<NegotiationScreen>
   // ── Reviews ────────────────────────────────────────────────────────────────
 
   /// The buyer's deals with this seller - or, in a store thread, with this
-  /// shop - not reviewed yet. A review needs a deal (backend
-  /// reviews/service.py), so a conversation alone never offers one.
+  /// shop - not reviewed yet, or the chat the seller answered (backend
+  /// reviews/service.py): a buyer's message the seller never answered
+  /// offers nothing.
   List<ReviewableDeal> _toReview = const [];
 
   Future<void> _loadReviewable() async {
@@ -3863,9 +3864,9 @@ class _NegotiationScreenState extends State<NegotiationScreen>
   }
 
   /// "You can review Arnold": one quiet line under the conversation, in the
-  /// thread's own muted text - a buyer with a deal to review is told, not
-  /// pressed (no card, no sheet popping up). Shown only while there is a
-  /// deal left to review.
+  /// thread's own muted text - a buyer with something to review is told,
+  /// not pressed (no card, no sheet popping up). Shown only while there is
+  /// a deal or a chat left to review.
   Widget _reviewHint() {
     final name = _counterpartyName.split(' ').first;
     return Padding(

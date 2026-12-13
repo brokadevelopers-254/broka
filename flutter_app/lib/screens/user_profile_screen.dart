@@ -29,9 +29,9 @@
 // In their place, the four figures a buyer sees on the seller's listings
 // (widgets/seller_standing_tiles.dart), the deal track record, and reviews -
 // which never loaded: the routes they called were not mounted
-// (features/reviews/). Only a buyer who has a deal with this seller is
-// offered "Write a review" - a chat alone is not enough (2026-10-22) - and
-// the backend refuses anyone else.
+// (features/reviews/). Only a buyer who has a deal with this seller, or -
+// since 2026-12-14 - a chat the seller answered, is offered "Write a
+// review", and the backend refuses anyone else.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -78,8 +78,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   bool _reviewsFailed = false;
   String _reviewsErrorText = "Couldn't load reviews. Check your connection.";
 
-  /// The viewer's deals with this seller. Null until known; only a buyer
-  /// with one not yet reviewed is offered "Write a review".
+  /// The viewer's deals with this seller, or the chat they had with them.
+  /// Null until known; only a buyer with one not yet reviewed is offered
+  /// "Write a review".
   List<ReviewableDeal>? _reviewable;
   bool _eligibilityFailed = false;
 
@@ -827,8 +828,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
           const SizedBox(height: 4),
           Text(
             _isSelf
-                ? 'Buyers can review you once they have a deal with you.'
-                : 'Buyers can review $_displayName once they have a deal with them.',
+                ? 'Buyers can review you once you have answered them in a chat, or had a deal.'
+                : 'Buyers $_displayName has answered in a chat can review them.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5, height: 1.4)),
         ]),
@@ -879,8 +880,12 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       return "Couldn't check whether you can review $_displayName. Try again in a moment.";
     }
     if (_isSelf || deals == null || _toReview.isNotEmpty) return null;
-    if (deals.isNotEmpty) return "You've reviewed your deals with $_displayName.";
-    return 'Only buyers who had a deal with $_displayName can review them.';
+    if (deals.isNotEmpty) {
+      return deals.every((d) => d.fromConversation)
+          ? "You've reviewed $_displayName."
+          : "You've reviewed your deals with $_displayName.";
+    }
+    return "You can review $_displayName once you've talked in a chat and they've answered you.";
   }
 
   Widget _buildReviewSummary(ReviewSummary s) {
