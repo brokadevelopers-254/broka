@@ -297,8 +297,12 @@ class _FakeHttpClientResponse extends Stream<List<int>>
   String get reasonPhrase => statusCode == 200 ? 'OK' : 'Error';
   @override
   int get contentLength => body.length;
+  // As the backend sends it (Starlette's JSONResponse). With no content type
+  // at all, package:http read every body as Latin-1, so a test's "·" or "📷"
+  // reached the app as mojibake, which no phone ever shows.
   @override
-  HttpHeaders get headers => _FakeHttpHeaders();
+  HttpHeaders get headers =>
+      _FakeHttpHeaders()..set(HttpHeaders.contentTypeHeader, 'application/json');
   @override
   bool get isRedirect => false;
   @override

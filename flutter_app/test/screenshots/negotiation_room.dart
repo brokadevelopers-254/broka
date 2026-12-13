@@ -73,9 +73,37 @@ ThemeData _appTheme() => ThemeData(
       cardColor: const Color(0xFF111D35),
     );
 
+/// The second picture: Zeno walking the buyer through escrow in the room,
+/// on the step that opens the service, and the seller reviewable.
+var _guiding = false;
+
 Object? _route(Uri uri) {
   final p = uri.path;
-  if (p == '/negotiate/listing-1/history') {
+  if (p == '/negotiate/listing-1/history' && _guiding) {
+    return [
+      ...(_route(Uri.parse('/plain/history')) as List),
+      {'role': 'buyer', 'content': 'Help me pay with escrow', 'via_ai': true, 'id': 'u2',
+       'created_at': '2026-12-11T15:30:00Z'},
+      {
+        'role': 'broker', 'id': 'g2', 'created_at': '2026-12-11T15:31:00Z',
+        'content': 'Step 2 of 7 · Buying with Escrow Kenya\n\nOpen Escrow Kenya yourself: Go to '
+            'escrow.co.ke yourself - tap Open Escrow Kenya below, or type it in your browser. Never use '
+            'an escrow link, paybill or phone number the seller sends you.\n\nTell me when that\'s done, '
+            'or ask me anything about it.',
+        'suggestions': ["Done - what's next?", 'Repeat this step', 'Back'],
+        'link': {'label': 'Open Escrow Kenya', 'url': 'https://escrow.co.ke', 'provider_id': 'escrow_kenya',
+                 'role': 'buying', 'canonical_domain': 'escrow.co.ke'},
+      },
+    ];
+  }
+  if (p == '/reviews/my-deals' && _guiding) {
+    return {'deals': [{
+      'deal_id': 'chat:seller-1', 'seller_id': 'seller-1', 'seller_name': 'Xavier Bravin',
+      'listing_name': 'iPhone 13 128GB', 'status': 'conversation', 'agreed_price': null,
+      'created_at': '2026-12-11T15:28:00Z', 'already_reviewed': false,
+    }]};
+  }
+  if (p == '/negotiate/listing-1/history' || p == '/plain/history') {
     return [
       {
         'role': 'broker', 'id': 'm1', 'created_at': '2026-12-11T15:27:00Z',
@@ -171,6 +199,25 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await _shot(tester, device.name, 'room');
+
+      _guiding = true;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(RepaintBoundary(
+        key: _boundary,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: _appTheme(),
+          onGenerateRoute: (s) => MaterialPageRoute(
+            settings: RouteSettings(name: '/negotiate', arguments: {'listing': listing, 'role': 'buyer'}),
+            builder: (_) => const NegotiateScreen(animateBackground: false),
+          ),
+        ),
+      ));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await _shot(tester, device.name, 'room-escrow-guide');
+      _guiding = false;
       debugDisableShadows = true;
     });
   }

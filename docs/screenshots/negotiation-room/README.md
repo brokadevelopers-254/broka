@@ -1,8 +1,8 @@
-# Screenshots: Zeno's negotiation room, before and after (2026-12-14)
+# Screenshots: Zeno's negotiation room (2026-12-14)
 
 These pictures were made for the pull request that moved the counterpart into the room's
-header and took the escrow chip away from the composer. They show what the code renders. They
-are **not** captures from a phone.
+header, took the escrow chip away from the composer, and brought Zeno's escrow walkthrough
+into the room. They show what the code renders. They are **not** captures from a phone.
 
 They were rendered by `flutter_app/test/screenshots/negotiation_room.dart` in Flutter's test
 renderer: the real `NegotiateScreen`, a buyer's room, on the shared fake backend, with payments
@@ -14,6 +14,7 @@ the "before" pictures. Shots are at 2x, saved as JPEG.
 |---|---|
 | `360x800-before.jpg` | the room as it was: NEGOTIATION, the room switch, the counterpart's card with the deal's chances, the conversation, and "Pay with escrow" above the composer |
 | `360x800-after.jpg` | the counterpart as the header's title, the deal's chances, the price and the item under the name; the conversation right under the room switch; nothing about paying above the composer |
+| `360x800-escrow-guide.jpg` | Zeno walking the buyer through escrow in the room: the step that opens the service, its "Open Escrow Kenya" link and replies to tap, and "You can review Xavier" for a buyer the seller has answered |
 | `320x640-large-text-*.jpg` | the same on a 320dp phone at 1.3x text. The name is cut short in the header there |
 
 To render them again (from `flutter_app/`):

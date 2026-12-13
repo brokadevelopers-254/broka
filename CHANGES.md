@@ -36,7 +36,13 @@ and nothing in the app creates one while buyers pay sellers directly.
     written caution that a screenshot proves nothing.
   - Reopened later, the room shows the newest step's chips again. Asked again,
     the walkthrough picks up at the step it was on.
-  - `ZENO_ACTIONS.md` ("In the deal's negotiation room") has the details.
+  - Fixed on the way: the room scrolled to an estimate of its end, so on a
+    small phone a long last reply and its chips stayed under the composer.
+    It now finishes the scroll once the list knows its length, and keeps the
+    chips and the review line in view as they appear under the newest
+    message.
+  - `ZENO_ACTIONS.md` ("In the deal's negotiation room") has the details;
+    pictures are in `docs/screenshots/negotiation-room/`.
 - **Not changed**: voice allowances, pricing, payments.
 - **Not verified**: on a phone, or with a real model.
 

@@ -282,6 +282,68 @@ void main() {
       expect(find.text('Escrow Kenya'), findsOneWidget, reason: "only the newest line's chips");
     });
 
+    // The list is built as it scrolls, so the end it scrolled to on opening
+    // was an estimate: on a small phone a long step and its chips stayed
+    // under the composer, the room scrolled a third of the way short.
+    testWidgets("on a small phone the room opens on the newest step's chips, not short of them",
+        (tester) async {
+      _smallPhone(tester);
+      final long = List.generate(12, (i) => 'Line ${i + 1} of what to check before you pay.').join(' ');
+      setFakeRoute((uri) {
+        final p = uri.path;
+        if (p == '/negotiate/listing-1/history') {
+          return [
+            {'role': 'broker', 'content': 'Welcome back, Amina. $long', 'id': 'm1'},
+            {'role': 'buyer', 'content': 'Help me pay with escrow', 'via_ai': true, 'id': 'u1'},
+            {'role': 'broker', 'content': 'Step 2 of 7 · Buying with Escrow Kenya\n\n$long', 'id': 'g2',
+             'suggestions': ["Done - what's next?", 'Repeat this step', 'Back']},
+          ];
+        }
+        if (p.startsWith('/negotiate/deal-status')) return {'has_deal': false};
+        if (p == '/reviews/my-deals') return {'deals': [_reviewableChat()]};
+        return null;
+      });
+      await tester.pumpWidget(screen(const NegotiateScreen(animateBackground: false)));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final list = tester.getRect(find.byType(ListView));
+      for (final chip in ["Done - what's next?", 'Back', 'You can review Xavier']) {
+        final at = tester.getRect(find.text(chip));
+        expect(at.bottom, lessThanOrEqualTo(list.bottom + 0.5), reason: '"$chip" is in view');
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("on a small phone a step's chips come into view as they appear under it", (tester) async {
+      _smallPhone(tester);
+      final long = List.generate(10, (i) => 'Line ${i + 1} of the step.').join(' ');
+      setFakeRoute((uri) {
+        final p = uri.path;
+        if (p == '/negotiate/listing-1/history') {
+          return [{'role': 'broker', 'content': 'Welcome back, Amina.', 'id': 'm1'}];
+        }
+        if (p == '/negotiate/message') {
+          return {'role': 'broker', 'content': 'Which escrow service will you and the seller use? $long',
+                  'id': 'g1', 'suggestions': ['Escrow Kenya', 'E-Confirm', 'Help me choose']};
+        }
+        if (p.startsWith('/negotiate/deal-status')) return {'has_deal': false};
+        return null;
+      });
+      await tester.pumpWidget(screen(const NegotiateScreen(animateBackground: false)));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('escrow-pill')));
+      await _settle(tester);
+      await tester.tap(find.text('Ask Zeno'));
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final list = tester.getRect(find.byType(ListView));
+      final chip = tester.getRect(find.text('Help me choose'));
+      expect(chip.bottom, lessThanOrEqualTo(list.bottom + 0.5), reason: 'the chips are in view');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a room read back shows its newest step with what it offers, ready to tap', (tester) async {
       final pushed = <String?>[];
       setFakeRoute((uri) {

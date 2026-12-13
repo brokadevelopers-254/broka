@@ -1263,10 +1263,12 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
             foregroundColor: BrokaColors.textMid,
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
           ),
           icon: const Icon(Icons.star_outline_rounded, size: 14, color: BrokaColors.gold),
-          label: Text('You can review ${_counterName.split(' ').first}'),
+          // The size on the words, not the button's textStyle: that replaces
+          // the theme's whole style, the room's typeface with it.
+          label: Text('You can review ${_counterName.split(' ').first}',
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
         ),
       );
 
@@ -1332,13 +1334,43 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     }
   }
 
-  void _scrollDown() => Future.delayed(const Duration(milliseconds: 120), () {
-    if (_scrollCtrl.hasClients) {
-      _scrollCtrl.animateTo(
+  void _scrollDown() => Future.delayed(const Duration(milliseconds: 120), () async {
+    if (!_scrollCtrl.hasClients) return;
+    await _scrollCtrl.animateTo(
       _scrollCtrl.position.maxScrollExtent,
       duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+    // The list is built as it scrolls, so the end it aimed for was an
+    // estimate: on a small phone a long last reply - an escrow step and
+    // its chips - stayed under the composer (2026-12-14). Once there, the
+    // rest of the way - a few frames at most - unless the user took over.
+    // The true length is known once the frame that got there is laid out.
+    for (var i = 0; i < 4; i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scrollCtrl.hasClients) return;
+      final p = _scrollCtrl.position;
+      if (p.isScrollingNotifier.value || p.pixels >= p.maxScrollExtent) return;
+      _scrollCtrl.jumpTo(p.maxScrollExtent);
     }
   });
+
+  /// Whether the newest messages are in view: what is added under them
+  /// then should be too (_followStream's reach).
+  bool get _atEnd {
+    if (!_scrollCtrl.hasClients) return false;
+    final p = _scrollCtrl.position;
+    return p.maxScrollExtent - p.pixels < 160;
+  }
+
+  /// To the end, after this frame: something was just added under the
+  /// newest messages - Zeno's chips, the review line - for a user who was
+  /// reading there.
+  void _keepEndInView() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollCtrl.hasClients) return;
+        final p = _scrollCtrl.position;
+        if (!p.isScrollingNotifier.value && p.pixels < p.maxScrollExtent) {
+          _scrollCtrl.jumpTo(p.maxScrollExtent);
+        }
+      });
 
   // ── Dialogs ────────────────────────────────────────────────────────────────
   void _showOfferDialog() {
@@ -1968,7 +2000,9 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     final result = await reviewsRepository.myReviewableDeals(sellerId: sellerId);
     if (!mounted) return;
     if (result case Success(:final data)) {
+      final follow = _atEnd;
       setState(() => _toReview = [for (final d in data) if (!d.alreadyReviewed) d]);
+      if (follow && _toReview.isNotEmpty) _keepEndInView();
     }
   }
 
@@ -2006,7 +2040,9 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
           // Written out: what it offers (_zenoOffers) can go up under it.
           onStreamed: () {
             if (_fresh.remove(msg) && mounted && (msg.suggestions.isNotEmpty || msg.link != null)) {
+              final follow = _atEnd;
               setState(() {});
+              if (follow) _keepEndInView();
             }
           },
           onGrow: _followStream);
