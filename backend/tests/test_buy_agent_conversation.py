@@ -87,6 +87,32 @@ def _stub_ai(monkeypatch, *, turn: dict, narration: str = "Here's what I found."
     monkeypatch.setattr(AIBrokerService, "_call_ai", fake_call)
 
 
+class TestHandedOverFromZeno:
+    @pytest.mark.asyncio
+    async def test_the_agent_reads_what_was_already_said_to_zeno(self, client, buyer_token, monkeypatch):
+        """Zeno's assistant hands a hunt over with the chat that led to it
+        (2026-12-14). The agent used to start from nothing and ask the
+        buyer again for the budget and the area they had just given."""
+        from api.domains.ai_broker.service import AIBrokerService
+
+        prompts = []
+
+        async def capture(self, messages, cache_key=None):
+            prompts.append(messages[0]["content"])
+            return json.dumps({"action": "ASK", "reply": "Any colour?", "slots": {}})
+
+        monkeypatch.setattr(AIBrokerService, "_call_ai", capture)
+        res = await client.post("/buy-agent-requests/converse", json={
+            "message": "used iPhone 13 under 45k", "history": [], "questions_asked": 0,
+            "handover": [
+                {"role": "assistant", "content": "What are you shopping for today?"},
+                {"role": "user", "content": "an iPhone 13, under 45k, I'm in Westlands"},
+            ],
+        }, headers={"Authorization": f"Bearer {buyer_token}"})
+        assert res.status_code == 200, res.text
+        assert "an iPhone 13, under 45k, I'm in Westlands" in prompts[0]
+
+
 class TestSomethingSimilarFromAListing:
     @pytest.mark.asyncio
     async def test_it_searches_at_once_and_never_returns_the_listing_itself(

@@ -149,8 +149,15 @@ class ConverseTurnIn(BaseModel):
     # (premium/zeno_sessions.py). Only an id: nothing about the listing is
     # taken from the request.
     from_listing_id: Optional[str] = Field(default=None, max_length=64)
+    # The user's conversation with Zeno the assistant that handed this hunt
+    # over (2026-12-14): what they already said - the item, their budget,
+    # where they are - so the agent does not ask it all again. Read by the
+    # model only. Not the hunt's own history: whether a turn opens a new
+    # hunt (zeno_sessions.admit_agent) still depends on `history` alone, so
+    # a handover cannot pass for a hunt already under way.
+    handover: list[dict] = Field(default_factory=list)
 
-    @field_validator("history", mode="before")
+    @field_validator("history", "handover", mode="before")
     @classmethod
     def _recent_history_only(cls, v):
         """Keep the newest turns, each bounded, instead of rejecting.
@@ -224,6 +231,7 @@ async def converse_with_zeno(
             viewer_lat=lat,
             viewer_lng=lng,
             exclude_listing_id=from_listing_id,
+            handover=body.handover[-12:],
             # "Something like this one" is already a whole brief - its
             # category and title - so the first turn of a hunt handed over
             # from a listing searches instead of asking what to look for.

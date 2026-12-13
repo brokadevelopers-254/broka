@@ -169,13 +169,16 @@ async def converse(
     viewer_lng: Optional[float] = None,
     exclude_listing_id: Optional[str] = None,
     search_now: bool = False,
+    handover: Optional[List[dict]] = None,
 ) -> dict:
     """One turn. Returns either a question or a finished search.
 
     `exclude_listing_id`: the listing the hunt was handed over from -
     "something similar" to it is never it. `search_now`: the criteria
     already say what to look for (they came from that listing), so search
-    without asking - when there is something to search for.
+    without asking - when there is something to search for. `handover`: the
+    assistant conversation that handed this hunt over, put before
+    `history` for the model so it does not ask again what was already said.
     """
     cat_names, subs_by_cat, top_by_name, children_by_cat = await _taxonomy(db)
     # The client's copy of the criteria is cleaned exactly like the model's
@@ -195,7 +198,7 @@ async def converse(
         else:
             turn = await AIBrokerService().buy_agent_turn(
                 message=message,
-                history=history,
+                history=[*(handover or []), *history],
                 slots=slots,
                 valid_categories=cat_names,
                 subcategories_by_category=subs_by_cat,
