@@ -102,6 +102,7 @@ class ZenoLiveOverlay extends StatefulWidget {
     this.tipKey = 'assistant',
     this.thinkingLabel = 'Zeno is thinking',
     this.voiceUsedUp = false,
+    this.greets = true,
   });
 
   /// How far the sphere floats up and down, in logical pixels.
@@ -226,6 +227,12 @@ class ZenoLiveOverlay extends StatefulWidget {
   /// Today's voice requests are used: [zenoSays] is the server's word on
   /// when they renew, and Text Mode is offered.
   final bool voiceUsedUp;
+
+  /// Whether the view says a hello of its own (zeno_greetings.dart) while
+  /// nothing has been said. Zeno's session opens with a line of its own
+  /// (ZenoSession._greet): the view's hello, drawn while the microphone
+  /// connected, was a second greeting just before it (2026-12-14).
+  final bool greets;
 
   @override
   State<ZenoLiveOverlay> createState() => _ZenoLiveOverlayState();
@@ -681,6 +688,7 @@ class _LiveViewState extends State<_LiveView> with SingleTickerProviderStateMixi
             ),
           ),
           Positioned(
+            key: const Key('zeno-voice-words'),
             left: cx - textWidth / 2,
             width: textWidth,
             top: textTop,
@@ -689,10 +697,10 @@ class _LiveViewState extends State<_LiveView> with SingleTickerProviderStateMixi
                 ? _Transcript(
                     words: words,
                     // Only drawn - and so only picked - when Zeno has said
-                    // nothing yet: the session's voice opens with its own
-                    // line, and picking one anyway changed which hello it
-                    // could say next.
-                    greeting: words == _Words.hints ? _greeting : null,
+                    // nothing yet, and never over a session that opens with
+                    // its own line ([greets]): picking one anyway changed
+                    // which hello it could say next.
+                    greeting: words == _Words.hints && overlay.greets ? _greeting : null,
                     heard: heard,
                     interim: _heard.interim,
                     youSaid: overlay.youSaid ?? '',
@@ -1225,26 +1233,33 @@ class _Transcript extends StatelessWidget {
             ? const SizedBox.shrink(key: ValueKey('thinking'))
             : _Fit(key: const ValueKey('thinking'), max: _big, spans: (size) => [TextSpan(text: youSaid, style: _strong(size))]);
       case _Words.hints:
-        child = _Fit(
-          key: const ValueKey('hints'),
-          max: big * 1.04,
-          spans: (size) => [
-            TextSpan(text: greeting!.line, style: _strong(size)),
-            TextSpan(
-              text: '\n${greeting!.ask}',
-              style: _strong(size).copyWith(
-                fontWeight: FontWeight.w500,
-                foreground: Paint()
-                  ..shader = const LinearGradient(colors: [Color(0xFFB79CFF), Color(0xFF8DA2FF)])
-                      .createShader(const Rect.fromLTWH(0, 0, 260, 30)),
-              ),
-            ),
-            if (englishOnly)
-              TextSpan(
-                  text: '\nVoice is listening in English for your language',
-                  style: _plain(size * 0.5).copyWith(color: BrokaColors.textMid)),
-          ],
-        );
+        final g = greeting;
+        child = g == null && !englishOnly
+            // Waiting for the first line of a session that says its own:
+            // nothing of the view's before it.
+            ? const SizedBox.shrink(key: ValueKey('hints'))
+            : _Fit(
+                key: const ValueKey('hints'),
+                max: big * 1.04,
+                spans: (size) => [
+                  if (g != null) ...[
+                    TextSpan(text: g.line, style: _strong(size)),
+                    TextSpan(
+                      text: '\n${g.ask}',
+                      style: _strong(size).copyWith(
+                        fontWeight: FontWeight.w500,
+                        foreground: Paint()
+                          ..shader = const LinearGradient(colors: [Color(0xFFB79CFF), Color(0xFF8DA2FF)])
+                              .createShader(const Rect.fromLTWH(0, 0, 260, 30)),
+                      ),
+                    ),
+                  ],
+                  if (englishOnly)
+                    TextSpan(
+                        text: '${g == null ? '' : '\n'}Voice is listening in English for your language',
+                        style: _plain(size * 0.5).copyWith(color: BrokaColors.textMid)),
+                ],
+              );
       case _Words.exchange:
         child = _Exchange(
           key: ValueKey('exchange:$zenoSays'),

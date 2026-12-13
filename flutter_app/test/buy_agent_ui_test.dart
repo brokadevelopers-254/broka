@@ -17,7 +17,9 @@ import 'package:broka/features/buy_agent/presentation/widgets/agent_hud.dart';
 import 'package:broka/features/buy_agent/presentation/widgets/agent_motion.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_live_overlay.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_orb.dart';
+import 'package:broka/features/zeno_assistant/zeno_voice_sound.dart';
 import 'package:broka/screens/zeno_screen.dart';
+import 'package:broka/services/broka_tts.dart';
 import 'package:broka/services/deepgram_stt_service.dart';
 import 'package:broka/services/realtime_stt.dart';
 import 'package:broka/services/zeno_chat_store.dart';
@@ -25,6 +27,7 @@ import 'package:broka/widgets/constellation_background.dart';
 import 'package:broka/widgets/zeno_voice_card.dart';
 
 import 'support/fake_api.dart';
+import 'support/fake_tts.dart';
 import 'support/fake_voice.dart';
 
 void main() {
@@ -44,8 +47,8 @@ void main() {
 
   tearDown(() => setFakeRoute(null));
 
-  Widget agent({bool still = false, RealtimeSttProvider? voice}) {
-    final screen = ZenoScreen(mode: ZenoMode.buyingAgent, voiceService: voice);
+  Widget agent({bool still = false, RealtimeSttProvider? voice, BrokaTts? tts}) {
+    final screen = ZenoScreen(mode: ZenoMode.buyingAgent, voiceService: voice, tts: tts);
     return MaterialApp(
       // The real screen's MediaQuery with animations off - a bare
       // MediaQueryData would also make the screen zero pixels wide.
@@ -575,6 +578,43 @@ void main() {
       expect(find.byType(ZenoOrb), findsNothing, reason: 'back to the conversation');
       expect(mic.running, isFalse);
       expect(find.text("ZENO'S PICK"), findsOneWidget);
+    });
+
+    // 2026-12-14, from a phone: a reply whose voice took longer than the
+    // 3.5 s its words wait for it went up whole, and was wiped and written
+    // out again once the voice began - the same reply, twice.
+    testWidgets('in voice mode, a reply whose voice is late goes up whole and stays whole when the voice comes',
+        (tester) async {
+      const reply = 'Which storage size do you need?';
+      setFakeRoute((uri) => uri.path.startsWith('/buy-agent-requests/converse')
+          ? {'reply': reply, 'phase': 'ASKING', 'slots': {'query': 'iphone 13'}, 'questions_asked': 1}
+          : null);
+      ZenoVoiceSound.debugReset();
+      final tts = HandPlayedTts();
+      final socket = FakeSocket();
+      final voice = DeepgramSttService(
+        microphone: MicrophoneSource(recorder: FakeRecorder()),
+        fetchToken: () async => 't',
+        connect: (_, __) => socket,
+      );
+      await tester.pumpWidget(agent(voice: voice, tts: tts));
+      await run(tester, const Duration(milliseconds: 500));
+      await tester.tap(find.byIcon(Icons.mic_none_rounded));
+      await run(tester, const Duration(milliseconds: 900));
+
+      socket.emit(deepgramResults('an iPhone 13', isFinal: true, speechFinal: true));
+      await run(tester, const Duration(milliseconds: 1500));
+      expect(tts.said.last, reply);
+      expect(captionShown(tester, reply), isNull, reason: 'waiting for its voice');
+      await run(tester, const Duration(seconds: 4));
+      expect(captionShown(tester, reply), reply, reason: 'up after 3.5 s without it');
+
+      tts.start();
+      await run(tester, const Duration(milliseconds: 400));
+      expect(captionShown(tester, reply), reply, reason: 'not wiped and written out a second time');
+      tts.finish();
+      await run(tester, const Duration(milliseconds: 400));
+      expect(captionShown(tester, reply), reply);
     });
 
     testWidgets('fits a 320dp phone at 1.3x text', (tester) async {

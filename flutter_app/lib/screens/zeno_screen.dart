@@ -261,6 +261,10 @@ class ZenoScreen extends StatefulWidget {
   /// external browser.
   final Future<bool> Function(Uri uri)? openUrl;
 
+  /// Zeno's voice. Tests pass one they play by hand; the app leaves it null
+  /// for BrokaTts's.
+  final BrokaTts? tts;
+
   const ZenoScreen({
     super.key,
     this.mode = ZenoMode.assistant,
@@ -274,6 +278,7 @@ class ZenoScreen extends StatefulWidget {
     @visibleForTesting this.voiceService,
     @visibleForTesting this.photoPicker,
     @visibleForTesting this.openUrl,
+    @visibleForTesting this.tts,
   });
 
   @override
@@ -399,6 +404,12 @@ class _ZenoScreenState extends State<ZenoScreen>
   bool _voiceHeld = false;
   Timer? _voiceHoldCap;
 
+  /// The caption went up before its voice began (the 3.5 s ran out, the
+  /// voice failed or was stopped): it stays whole rather than being wiped
+  /// and written out again once the voice catches up - the same reply,
+  /// shown twice (2026-12-14; zeno_session.dart, _shownWhole).
+  bool _voiceShownWhole = false;
+
   /// What the user last said by voice: the dimmer line over Zeno's reply in
   /// voice mode, as on Zeno's session (zeno_session.dart, heard).
   String? _voiceHeard;
@@ -409,10 +420,15 @@ class _ZenoScreenState extends State<ZenoScreen>
   /// controller is (ZenoLiveOverlay.paused).
   bool _voicePaused = false;
 
-  void _releaseVoiceSaid() {
+  /// The held caption goes up - [spoken] when its voice has started, and
+  /// the caption follows it from the first word.
+  void _releaseVoiceSaid({bool spoken = false}) {
     _voiceHoldCap?.cancel();
     if (!_voiceHeld || !mounted) return;
-    setState(() => _voiceHeld = false);
+    setState(() {
+      _voiceHeld = false;
+      _voiceShownWhole = !spoken;
+    });
   }
 
   /// What to say in voice mode, for the Buying Agent and for a listing.
@@ -437,7 +453,7 @@ class _ZenoScreenState extends State<ZenoScreen>
 
   String get _langKey => ApiService.currentUserLanguage;
 
-  final _tts = BrokaTts.instance;
+  late final BrokaTts _tts = widget.tts ?? BrokaTts.instance;
   // Off by default (2026-10-25): Zeno answers in words, and the header's
   // speaker turns its voice on. Starting audible meant every reply was read
   // aloud to someone who may only have wanted to read them.
@@ -898,6 +914,7 @@ class _ZenoScreenState extends State<ZenoScreen>
         setState(() {
           _voiceSaid = reply;
           _voiceHeld = _speaks && _voice.isOpen && reply.isNotEmpty;
+          _voiceShownWhole = !_voiceHeld;
           // A reply that opens a screen is shown whole, not written out word
           // by word: it is a confirmation, and the screen is what the user
           // is waiting for.
@@ -1188,6 +1205,7 @@ class _ZenoScreenState extends State<ZenoScreen>
           if (data['phase'] == 'RESULTS') _watching = false;
           _voiceSaid = reply;
           _voiceHeld = _speaks && _voice.isOpen && reply.isNotEmpty;
+          _voiceShownWhole = !_voiceHeld;
           _addArriving(turn, writing: true);
           if (matches.isNotEmpty) _dealing.add(turn);
           _typing = false;
@@ -1271,7 +1289,7 @@ class _ZenoScreenState extends State<ZenoScreen>
       void started() {
         if (_tts.playing.value) {
           _tts.playing.removeListener(started);
-          _releaseVoiceSaid();
+          _releaseVoiceSaid(spoken: true);
         }
       }
       _tts.playing.addListener(started);
@@ -1652,8 +1670,9 @@ class _ZenoScreenState extends State<ZenoScreen>
               controller: _voice,
               zenoSays: _voiceHeld ? null : _voiceSaid,
               youSaid: _voiceHeard,
-              // The caption is written as the voice speaks it.
-              captionProgress: _tts.captionProgress,
+              // The caption is written as the voice speaks it - unless it
+              // was already up whole before the voice began.
+              captionProgress: _voiceShownWhole ? null : _tts.captionProgress,
               thinking: _typing || _voiceHeld,
               thinkingLabel: _searching ? 'Zeno is hunting' : 'Zeno is thinking',
               actionCard: _voiceCard(),

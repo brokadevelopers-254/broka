@@ -215,6 +215,12 @@ day:
   that fits (smaller for a long answer, scrolling inside a fade past
   13.5pt), and the status capsule low inside it ("Zeno is listening…",
   "thinking…", "speaking…", "Paused", "Reconnecting…").
+- Zeno's words wait for its voice: a line goes up as its sound starts, or
+  after 3.5 s without it, and is written out as it is said. A line that went
+  up before its voice began (the voice late, failed or cut off) stays whole
+  when the voice comes, instead of being wiped and written out again
+  (2026-12-14; `ZenoSession._shownWhole`, and the same in the Zeno tab's own
+  voice view).
 - Zeno's hello is a different one each time (`zeno_greetings.dart`: by the
   time of day in Nairobi, English or Swahili, never the same twice
   running). One "Try saying" example is shown under the sphere as a tip,
@@ -266,8 +272,10 @@ there, as before.
   short question about the page in front - on Home, what they are shopping
   for; on Escrow Services, the walkthrough's own "are you buying or selling?",
   with "I'm buying" / "I'm selling" / "What's escrow?" to tap in Text Mode -
-  and aloud in voice mode (unless muted). Elsewhere, a greeting for the time
-  of day that ends with a question. It leads the history the next turn sends,
+  and aloud in voice mode (unless muted), its words waiting for its voice as
+  a reply's do. Elsewhere, a greeting for the time of day that ends with a
+  question. The voice view draws no hello of its own before it
+  (`ZenoLiveOverlay.greets`, 2026-12-14). It leads the history the next turn sends,
   so a short answer ("a phone", "buying") is read against it; it is not saved
   with the conversation. Unanswered, Text Mode's follows the page; answered,
   it stays. The "voice or text?" card keeps a line about the page.
