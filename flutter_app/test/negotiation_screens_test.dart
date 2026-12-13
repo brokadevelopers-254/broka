@@ -223,6 +223,97 @@ void main() {
       expect(line, contains('Offer KES 20,000'), reason: 'the offer on the table, in the title');
     });
 
+    // 2026-12-14, asked from a phone: Zeno in this room guiding a payment
+    // with escrow, where the deal is. "Ask Zeno" in the escrow sheet used to
+    // open the Zeno tab, which knows nothing of the deal.
+    testWidgets("the escrow sheet's Ask Zeno walks this deal through escrow, here", (tester) async {
+      const opening = "Let's pay Xavier for the Test item 1 safely, one step at a time.\n\n"
+          'Which escrow service will you and the seller use?';
+      const step = 'Step 2 of 7 · Buying with Escrow Kenya\n\nOpen Escrow Kenya yourself: go to its site.';
+      var turn = 0;
+      setFakeRoute((uri) {
+        final p = uri.path;
+        if (p == '/negotiate/listing-1/history') {
+          return [{'role': 'broker', 'content': 'Welcome back, Amina.', 'id': 'm1'}];
+        }
+        if (p == '/negotiate/message') {
+          turn++;
+          return turn == 1
+              ? {'role': 'broker', 'content': opening, 'id': 'g1',
+                 'suggestions': ['Escrow Kenya', 'E-Confirm', 'Help me choose']}
+              : {'role': 'broker', 'content': step, 'id': 'g2',
+                 'suggestions': ["Done - what's next?", 'Repeat this step', 'Back'],
+                 'link': {'label': 'Open Escrow Kenya', 'url': 'https://escrow.co.ke',
+                          'provider_id': 'escrow_kenya', 'role': 'buying',
+                          'canonical_domain': 'escrow.co.ke'}};
+        }
+        if (p.startsWith('/negotiate/deal-status')) return {'has_deal': false};
+        if (p == '/auth/user/seller-1') return {'id': 'seller-1', 'name': 'Xavier Bravin'};
+        return null;
+      });
+      await tester.pumpWidget(screen(const NegotiateScreen(animateBackground: false)));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('escrow-pill')));
+      await _settle(tester);
+      await tester.tap(find.text('Ask Zeno'));
+      await _settle(tester);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(NegotiateScreen), findsOneWidget, reason: 'still in the room - not the Zeno tab');
+      final asked = fakeRequests.lastWhere((r) => r.uri.path == '/negotiate/message').json as Map;
+      expect(asked['intent'], 'escrow_guide');
+      expect(asked['content'], 'Help me pay with escrow');
+      expect(find.text('Help me pay with escrow'), findsOneWidget, reason: 'what was asked, in the room');
+      final offers = find.byKey(const Key('negotiate-zeno-offers'));
+      expect(find.descendant(of: offers, matching: find.text('Escrow Kenya')), findsOneWidget);
+
+      await tester.tap(find.descendant(of: offers, matching: find.text('Escrow Kenya')));
+      await tester.pump();
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final picked = fakeRequests.lastWhere((r) => r.uri.path == '/negotiate/message').json as Map;
+      expect(picked['content'], 'Escrow Kenya', reason: 'sent exactly as if typed');
+      expect(picked.containsKey('intent'), isFalse);
+      expect(find.byKey(const Key('negotiate-zeno-link')), findsOneWidget);
+      expect(find.text('Open Escrow Kenya'), findsOneWidget);
+      expect(find.text("Done - what's next?"), findsOneWidget);
+      expect(find.text('Escrow Kenya'), findsOneWidget, reason: "only the newest line's chips");
+    });
+
+    testWidgets('a room read back shows its newest step with what it offers, ready to tap', (tester) async {
+      final pushed = <String?>[];
+      setFakeRoute((uri) {
+        final p = uri.path;
+        if (p == '/negotiate/listing-1/history') {
+          return [
+            {'role': 'buyer', 'content': 'Help me pay with escrow', 'via_ai': true, 'id': 'u1'},
+            {'role': 'broker', 'content': "Step 7 of 7 · Buying with Escrow Kenya\n\nIf something is wrong: don't release.",
+             'id': 'g7', 'suggestions': ['Start over', 'See escrow services']},
+          ];
+        }
+        if (p.startsWith('/negotiate/deal-status')) return {'has_deal': false};
+        return null;
+      });
+      await tester.pumpWidget(MaterialApp(
+        navigatorObservers: [_Pushed(pushed)],
+        onGenerateRoute: (s) => MaterialPageRoute(
+          settings: RouteSettings(name: s.name, arguments: {
+            'listing': Listing.fromJson({...fakeListingJson(1), 'listing_type': 'fixed', 'status': 'active'}),
+            'role': 'buyer',
+          }),
+          builder: (_) => const NegotiateScreen(animateBackground: false),
+        ),
+      ));
+      await _settle(tester);
+      expect(find.text('Start over'), findsOneWidget);
+      await tester.tap(find.text('See escrow services'));
+      await _settle(tester);
+      expect(pushed.last, '/escrow-services', reason: 'the screen, not a message to Zeno');
+      expect(fakeRequests.where((r) => r.uri.path == '/negotiate/message'), isEmpty);
+    });
+
     // 2026-12-14, asked from a phone: buyers never saw a way to review the
     // seller. A chat the seller answered is enough now, and the room says so
     // on one quiet line under the conversation, not only in the deal sheet.
@@ -771,6 +862,15 @@ class _FakeRecorder extends RecordPlatform {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Writes down the name of every route pushed.
+class _Pushed extends NavigatorObserver {
+  _Pushed(this.names);
+  final List<String?> names;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => names.add(route.settings.name);
 }
 
 /// One of the buyer's deals with seller-1, not reviewed yet

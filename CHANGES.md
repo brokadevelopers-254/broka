@@ -1,3 +1,45 @@
+# Zeno guides escrow inside the negotiation room, and buyers the seller answered can review them (2026-12-14)
+
+Asked for from a phone. First, Zeno in the negotiation room should guide escrow
+payments, with screenshots, and keep the guidance with the deal (the design was
+proposed and approved). Second, a buyer who has had a conversation with a seller
+should be able to review them. Reviews had required a deal since 2026-10-22,
+and nothing in the app creates one while buyers pay sellers directly.
+
+- **Reviews** (`reviews/service.py`):
+  - A buyer may review a seller once, with no deal, after a conversation in
+    one thread (about a listing of the seller's, or with their shop) where the
+    buyer wrote and the seller wrote back, directly or through Zeno.
+  - A buyer's message the seller never answered does not count. That was the
+    hole the deal rule closed: before 2026-10-22 one "hi" was enough.
+  - A buyer with a deal reviews the deal instead, as before, so nobody counts
+    twice in a seller's average.
+  - `GET /reviews/my-deals` offers the conversation as `chat:<seller id>` with
+    status `conversation`. Every installed build already submits that.
+  - The review names no deal and no store. It also counts for the seller's
+    store only when they run exactly one (`review_scope.py`), so a store's
+    page offers it only then and refreshes that store's rating when it lands.
+  - App: Zeno's room shows "You can review <name>" under the conversation, as
+    the direct chat does. The profile, review screen and store page say what
+    earns a review. Web: the store page's note says the same.
+- **Escrow in the room** (`negotiate.py`, `_escrow_guide_turn`):
+  - The escrow sheet's "Ask Zeno" now runs the escrow walkthrough in the room
+    instead of opening the Zeno tab. Zeno names the item, its listed price and
+    the other person, and asks which service; it never asks "buying or
+    selling?". The steps are written, with chips and the "Open <provider>"
+    link (which goes to the preparation step).
+  - A step asks no model, relays nothing to the other side, and does not arm
+    the seller's availability reminder. The room reads its place from Zeno's
+    newest line only, so "ok" said about the price is not taken as "next".
+  - A question or a screenshot in a step goes to the model with that step's
+    facts. Its reply goes through the fraud guard, and a photo gets the
+    written caution that a screenshot proves nothing.
+  - Reopened later, the room shows the newest step's chips again. Asked again,
+    the walkthrough picks up at the step it was on.
+  - `ZENO_ACTIONS.md` ("In the deal's negotiation room") has the details.
+- **Not changed**: voice allowances, pricing, payments.
+- **Not verified**: on a phone, or with a real model.
+
 # Zeno says each line once, a sent message shows once, and the negotiation room is less crowded (2026-12-14)
 
 Reported from a phone: in voice mode, Zeno's opening ("Hi Clinton! Let's keep

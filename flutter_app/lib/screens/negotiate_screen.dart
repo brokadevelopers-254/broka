@@ -35,9 +35,12 @@ import '../features/reviews/domain/models/review.dart';
 import '../features/reviews/presentation/review_prompt.dart';
 import '../utils/price_format.dart';
 import '../features/escrow/presentation/escrow_actions.dart';
+import '../features/safe_payment/counterparty_details.dart' show TransactionRole;
 import '../features/safe_payment/escrow_callout.dart';
 import '../features/safe_payment/payments_shown.dart';
-import '../features/safe_payment/safe_payment.dart' show openZenoEscrowGuide, zenoEscrowPrompt;
+import '../features/safe_payment/safe_payment.dart' show openEscrowServices, zenoEscrowPrompt;
+import '../features/safe_payment/transaction_preparation.dart' show PreparationServices, openProviderFromLink;
+import '../features/zeno_assistant/domain/zeno_action.dart' show ZenoLink;
 import '../core/errors/user_facing_error.dart';
 
 /// Merge the server's Zeno AI thread over the local cache without
@@ -606,7 +609,9 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       '${(DateTime.now().millisecond * 1000 + _zenoClientSeq++).toRadixString(36)}';
   static int _zenoClientSeq = 0;
 
-  Future<void> _send([String? quickText, List<int>? photo]) async {
+  /// [intent]: the room's own request behind the words - the escrow
+  /// sheet's "Ask Zeno" sends its question as escrow_guide (_startEscrowGuide).
+  Future<void> _send([String? quickText, List<int>? photo, String? intent]) async {
     final text = (quickText ?? _msgCtrl.text).trim();
     if (text.isEmpty) return;
     // Optimistic bubble first: the user's words survive a slow or failed
@@ -641,6 +646,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
           // lookups for it would silently fail to find the right deal.
           buyerIdForThread: _role == 'seller' ? _buyerId : null,
           clientMsgId: clientId,
+          intent: intent,
         );
       } else {
         reply = await ApiService.freeChat(
@@ -1235,10 +1241,12 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     // messages, as in the direct chat (2026-12-14): asked from a phone,
     // the only way in was a row of the deal sheet nobody opened.
     final review = _role == 'buyer' && _toReview.isNotEmpty ? _reviewHint() : null;
-    if (chips.isEmpty && review == null) return const SizedBox.shrink();
+    final offers = _zenoOffers();
+    if (chips.isEmpty && review == null && offers == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (offers != null) offers,
         if (chips.isNotEmpty) Wrap(spacing: 8, runSpacing: 8, children: chips),
         if (review != null) review,
       ]),
@@ -1844,12 +1852,108 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     return EscrowPill(
       key: const Key('escrow-pill'),
       tooltip: title,
-      onTap: () => showEscrowSheet(context,
-          title: title,
-          onZeno: () => openZenoEscrowGuide(context,
-              prompt: seller ? 'How do I get paid through escrow?' : zenoEscrowPrompt)),
+      onTap: () => showEscrowSheet(context, title: title, onZeno: _startEscrowGuide),
     );
   }
+
+  /// The escrow sheet's "Ask Zeno", in this room (2026-12-14): Zeno walks
+  /// this deal's buyer or seller through paying with escrow right here,
+  /// where the deal is, its steps kept with it - not in the Zeno tab, which
+  /// knows nothing of the deal (backend negotiate.py, _escrow_guide_turn).
+  /// Asked again later, it picks up at the step it was on.
+  void _startEscrowGuide() {
+    if (_typing || _listing == null) return;
+    unawaited(_send(
+      _role == 'seller' ? 'How do I get paid through escrow?' : zenoEscrowPrompt,
+      null,
+      _escrowGuideIntent,
+    ));
+  }
+
+  static const _escrowGuideIntent = 'escrow_guide';
+
+  /// Under Zeno's newest line, once it is written out: what its escrow
+  /// walkthrough step offers - the provider's link, then the replies to tap,
+  /// each sent exactly as if typed.
+  Widget? _zenoOffers() {
+    final last = _messages.lastOrNull;
+    if (last == null || !last.isBroker || _typing || _fresh.contains(last)) return null;
+    final link = ZenoLink.fromJson(last.link);
+    if (link == null && last.suggestions.isEmpty) return null;
+    return Padding(
+      key: const Key('negotiate-zeno-offers'),
+      padding: const EdgeInsets.only(left: 36, bottom: 6),
+      child: Wrap(spacing: 8, runSpacing: 8, children: [
+        if (link != null)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [BrokaColors.neonGreen, BrokaColors.neonCyan]),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const Key('negotiate-zeno-link'),
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => _openZenoLink(link),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: Text(link.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: BrokaColors.bg, fontSize: 12.5, fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.open_in_new_rounded, size: 15, color: BrokaColors.bg),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        for (final s in last.suggestions)
+          Material(
+            color: BrokaColors.bgCard.withOpacity(0.9),
+            shape: StadiumBorder(side: BorderSide(color: BrokaColors.neonGreen.withOpacity(0.45))),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: () => _tapZenoOffer(s),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                child: Text(s,
+                    style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  /// The walkthrough's last step offers "See escrow services" (backend
+  /// escrow_walkthrough._step_reply): here that is the screen itself, not
+  /// a message for Zeno and the deal.
+  static const _seeEscrowServices = 'See escrow services';
+
+  void _tapZenoOffer(String s) {
+    if (s == _seeEscrowServices) {
+      unawaited(openEscrowServices(context));
+      return;
+    }
+    unawaited(_send(s));
+  }
+
+  /// "Open <provider>": the preparation step for that provider and side,
+  /// after the directory, this address and its domain are found to agree -
+  /// never the address straight from a message (transaction_preparation.dart).
+  Future<void> _openZenoLink(ZenoLink link) => openProviderFromLink(
+        context,
+        url: link.url,
+        providerId: link.providerId,
+        canonicalDomain: link.canonicalDomain,
+        role: TransactionRole.fromWire(link.role),
+        services: const PreparationServices(),
+      );
 
   // ── Reviews ────────────────────────────────────────────────────────────────
 
@@ -1899,7 +2003,12 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       return _Bubble(msg: msg, role: _role, myName: _myFirst,
           myPhoto: _myPhoto, counterPhoto: _sellerPhoto, counterName: _counterName,
           stream: _fresh.contains(msg),
-          onStreamed: () => _fresh.remove(msg),
+          // Written out: what it offers (_zenoOffers) can go up under it.
+          onStreamed: () {
+            if (_fresh.remove(msg) && mounted && (msg.suggestions.isNotEmpty || msg.link != null)) {
+              setState(() {});
+            }
+          },
           onGrow: _followStream);
     },
     ),

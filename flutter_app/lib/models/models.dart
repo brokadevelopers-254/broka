@@ -92,6 +92,12 @@ class Message {
   final String? fileMime;
   // Photos sent together: the album the chat draws them in, one frame.
   final String? albumId;
+  // Zeno's escrow walkthrough in the negotiation room (backend negotiate.py,
+  // _escrow_guide_turn): the replies to tap under Zeno's line, and its
+  // "Open <provider>" link as the server sent it - read with
+  // ZenoLink.fromJson, which opens nothing but https.
+  final List<String> suggestions;
+  final Map<String, dynamic>? link;
 
   const Message({
     required this.role,
@@ -117,6 +123,8 @@ class Message {
     this.fileSize,
     this.fileMime,
     this.albumId,
+    this.suggestions = const [],
+    this.link,
   });
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
@@ -147,6 +155,12 @@ class Message {
     createdAt:       j['created_at'] != null
         ? parseBackendUtc(j['created_at'] as String)
         : null,
+    // A few short chips at most: they sit under one bubble on a phone.
+    suggestions: [
+      for (final s in (j['suggestions'] as List? ?? const []))
+        if (s is String && s.trim().isNotEmpty && s.trim().length <= 60) s.trim(),
+    ].take(6).toList(),
+    link: (j['link'] as Map?)?.cast<String, dynamic>(),
   );
 
   bool get isBroker => role == 'broker';
@@ -176,6 +190,8 @@ class Message {
     if (fileSize != null) 'file_size': fileSize,
     if (fileMime != null) 'file_mime': fileMime,
     if (albumId != null) 'album_id': albumId,
+    if (suggestions.isNotEmpty) 'suggestions': suggestions,
+    if (link != null) 'link': link,
   };
 }
 

@@ -458,6 +458,11 @@ class MessageOut(BaseModel):
     # Photos sent together: the album the app draws them in, one frame
     # (NegotiationMessage.album_id).
     album_id:         Optional[str] = None
+    # Zeno's escrow walkthrough, in this room (_escrow_guide_turn): the
+    # replies to tap under Zeno's line, and its "Open <provider>" link -
+    # both written from BROKA's own provider list, never by a model.
+    suggestions:      List[str] = Field(default_factory=list)
+    link:             Optional[dict] = None
 
 
 # ── Individual AI callers ─────────────────────────────────────────────────────
@@ -1959,6 +1964,93 @@ async def _audit_off_platform_solicitation(
     return True
 
 
+# ── Zeno's escrow walkthrough, in the deal's own room (2026-12-14) ────────────
+# Asked for from a phone: Zeno in this room guiding a buyer or a seller
+# through paying with an escrow service - with the deal in front of it, the
+# screenshots the room already takes, and the steps kept with the deal. It
+# is the assistant's walkthrough (zeno_assistant/escrow_walkthrough.py):
+# written steps, no model, the same answer every time. The room knows which
+# side the user is on, so it never asks; it starts from the Escrow pill's
+# "Ask Zeno" (intent escrow_guide) or from a plain "help me pay with escrow".
+# A walkthrough turn is between the user and Zeno: nothing is relayed to the
+# other side, and the seller's availability reminder is not armed by it.
+
+ESCROW_GUIDE_INTENT = "escrow_guide"
+
+
+async def _zeno_lines(db: AsyncSession, listing_id: str, buyer_id: str, role: str,
+                      limit: int) -> list[dict]:
+    """Zeno's newest [limit] messages to [role] in this buyer's thread,
+    oldest first, as the walkthrough reads a conversation."""
+    rows = (await db.execute(
+        select(NegotiationMessage.content).where(
+            NegotiationMessage.listing_id == listing_id,
+            NegotiationMessage.buyer_id == buyer_id,
+            NegotiationMessage.role == "broker",
+            NegotiationMessage.recipient_role == role,
+        ).order_by(NegotiationMessage.created_at.desc()).limit(limit)
+    )).all()
+    return [{"role": "assistant", "content": row[0] or ""} for row in reversed(rows)]
+
+
+async def _escrow_guide_turn(
+    db: AsyncSession, data: "MessageIn", listing: Listing, seller: User, role: str, buyer_id: str,
+) -> tuple[list[dict], Optional[dict]]:
+    """(where the walkthrough is, as history for it; its next turn or None).
+
+    Where it is comes from Zeno's NEWEST line only. In the assistant it is
+    read from the last few, but here Zeno's lines about the deal come in
+    between: "ok" said to "Xavier can do 40K" is about the price, not the
+    step three messages up."""
+    from api.domains.escrow_directory import catalogue, repository as directory
+    from api.domains.zeno_assistant import escrow_walkthrough, intents
+    # The providers BROKA lists as of the last 30 seconds, as in the
+    # assistant: an administrator may have suspended one.
+    await catalogue.refresh(lambda: directory.load_stored(db))
+    side = escrow_walkthrough.BUYING if role == "buyer" else escrow_walkthrough.SELLING
+    async def for_this_deal() -> dict:
+        other = seller if role == "buyer" else await db.get(User, buyer_id)
+        first = ((other.name or "").split() or [""])[0] if other is not None else ""
+        return escrow_walkthrough.start_for_deal(
+            side, item=listing.name, other=first or ("the seller" if role == "buyer" else "the buyer"),
+            price=listing.price)
+
+    if data.intent == ESCROW_GUIDE_INTENT:
+        # Asked again with a walkthrough under way: it carries on from the
+        # step it was on, wherever the deal's own talk has got to since.
+        under_way = escrow_walkthrough.in_progress(
+            await _zeno_lines(db, data.listing_id, buyer_id, role, limit=8))
+        if under_way is not None and under_way["role"] == side:
+            return [], escrow_walkthrough.resume(under_way)
+        return [], await for_this_deal()
+    history = await _zeno_lines(db, data.listing_id, buyer_id, role, limit=1)
+    # A photo is a question about the photo: the model answers it (with the
+    # step it was sent on - send_message).
+    if data.image_base64 or not (data.content or "").strip():
+        return history, None
+    walk = escrow_walkthrough.turn(intents.normalise(data.content), history, role=side)
+    # Started (or started over) in words - "help me pay with escrow": the
+    # same opening as the escrow sheet's, with the deal in it.
+    if walk is not None and walk["reply"] == escrow_walkthrough.start(side)["reply"]:
+        walk = await for_this_deal()
+    return history, walk
+
+
+async def _guide_offers(db: AsyncSession, content: Optional[str]) -> dict:
+    """The chips and link a walkthrough line of Zeno's offered - they are
+    not stored - for showing it again: read back with the history, or
+    returned to a retried send. Empty for any other line."""
+    from api.domains.escrow_directory import catalogue, repository as directory
+    from api.domains.zeno_assistant import escrow_walkthrough
+    if not escrow_walkthrough.is_walkthrough_line(content or ""):
+        return {}
+    await catalogue.refresh(lambda: directory.load_stored(db))
+    offered = escrow_walkthrough.offers(content or "")
+    if not offered:
+        return {}
+    return {"suggestions": list(offered["suggestions"]), "link": offered.get("link")}
+
+
 @router.post("/message", response_model=MessageOut)
 async def send_message(
     data: MessageIn,
@@ -1991,6 +2083,15 @@ async def send_message(
         raise HTTPException(status_code=403,
             detail="sender_id does not match authenticated user.")
 
+    # The escrow walkthrough, before anything that treats the message as one
+    # for the other side (_escrow_guide_turn).
+    guide_buyer_id = authenticated_uid if actual_role == "buyer" else data.buyer_id
+    walk_history: list[dict] = []
+    walk = None
+    if guide_buyer_id and data.intent in (None, ESCROW_GUIDE_INTENT):
+        walk_history, walk = await _escrow_guide_turn(
+            db, data, listing, seller, actual_role, guide_buyer_id)
+
     # Arm the 5-minute seller availability reminder.
     #
     # This is the trigger that was missing. The sweep that sends the SMS
@@ -2015,10 +2116,11 @@ async def send_message(
     # the reminder and what the buyer sent land together - except for the
     # availability check, which writes nothing until Zeno's two replies come
     # back: it arms with them (below), so the AI wait holds no unsaved write
-    # and the connection can go back to the pool for it.
+    # and the connection can go back to the pool for it. Nor for a step of
+    # the escrow walkthrough: that is between the buyer and Zeno.
     from api.core.interest_arming import arm_availability_nudge
     if (actual_role == "buyer" and data.intent not in _NON_MESSAGE_INTENTS
-            and data.intent != "ask_seller_availability"):
+            and data.intent != "ask_seller_availability" and walk is None):
         await arm_availability_nudge(
             db, data.listing_id, authenticated_uid, seller_id=listing.seller_id,
         )
@@ -3221,6 +3323,7 @@ async def send_message(
                     created_at=(_prior_reply.created_at.isoformat() + "Z")
                     if _prior_reply.created_at else None,
                     client_msg_id=_prior_reply.client_msg_id,
+                    **await _guide_offers(db, _prior_reply.content),
                 )
     if new_msg is None:
         new_msg = NegotiationMessage(
@@ -3259,6 +3362,24 @@ async def send_message(
     )
     if off_platform_detected:
         await db.commit()
+
+    # A step of the escrow walkthrough: Zeno's written answer, to the sender
+    # only - no model, no relay, no date to look for in "Done - what's next?".
+    if walk is not None:
+        guide_line = NegotiationMessage(
+            listing_id=data.listing_id, sender_id="broker",
+            role="broker", recipient_role=actual_role,
+            content=walk["reply"], buyer_id=effective_buyer_id, msg_type="text",
+        )
+        db.add(guide_line)
+        await db.commit()
+        await db.refresh(guide_line)
+        return MessageOut(
+            id=guide_line.id, role="broker", content=guide_line.content, via_ai=True,
+            created_at=(guide_line.created_at.isoformat() + "Z") if guide_line.created_at else None,
+            suggestions=list(walk.get("suggestions") or []),
+            link=walk.get("link"),
+        )
 
     # ── Delivery-date extraction (narrow, structured, backend-validated) ────
     # If this deal is funded but still missing expected_delivery_date, try to
@@ -3357,6 +3478,16 @@ async def send_message(
             "never say it was shown or passed to the other party."
         )
 
+    # A question - or a screenshot - in the middle of the escrow walkthrough:
+    # the model is told which step and what the service publishes, as in
+    # the assistant, and what to look for in a screenshot sent on it.
+    from api.domains.zeno_assistant import escrow_walkthrough
+    walking = escrow_walkthrough.in_progress(walk_history)
+    if walking:
+        sys_sender += "\n\n" + escrow_walkthrough.knowledge(walking)
+        if image:
+            sys_sender += "\n" + escrow_walkthrough.screenshot_check(walking)
+
     # Payments outside BROKA are the only payments while in-app payments
     # are off: steering a user back to "platform payment" would point them
     # at a pay button that refuses them.
@@ -3433,6 +3564,28 @@ async def send_message(
     else:
         await release_connection(db, before="ai.reply")
         reply_sender = await _call_ai(sys_sender, msgs_sender, image_base64=image)
+
+    # Answered in the middle of a step, about the step (nothing relayed): the
+    # walkthrough is still where it was.
+    mid_step = bool(walking) and not classification["needs_relay"]
+    if walking:
+        # Mid-walkthrough the model is talking about paying: the assistant's
+        # guard holds it to what the catalogue says - an invented paybill or
+        # a look-alike address is replaced, not shown - and a screenshot gets
+        # the written caution, since no model can tell a fake from a real one.
+        from api.domains.escrow_directory import catalogue as _catalogue
+        from api.domains.zeno_assistant import fraud_guidance as _fraud
+        reply_sender, _blocked = _fraud.guard_reply(reply_sender, _catalogue.current_records())
+        if _blocked:
+            logger.warning("[negotiate] escrow walkthrough reply replaced by the fraud guard: %s",
+                           ",".join(_blocked))
+        if image and _fraud.IMAGE_CAUTION not in reply_sender:
+            reply_sender = f"{reply_sender}\n\n{_fraud.IMAGE_CAUTION}"
+        if mid_step:
+            # Under the step's own first line: the newest of Zeno's lines is
+            # where the walkthrough reads its place from, so "Done - what's
+            # next?" after a question still moves on to the next step.
+            reply_sender = f"{escrow_walkthrough.step_header(walking)}\n\n{reply_sender}"
 
     # Broker messages carry buyer_id so /history can scope them to the right thread.
     # NOTE: if Zeno wrote two short beats separated by a newline (the
@@ -3526,6 +3679,8 @@ async def send_message(
         suggest_direct_chat=(proposal.action == ZenoNegotiationAction.SWITCH_TO_DIRECT_CHAT),
         zeno_action=(proposal.model_dump()
                      if proposal.action != ZenoNegotiationAction.NONE else None),
+        # Answered mid-step: the way back to the walkthrough.
+        suggestions=list(escrow_walkthrough.RESUME) if mid_step else [],
     )
 
 
@@ -4384,6 +4539,20 @@ async def get_history(
             out.reply_preview = preview or {"deleted": True, "label": "Message deleted"}
     except Exception:
         pass
+
+    # Zeno's newest line here, when it is a step of the escrow walkthrough:
+    # its chips and link again, so a room opened later carries on from the
+    # step with a tap instead of the user having to type "next".
+    newest = next((m for m in reversed(filtered) if m.role == "broker"), None)
+    if newest is not None:
+        try:
+            offered = await _guide_offers(db, newest.content)
+        except Exception as exc:  # noqa: BLE001 - the history matters more than its chips
+            logger.warning("[negotiate] walkthrough chips not restored: %s", exc)
+            offered = {}
+        if offered:
+            newest.suggestions = offered["suggestions"]
+            newest.link = offered["link"]
 
     return conditional_json(request, filtered)
 

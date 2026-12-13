@@ -427,6 +427,38 @@ the way back. A marker naming a service not on BROKA's list is ignored,
 and the only links it ever sends are the list's. The model asking for the
 `escrow` guide starts the walkthrough instead of a card.
 
+**In the deal's negotiation room (2026-12-14).** The same walkthrough runs
+inside Zeno's room for a listing, through `POST /negotiate/message`
+(`_escrow_guide_turn`), so the steps stay with the deal and the room's photo
+button sends screenshots to Zeno:
+- **Starting.** The escrow sheet's "Ask Zeno" sends intent `escrow_guide`.
+  The room knows the side, the item, its listed price and the other person,
+  so Zeno names them (`start_for_deal`: "Let's pay Sam for the iPhone 13
+  safely... It's listed at KES 45,000 - pay the price you two agree here")
+  and asks which service. It never asks "buying or selling?". A plain "help
+  me pay with escrow" typed in the room starts it too. Asked again while a
+  walkthrough is under way, it picks up at the step it was on.
+- **Where it is** is read from Zeno's newest line to that person only, not
+  the last few as in the assistant: Zeno's lines about the deal come in
+  between, and "ok" said to "Sam can do 40K" is about the price.
+- **A step** is written, private to the sender, and returned with
+  `suggestions` and `link` on `MessageOut`. No model is asked, nothing is
+  relayed to the other side, and the seller's availability reminder is not
+  armed. `GET /negotiate/{id}/history` adds the chips and link again to
+  Zeno's newest line when it is a step (`escrow_walkthrough.offers`), so a
+  room opened later carries on with a tap.
+- **A question, or a photo, in the middle of a step** goes to the model as
+  usual, with the step and the service's facts (`knowledge`) and, for a
+  photo, what to check in a screenshot (`screenshot_check`). The reply goes
+  through the assistant's fraud guard (an invented paybill or address is
+  replaced). A photo's reply ends with the written screenshot caution.
+  Unless the message was relayed to the other side, the reply carries the
+  step's first line, so "Done - what's next?" still moves on.
+- In the app (`negotiate_screen.dart`), the chips and the "Open <provider>"
+  link sit under Zeno's newest line once it is written out. The link opens
+  the preparation step, as everywhere. "See escrow services" opens that
+  screen.
+
 **On the web storefront (2026-12-06).** The same walkthrough runs on the
 store pages, with no account and no app: "Let Zeno guide me, step by step"
 in the escrow box (cart, product page, store details), on a store's home
