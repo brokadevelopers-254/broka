@@ -1663,7 +1663,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `zeno_check_ins.dart` — What Zeno says when the user has gone quiet in voice mode (2026-10-09).
 - `zeno_greetings.dart` — How Zeno says hello when voice mode or Text Mode opens (2026-12-12).
 - `zeno_intro.dart` — Zeno introducing itself to a new user - as a conversation (2026-10-10).
-- `zeno_screen_help.dart` — What Zeno offers first on a screen it knows (2026-12-13).
+- `zeno_screen_help.dart` — Zeno opening the conversation (2026-12-13).
 - `zeno_session.dart` — Zeno, staying with the user from screen to screen.
 - `zeno_tour.dart` — Zeno showing a new user around BROKA (2026-10-09).
 - `zeno_voice_sound.dart` — Whether Zeno speaks its replies in voice mode (2026-12-13).
@@ -2147,7 +2147,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Zeno knows when it is on Home or Escrow Services (2026-12-13)
+- `CHANGES.md` — Zeno starts the conversation, and voice errors keep their internals to themselves (2026-12-13)
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
