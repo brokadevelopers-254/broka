@@ -1059,13 +1059,17 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     // talk over it.
     final handOver = action.type == ZenoActionType.findForMe ||
         (action.type == ZenoActionType.navigate && action.destination == 'buying_agent');
+    // What was said, for the Buying Agent to carry on from (taken before
+    // the session ends): the hunt opened with nothing used to ask it all
+    // again - "what are you looking for?" - after the user had just said.
+    final said = action.type == ZenoActionType.findForMe ? _context(_chat, 12) : const <Map<String, String>>[];
     if (handOver) {
       end();
     } else {
       dock();
       notifyListeners();
     }
-    final ok = await _open(nav, (replace) => ZenoActionRunner.runOn(nav, action, replace: replace),
+    final ok = await _open(nav, (replace) => ZenoActionRunner.runOn(nav, action, replace: replace, handover: said),
         home: action.type == ZenoActionType.navigate && action.destination == 'home');
     if (_action == action && _phase == ZenoActionPhase.running) {
       _phase = ok ? ZenoActionPhase.done : ZenoActionPhase.dismissed;

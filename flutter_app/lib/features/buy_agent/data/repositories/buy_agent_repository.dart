@@ -65,6 +65,9 @@ class BuyAgentRepository {
     double? lat,
     double? lng,
     String? fromListingId,
+    // The chat with Zeno that handed this hunt over: what the buyer already
+    // said, for the agent to read. Not the hunt's own history.
+    List<Map<String, String>>? handover,
   }) async {
     try {
       final query = Uri(queryParameters: {
@@ -78,6 +81,7 @@ class BuyAgentRepository {
         if (slots != null) 'slots': slots,
         'questions_asked': questionsAsked,
         if (fromListingId != null) 'from_listing_id': fromListingId,
+        if (handover != null && handover.isNotEmpty) 'handover': handover,
       });
       return Success(res as Map<String, dynamic>);
     } on ApiException catch (e) {

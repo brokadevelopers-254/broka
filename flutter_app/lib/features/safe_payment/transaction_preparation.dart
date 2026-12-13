@@ -128,9 +128,16 @@ Future<void> openProviderWithPreparation(
     return;
   }
   await Navigator.of(context).push(MaterialPageRoute<void>(
+    // Named for the provider - only its id, nothing typed here: Zeno's
+    // "Open <provider>" finds it in front and does not stack a second one
+    // on it (zeno_text_chat.dart).
+    settings: RouteSettings(name: preparationRouteFor(target.id)),
     builder: (_) => TransactionPreparationScreen(target: target, initialRole: role, services: services),
   ));
 }
+
+/// The route the preparation step for provider [id] is pushed on.
+String preparationRouteFor(String id) => '/prepare-deal/$id';
 
 /// Zeno's "Open <provider>" link: finds the provider the link names in the
 /// directory and opens its preparation step - or refuses.

@@ -37,7 +37,7 @@ import '../../../widgets/zeno_avatar.dart';
 import '../../../widgets/zeno_streaming_text.dart';
 import '../../buy_agent/presentation/widgets/agent_hud.dart' show AgentWaves;
 import '../../safe_payment/counterparty_details.dart' show TransactionRole;
-import '../../safe_payment/transaction_preparation.dart' show openProviderFromLink;
+import '../../safe_payment/transaction_preparation.dart' show openProviderFromLink, preparationRouteFor;
 import '../domain/zeno_action.dart';
 import '../zeno_session.dart';
 import 'zeno_action_card.dart';
@@ -80,6 +80,10 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
   /// until Zeno says something new.
   int? _putAway;
 
+  /// The whole conversation shown above the bar, not only the latest answer
+  /// (2026-12-14: "add an option of expanding the conversation widget").
+  bool _expanded = false;
+
   ZenoSession get _s => widget.session;
 
   @override
@@ -104,6 +108,8 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
 
   int get _newest => _s.lines.isEmpty ? 0 : _s.lines.map((l) => l.id).reduce(math.max);
 
+  int? get _newestZeno => _s.lines.where((l) => l.live && l.fromZeno).lastOrNull?.id;
+
   /// Bookkeeping only - the session host rebuilds the bar as the session
   /// changes.
   void _onSession() {
@@ -125,8 +131,14 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
         if (mounted && _s.textMode && _s.chatting) _focus.requestFocus();
       });
     } else if (!chatting && _wasChatting) {
-      // Zeno opened a screen: the keyboard goes, so the screen can be seen.
+      // Zeno opened a screen: the keyboard goes, and so does the answer over
+      // it, so the screen can be seen (2026-12-14). Left up, "Open Kenya
+      // Escrow" opened the preparation step underneath it and looked like
+      // nothing had happened. The bar stays; the answer comes back with the
+      // next one, or a tap on expand.
       _focus.unfocus();
+      _putAway = _newestZeno;
+      _expanded = false;
     }
     if (shown) {
       for (final line in _s.lines) {
@@ -161,6 +173,10 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
     final nav = _s.routes.navigator;
     if (nav == null) return;
     _s.dock();
+    // Already preparing this deal with this provider: it is in front, now
+    // that the answer is out of the way - not a second copy on top of it.
+    final id = link.providerId;
+    if (id != null && _s.routes.page?.settings.name == preparationRouteFor(id)) return;
     await openProviderFromLink(
       nav.context,
       url: link.url,
@@ -222,7 +238,7 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
   /// Over the bar: what still needs the user, then Zeno's latest answer.
   Widget _above(double room) {
     final card = _card();
-    final reply = _reply();
+    final reply = _expanded ? _history(room) : _reply();
     final children = <Widget>[
       if (card != null)
         ConstrainedBox(
@@ -233,10 +249,24 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
       if (card != null && reply != null) const SizedBox(height: 8),
       if (reply != null)
         ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: math.min(room * (card == null ? 0.7 : 0.4), 300)),
+          constraints: BoxConstraints(
+              maxHeight: _expanded
+                  ? room * (card == null ? 0.82 : 0.45)
+                  : math.min(room * (card == null ? 0.7 : 0.4), 300)),
           child: reply,
         ),
       if (card != null || reply != null) const SizedBox(height: 8),
+      // Put away, the conversation is a tap away.
+      if (reply == null && card == null && _s.lines.any((l) => l.live)) ...[
+        Align(
+          alignment: Alignment.centerRight,
+          child: _ExpandChip(onTap: () => setState(() {
+            _expanded = true;
+            _putAway = null;
+          })),
+        ),
+        const SizedBox(height: 6),
+      ],
     ];
     return AnimatedSize(
       duration: BrokaMotion.of(context, BrokaMotion.standard),
@@ -300,6 +330,7 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
     return _ReplyCard(
       key: ValueKey(lastZeno.id),
       onHide: () => setState(() => _putAway = lastZeno.id),
+      onExpand: () => setState(() => _expanded = true),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Flexible(
           child: SingleChildScrollView(
@@ -343,6 +374,79 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
             ),
           ),
         ],
+      ]),
+    );
+  }
+
+  /// The whole conversation, newest at the bottom, with what Zeno offers
+  /// to tap under its newest answer - and a button to fold it back.
+  Widget _history(double room) {
+    final lines = _s.lines.where((l) => l.text.trim().isNotEmpty).toList();
+    final last = lines.lastOrNull;
+    final writingLast = last != null && _writing.contains(last.id);
+    final chips = _s.thinking || writingLast || last == null || !last.fromZeno ? const <String>[] : _s.suggestions;
+    final link = _s.thinking || writingLast || last == null || !last.fromZeno ? null : _s.link;
+    return Container(
+      key: const Key('zeno-text-history'),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: const Color(0xF70D142A),
+        border: Border.all(color: BrokaColors.neonBlue.withOpacity(0.45)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.4), blurRadius: 20, offset: const Offset(0, 6)),
+          BoxShadow(color: BrokaColors.neonPurple.withOpacity(0.16), blurRadius: 18),
+        ],
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 4, 0),
+          child: Row(children: [
+            const Expanded(
+              child: Text('Your conversation with Zeno',
+                  style: TextStyle(color: BrokaColors.textMid, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ),
+            IconButton(
+              key: const Key('zeno-text-collapse'),
+              tooltip: 'Show less',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => _expanded = false),
+              icon: const Icon(Icons.close_fullscreen_rounded, size: 18, color: BrokaColors.textHigh),
+            ),
+          ]),
+        ),
+        Flexible(
+          child: ListView(
+            reverse: true,
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+            children: [
+              if (_s.thinking)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Row(children: [AgentWaves(width: 34, height: 14)]),
+                ),
+              if (chips.isNotEmpty || link != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Wrap(spacing: 8, runSpacing: 8, children: [
+                    if (link != null) _LinkChip(link: link, onTap: () => unawaited(_openLink(link))),
+                    for (final text in chips) _Chip(text: text, onTap: () => _submit(text)),
+                  ]),
+                ),
+              for (final line in lines.reversed)
+                _Line(
+                  key: ValueKey('line-${line.id}'),
+                  line: line,
+                  // Only the newest answer is still being written out; an
+                  // older one shows whole.
+                  writing: identical(line, last) && _writing.contains(line.id),
+                  onWritten: () {
+                    if (mounted) setState(() => _writing.remove(line.id));
+                  },
+                ),
+            ],
+          ),
+        ),
       ]),
     );
   }
@@ -497,10 +601,13 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
 /// Zeno's answer over the bar: dark glass with a blue edge, and a button
 /// to put it away.
 class _ReplyCard extends StatelessWidget {
-  const _ReplyCard({super.key, required this.child, this.onHide});
+  const _ReplyCard({super.key, required this.child, this.onHide, this.onExpand});
 
   final Widget child;
   final VoidCallback? onHide;
+
+  /// Shows the whole conversation instead.
+  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -517,6 +624,16 @@ class _ReplyCard extends StatelessWidget {
         ),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: child),
+          if (onExpand != null)
+            IconButton(
+              key: const Key('zeno-text-expand'),
+              tooltip: 'Show the whole conversation',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 32, height: 28),
+              onPressed: onExpand,
+              icon: const Icon(Icons.open_in_full_rounded, size: 16, color: BrokaColors.textMid),
+            ),
           if (onHide != null)
             IconButton(
               key: const Key('zeno-text-hide'),
@@ -609,6 +726,78 @@ class _BarButton extends StatelessWidget {
             width: 38,
             height: 44,
             child: Icon(icon, size: 22, color: BrokaColors.textHigh),
+          ),
+        ),
+      );
+}
+
+
+/// One message in the expanded conversation: Zeno's on the left in glass,
+/// the user's on the right in Zeno's violet.
+class _Line extends StatelessWidget {
+  const _Line({super.key, required this.line, required this.writing, required this.onWritten});
+
+  final ZenoChatLine line;
+  final bool writing;
+  final VoidCallback onWritten;
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = !line.fromZeno;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.72),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: mine
+                  ? const LinearGradient(colors: [BrokaColors.neonPurple, BrokaColors.neonBlue])
+                  : null,
+              color: mine ? null : const Color(0xFF152040),
+              border: mine ? null : Border.all(color: BrokaColors.border),
+            ),
+            child: mine
+                ? Text(line.text, style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.38))
+                : ZenoStreamingText(
+                    line.text,
+                    style: const TextStyle(color: BrokaColors.textHigh, fontSize: 14, height: 1.38),
+                    animate: writing,
+                    onDone: onWritten,
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Show conversation": the way back to everything said, once the answer is
+/// put away.
+class _ExpandChip extends StatelessWidget {
+  const _ExpandChip({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: const Color(0xF0101830),
+        shape: StadiumBorder(side: BorderSide(color: BrokaColors.neonBlue.withOpacity(0.45))),
+        child: InkWell(
+          key: const Key('zeno-text-show-conversation'),
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.forum_rounded, size: 15, color: BrokaColors.neonCyan),
+              SizedBox(width: 6),
+              Text('Show conversation',
+                  style: TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ]),
           ),
         ),
       );

@@ -28,6 +28,8 @@ Serif, which is what an Android phone uses. Shots are at 2x, saved as JPEG.
 | `393x873-12-mode-selector-escrow.jpg` | the orb's question on Escrow Services, with the escrow line |
 | `393x873-13-text-mode-escrow-intro.jpg` | Text Mode on Escrow Services: "are you buying or selling?", with the answers to tap |
 | `393x873-14-voice-escrow-intro.jpg` | voice mode on Escrow Services: Zeno opens, aloud |
+| `393x873-08b-text-mode-expanded.jpg` | Text Mode expanded: the whole conversation above the bar (2026-12-14) |
+| `393x873-12a-escrow-orb-hint.jpg` | the escrow screen's hint to tap Zeno |
 | `360x800-*.jpg`, `tablet-800x1280-*.jpg` | the same at the narrowest phone and on a tablet |
 
 To render them again (from `flutter_app/`):

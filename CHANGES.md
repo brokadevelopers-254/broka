@@ -1,3 +1,27 @@
+# Zeno's links open where they can be seen, Text Mode expands, the escrow screen points to Zeno, and a hunt keeps its conversation (2026-12-14)
+
+Reported from a phone: "Open Kenya Escrow" in Text Mode did nothing; the answer
+over the bar could not show the whole conversation; the escrow screen said
+nothing about the floating Zeno; and asking Zeno to find something opened the
+Buying Agent on a blank "what are you looking for?" - the conversation gone and
+the hunt from zero.
+
+- **Links and screens Zeno opens** (`zeno_text_chat.dart`): the preparation step
+  did open, underneath Zeno's answer, and a second tap stacked another. Opening
+  a screen now puts the answer away (the bar stays, "Show conversation" brings
+  it back), and the preparation step for a provider already in front is not
+  opened again (`preparationRouteFor`, by provider id only).
+- **Expand**: the answer's expand button, or "Show conversation", shows the
+  whole conversation above the bar, with Zeno's replies to tap; collapse folds it.
+- **Escrow screen hint** (`ZenoOrbHint`): "Need a hand? Tap Zeno on the edge of
+  your screen", while the orb is on, until closed.
+- **Hunts handed to the Buying Agent**: the chat that led to the hunt is shown at
+  the top of the Buying Agent's screen instead of its cold welcome, and sent as
+  `handover` to `POST /buy-agent-requests/converse`, which the model reads before
+  the hunt's own history. Whether a turn opens a new hunt still depends on
+  `history` alone, so hunt limits are unchanged.
+- **Not verified**: on a phone, or with a real model.
+
 # Zeno starts the conversation, and voice errors keep their internals to themselves (2026-12-13)
 
 Asked for, from the phone: instead of fixed suggestions, Zeno opens the
