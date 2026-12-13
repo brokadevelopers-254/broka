@@ -163,5 +163,41 @@ void main() {
     test('two empty threads stay empty so the caller can greet', () {
       expect(mergeZenoThreads(const [], const []), isEmpty);
     });
+
+    // 2026-12-14, from a phone: "Yes" twice in Zeno's room, the second
+    // after Zeno's answer and with no time. The bubble put up as the
+    // message was sent is cached without the server's id; each time the
+    // room opened, the server's copy came back and the cached bubble was
+    // kept as well.
+    test("a sent message's own bubble gives way to the server's copy of it", () {
+      const cached = [
+        Message(role: 'broker', content: "Hi Clinton! Let's keep this deal safe.", id: 'g1'),
+        Message(role: 'buyer', content: 'Yes', clientMsgId: 'z-yes'),
+        Message(role: 'broker', content: 'On it', id: 'g2'),
+      ];
+      final server = [
+        const Message(role: 'broker', content: "Hi Clinton! Let's keep this deal safe.", id: 'g1'),
+        Message(
+            role: 'buyer',
+            content: 'Yes',
+            id: 'u1',
+            viaAi: true,
+            clientMsgId: 'z-yes',
+            createdAt: DateTime.utc(2026, 12, 11, 15, 28)),
+        const Message(role: 'broker', content: 'On it', id: 'g2'),
+      ];
+      final merged = mergeZenoThreads(server, cached);
+      expect(merged.map((m) => m.content), ["Hi Clinton! Let's keep this deal safe.", 'Yes', 'On it']);
+      expect(merged[1].id, 'u1', reason: "the server's copy, with its time");
+    });
+
+    test('a bubble whose message never reached the server is still kept', () {
+      const server = [Message(role: 'broker', content: 'Hello', id: 'g1')];
+      const local = [
+        Message(role: 'broker', content: 'Hello', id: 'g1'),
+        Message(role: 'buyer', content: 'Is it still there?', clientMsgId: 'z-lost'),
+      ];
+      expect(mergeZenoThreads(server, local).map((m) => m.content), ['Hello', 'Is it still there?']);
+    });
   });
 }

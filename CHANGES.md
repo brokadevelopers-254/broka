@@ -1,3 +1,46 @@
+# Zeno says each line once, a sent message shows once, and the negotiation room is less crowded (2026-12-14)
+
+Reported from a phone: in voice mode, Zeno's opening ("Hi Clinton! Let's keep
+this deal safe. Are you buying or selling?") was shown whole, then shown again
+word by word as the voice said it. In the negotiation room a sent "Yes" showed
+twice, the second after Zeno's answer and with no time. And the room was "too
+stuffy", with an escrow chip by the composer and the counterpart's card with
+the deal's chances under the room switch.
+
+- **Voice captions** (`zeno_session.dart`):
+  - Zeno's opening waits for its voice, as replies already did, and is written
+    out as it is said.
+  - A line whose voice took longer than the 3.5 s the words wait, failed, or
+    was cut off goes up whole and stays whole when the voice starts. It used
+    to be wiped and written out again (`_shownWhole`; `captionProgress` is
+    null for such a line).
+  - The voice view no longer draws a hello of its own while the microphone
+    connects, just before Zeno's (`ZenoLiveOverlay.greets`, off for the
+    session).
+  - The Zeno tab's own voice view (the Buying Agent, a listing) had the same
+    late-voice repeat, and is fixed the same way. `ZenoScreen` takes a `tts`
+    for its tests, as `ZenoSession` already did.
+- **"Yes" twice** (`mergeZenoThreads`): the bubble shown when a message is
+  sent is cached without the server's id. Each time the room opened, the
+  server's copy came back and the cached bubble was kept too. The server's
+  copy carries the same client id, and the cached bubble now gives way to it.
+  A bubble whose message never reached the server is still kept.
+- **The negotiation room** (`negotiate_screen.dart`):
+  - The counterpart is the header's title: avatar with the online dot, name
+    and verified tick, and under the name the deal's chances, the price on
+    the table and the item. A tap opens the deal sheet, as the card's ⋯ did.
+    The card under the room switch is gone, so the conversation starts about
+    60dp higher.
+  - The "Pay with escrow" chip above the composer is gone, and so is the
+    "Agreed on KES X? Pay with escrow" line shown after an offer. Escrow is
+    the Escrow pill beside the room switch, as before.
+  - Zeno's floating orb is not shown in the room (`ZenoLauncher.hiddenOn`):
+    Zeno is the one being talked to there, and the orb sat on the Escrow pill.
+  - Before and after: `docs/screenshots/negotiation-room/`.
+- **Not changed**: the server, voice allowances, pricing.
+- **Not verified**: on a phone. The caption tests use a voice played by hand
+  (`test/support/fake_tts.dart`), not real audio.
+
 # Zeno's links open where they can be seen, Text Mode expands, the escrow screen points to Zeno, and a hunt keeps its conversation (2026-12-14)
 
 Reported from a phone: "Open Kenya Escrow" in Text Mode did nothing; the answer

@@ -390,7 +390,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.byType(NegotiateScreen), findsOneWidget);
-      expect(find.text('NEGOTIATION'), findsOneWidget);
+      expect(find.text('Welcome back.'), findsOneWidget, reason: "Zeno's room, with its conversation");
 
       // Zeno -> Direct through the pill itself.
       await tester.tap(find.byKey(const Key('chat-mode-direct')));

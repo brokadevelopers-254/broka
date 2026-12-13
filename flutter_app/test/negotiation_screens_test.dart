@@ -154,16 +154,14 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(ConstellationBackground), findsOneWidget);
       expect(find.byType(ChatAmbientBackground), findsNothing);
-      expect(find.text('NEGOTIATION'), findsOneWidget);
       expect(find.byType(BrokaHeaderButton), findsNWidgets(2)); // direct chat, voice
       expect(find.byType(ChatComposerCard), findsOneWidget);
       expect(find.text('Zeno is composing...'), findsNothing);
-      // BROKA holds no payments while they are paused: the header no longer
-      // says "Escrow protected", and the pay chip doesn't promise security.
-      // It names the way that is real - an independent escrow service - in
-      // a pill beside the room switch (2026-11-20: it was a full-width card
-      // above the composer), whose sheet has the callout, with Zeno to guide.
-      expect(find.text('Zeno mediating · Pay with escrow'), findsOneWidget);
+      // BROKA holds no payments while they are paused: nothing says
+      // "Escrow protected", and nothing promises security. The way that is
+      // real - an independent escrow service - is a pill beside the room
+      // switch (2026-11-20: it was a full-width card above the composer),
+      // whose sheet has the callout, with Zeno to guide.
       expect(find.textContaining('Escrow protected'), findsNothing);
       expect(find.descendant(of: find.byType(ChatModeSwitch),
           matching: find.byKey(const Key('escrow-pill'))), findsOneWidget);
@@ -173,33 +171,56 @@ void main() {
       await tester.tap(find.byKey(const Key('escrow-pill')));
       await _settle(tester);
       expect(find.byType(EscrowCallout), findsOneWidget);
-      // The callout's own title: the quick actions under the chat carry a
-      // "Pay with escrow" chip of their own.
       expect(find.descendant(of: find.byType(EscrowCallout),
           matching: find.text('Pay with escrow')), findsOneWidget);
+      expect(find.text('Pay with escrow'), findsOneWidget, reason: "the callout's title, and nothing else");
       expect(find.text('Ask Zeno'), findsOneWidget);
     });
 
-    testWidgets('the counterpart is one slim row; the rest is one tap away', (tester) async {
-      // The card took a fifth of the screen above the negotiation, with the
-      // escrow card above the composer under it.
+    // 2026-12-14, from a phone: "this screen is too stuffy". A header that
+    // only said NEGOTIATION, the room switch, then the counterpart's card
+    // with the deal's chances, before a word of the conversation; and above
+    // the composer a "Pay with escrow" chip the Escrow pill already offers.
+    testWidgets('the counterpart is the title, and the conversation starts under the room switch',
+        (tester) async {
       await tester.pumpWidget(screen(const NegotiateScreen(animateBackground: false)));
       await _settle(tester);
-      final strip = find.byKey(const Key('negotiate-info-strip'));
-      expect(strip, findsOneWidget);
-      // Margins included: the card was about 110 tall.
-      expect(tester.getSize(strip).height, lessThan(72));
-      expect(find.descendant(of: strip, matching: find.text('Xavier Bravin')), findsOneWidget);
+      expect(find.byKey(const Key('negotiate-info-strip')), findsNothing);
+      expect(find.text('NEGOTIATION'), findsNothing);
+      final title = find.byKey(const Key('deal-details-button'));
+      expect(find.descendant(of: title, matching: find.text('Xavier Bravin')), findsOneWidget);
+      final line = tester.widget<Text>(find.byKey(const Key('negotiate-deal-line'))).textSpan!.toPlainText();
+      expect(line, contains('50%'), reason: "the deal's chances, under the name");
+      expect(line, contains('KES 1,300 · Test item 1'), reason: 'the price first: a narrow phone cuts the name');
+      // Header and switch, then the messages: the card was another ~60.
+      expect(tester.getTopLeft(find.byType(ListView)).dy, lessThan(120));
       expect(find.textContaining('3 deals'), findsNothing, reason: 'folded into the sheet');
-      expect(find.text('Where'), findsNothing);
 
       await tester.tap(find.byTooltip('Deal details'));
       await _settle(tester);
       expect(find.byKey(const Key('deal-details-sheet')), findsOneWidget);
+      expect(find.text('Deal likelihood'), findsOneWidget);
       expect(find.text('Where they are'), findsOneWidget);
       expect(find.text("Xavier Bravin's profile"), findsOneWidget);
       expect(find.byKey(const Key('deal-details-review')), findsNothing,
           reason: 'no deal to review with this seller');
+    });
+
+    testWidgets('nothing about paying sits above the composer - before or after an offer', (tester) async {
+      await tester.pumpWidget(screen(const NegotiateScreen(animateBackground: false)));
+      await _settle(tester);
+      expect(find.text('Pay with escrow'), findsNothing, reason: 'no chip under the conversation');
+      expect(find.byKey(const Key('escrow-pill')), findsOneWidget, reason: 'escrow is one tap away, at the top');
+
+      await tester.tap(find.text('Offer'));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField).last, '20000');
+      await tester.tap(find.text('Submit'));
+      await _settle(tester);
+      expect(find.textContaining('Agreed on'), findsNothing);
+      expect(find.textContaining('Pay with escrow'), findsNothing);
+      final line = tester.widget<Text>(find.byKey(const Key('negotiate-deal-line'))).textSpan!.toPlainText();
+      expect(line, contains('Offer KES 20,000'), reason: 'the offer on the table, in the title');
     });
 
     testWidgets('a buyer with a deal to review finds it in the deal sheet', (tester) async {
@@ -284,8 +305,10 @@ void main() {
       await tester.pumpWidget(screen(const NegotiateScreen(animateBackground: false)));
       await _settle(tester);
       expect(tester.takeException(), isNull);
-      expect(find.text('Zeno mediating'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const Key('deal-details-button')),
+          matching: find.text('Xavier Bravin')), findsOneWidget);
       expect(find.byType(EscrowCallout), findsNothing);
+      expect(find.byKey(const Key('escrow-pill')), findsNothing);
       expect(find.textContaining('Pay with escrow'), findsNothing);
     });
 
