@@ -359,7 +359,8 @@ void main() {
       await tester.pumpWidget(app(checkIns: _NamedLines()));
       await openVoice(tester);
       await tester.pump(ZenoSession.checkInAfter);
-      expect(session.reply, 'check-in nothingYet 0');
+      // Zeno opened with a question: the check-in follows it.
+      expect(session.reply, 'check-in afterQuestion 0');
 
       await say(tester, 'show me sofas');
       expect(session.reply, 'Sure.');

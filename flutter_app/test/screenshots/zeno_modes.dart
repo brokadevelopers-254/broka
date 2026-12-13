@@ -353,7 +353,7 @@ void main() {
       // hello, keyboard down.
       await ZenoChatStore.clear('assistant');
       session.startText();
-      await _run(tester, const Duration(seconds: 1));
+      await _run(tester, const Duration(seconds: 5));
       FocusManager.instance.primaryFocus?.unfocus();
       await _run(tester, const Duration(milliseconds: 300));
       await _shot(tester, d, '08-text-mode-new-conversation');
@@ -384,7 +384,7 @@ void main() {
       await _run(tester, const Duration(milliseconds: 800));
       await ZenoChatStore.clear('assistant');
       session.startText();
-      await _run(tester, const Duration(seconds: 1));
+      await _run(tester, const Duration(seconds: 5));
       FocusManager.instance.primaryFocus?.unfocus();
       await _run(tester, const Duration(milliseconds: 300));
       await _shot(tester, d, '11-text-mode-home-intro');
@@ -397,7 +397,7 @@ void main() {
       await _run(tester, const Duration(milliseconds: 800));
       await _shot(tester, d, '12-mode-selector-escrow');
       await tester.tap(find.byKey(const Key('zeno-mode-text')));
-      await _run(tester, const Duration(seconds: 1));
+      await _run(tester, const Duration(seconds: 5));
       FocusManager.instance.primaryFocus?.unfocus();
       await _run(tester, const Duration(milliseconds: 300));
       await _shot(tester, d, '13-text-mode-escrow-intro');

@@ -21,15 +21,17 @@
 // bottom navigation, not on it. A tap on the screen behind goes to the
 // screen. Zeno opening a screen leaves the bar where it is and puts the
 // keyboard away; an action that needs the user shows its card above the
-// answer. The greeting is a short one, different each time
-// (zeno_greetings.dart), not the Zeno tab's paragraph.
+// answer.
+//
+// 2026-12-13: Zeno speaks first - a short question about the page in
+// front (zeno_screen_help.dart), with a few short answers to tap where
+// they fit - instead of a card of fixed suggestions.
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../../main.dart' show BrokaColors;
-import '../../../services/api_service.dart';
 import '../../../theme/motion.dart';
 import '../../../widgets/zeno_avatar.dart';
 import '../../../widgets/zeno_streaming_text.dart';
@@ -37,8 +39,6 @@ import '../../buy_agent/presentation/widgets/agent_hud.dart' show AgentWaves;
 import '../../safe_payment/counterparty_details.dart' show TransactionRole;
 import '../../safe_payment/transaction_preparation.dart' show openProviderFromLink;
 import '../domain/zeno_action.dart';
-import '../zeno_greetings.dart';
-import '../zeno_screen_help.dart';
 import '../zeno_session.dart';
 import 'zeno_action_card.dart';
 
@@ -70,9 +70,6 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
   bool _hasDraft = false;
   bool _wasShown = false;
   bool _wasChatting = false;
-
-  /// Zeno's hello for this Text Mode, fixed while it is open.
-  ZenoGreeting? _greeting;
 
   /// Lines up to this id were on screen, or there before Text Mode opened:
   /// shown whole. A reply that arrives while it is open is written out.
@@ -107,11 +104,6 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
 
   int get _newest => _s.lines.isEmpty ? 0 : _s.lines.map((l) => l.id).reduce(math.max);
 
-  static String get _firstName {
-    final name = ApiService.currentUserName?.trim() ?? '';
-    return name.isEmpty ? '' : name.split(RegExp(r'\s+')).first;
-  }
-
   /// Bookkeeping only - the session host rebuilds the bar as the session
   /// changes.
   void _onSession() {
@@ -121,7 +113,6 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
       _shownUpTo = _newest;
       _writing.clear();
       _putAway = null;
-      _greeting = ZenoGreetings.next(voice: false, firstName: _firstName, language: ApiService.currentUserLanguage);
     }
     if (chatting && !_wasChatting) {
       // Voice refused for the day: what was said is ready to send.
@@ -300,45 +291,9 @@ class _ZenoTextChatState extends State<ZenoTextChat> {
     final lastZeno = live.where((l) => l.fromZeno).lastOrNull;
     final id = lastZeno?.id ?? 0;
     if (_putAway == id) return null;
-    if (lastZeno == null) {
-      final g = _greeting;
-      // The greeting opens a conversation; once the user has spoken, it
-      // has done its job.
-      if (g == null || _s.restoring || live.isNotEmpty) return null;
-      // On Home or Escrow Services: what Zeno can do there, and replies to
-      // tap - for the page in front now, not the one Text Mode opened on.
-      final help = ZenoScreenHelp.of(_s.screenContext);
-      if (help != null) {
-        return _ReplyCard(
-          key: ValueKey('intro:${help.heading}'),
-          onHide: () => setState(() => _putAway = 0),
-          // Scrolls on a short screen, or with the keyboard up.
-          child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(help.heading,
-                key: const Key('zeno-text-intro'),
-                style: const TextStyle(color: BrokaColors.textHigh, fontSize: 15.5, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 3),
-            Text(help.body, style: const TextStyle(color: BrokaColors.textMid, fontSize: 13.5, height: 1.4)),
-            const SizedBox(height: 10),
-            Wrap(
-              key: const Key('zeno-text-chips'),
-              spacing: 8,
-              runSpacing: 8,
-              children: [for (final text in help.suggestions) _Chip(text: text, onTap: () => _submit(text))],
-            ),
-          ])),
-        );
-      }
-      return _ReplyCard(
-        key: const ValueKey('greeting'),
-        onHide: () => setState(() => _putAway = 0),
-        child: Text.rich(TextSpan(children: [
-          TextSpan(text: '${g.line} ', style: const TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w700)),
-          TextSpan(text: g.ask, style: const TextStyle(color: Color(0xFFB79CFF), fontWeight: FontWeight.w700)),
-        ]), style: const TextStyle(fontSize: 15, height: 1.4)),
-      );
-    }
+    // Zeno opens every Text Mode with a line of its own (ZenoSession._greet),
+    // so there is always one once it is up.
+    if (lastZeno == null) return null;
     final writing = _writing.contains(lastZeno.id);
     final chips = writing ? const <String>[] : _s.suggestions;
     final link = writing ? null : _s.link;

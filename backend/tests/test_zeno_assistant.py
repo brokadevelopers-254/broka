@@ -553,6 +553,29 @@ class TestTheUsersOwnData:
         assert "Never ask whether they are buying" in prompts[1]
         assert "just a greeting or small talk" not in prompts[1]
 
+    @pytest.mark.asyncio
+    async def test_zeno_asks_easy_questions_and_reads_a_short_answer_to_its_opener(self, client, monkeypatch):
+        me = await _user("Short Answers")
+        prompts = []
+        _model_seq(monkeypatch, [{"reply": "New or used?", "action": {"type": "NONE"}}], prompts)
+        history = [{"role": "assistant", "content": "Hi! What are you shopping for today?"}]
+        await _turn(client, me, "a phone", history=history, screen_context="home")
+        assert "one easy question they can answer in a word or two" in prompts[0]
+        assert "may start with your own opening question" in prompts[0]
+        assert "Zeno: Hi! What are you shopping for today?" in prompts[0]
+
+    @pytest.mark.asyncio
+    async def test_buying_after_the_escrow_opener_is_the_written_walkthrough(self, client, monkeypatch):
+        # The app's escrow opener ends with the walkthrough's own question.
+        me = await _user("Escrow Answer")
+        _no_model(monkeypatch)
+        history = [{"role": "assistant",
+                    "content": "Hi! I'll guide you through escrow, one step at a time. First - are you buying or selling?"}]
+        out = await _turn(client, me, "I'm buying", history=history, screen_context="escrow_services")
+        assert "Which escrow service will you and the seller use?" in out["reply"]
+        out = await _turn(client, me, "selling", history=history, screen_context="escrow_services")
+        assert "Which escrow service will you and the buyer use?" in out["reply"]
+
     def test_what_counts_as_only_a_greeting(self):
         from api.domains.zeno_assistant.conversation import is_small_talk
         for said in ("yooh", "Hey, hey.", "hi zeno", "Niaje", "sasa vipi", "good morning Zeno!",

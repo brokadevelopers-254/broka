@@ -33,6 +33,7 @@ import 'package:broka/features/zeno_assistant/presentation/zeno_orb.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_session_host.dart';
 import 'package:broka/features/zeno_assistant/zeno_action_runner.dart';
 import 'package:broka/features/zeno_assistant/zeno_greetings.dart';
+import 'package:broka/features/zeno_assistant/zeno_screen_help.dart';
 import 'package:broka/features/zeno_assistant/zeno_session.dart';
 import 'package:broka/features/zeno_assistant/zeno_voice_sound.dart';
 import 'package:broka/screens/listing_search_screen.dart';
@@ -66,6 +67,21 @@ void main() {
       };
       expect(evening.any((l) => l.contains('evening')), isTrue);
       expect(evening.any((l) => l.contains('{name}') || l.contains(' ,') || l.contains(' !')), isFalse);
+    });
+
+    test('always ends with a question, never the buying-or-selling menu', () {
+      for (final voice in [true, false]) {
+        for (final lang in ['english', 'swahili']) {
+          for (var h = 0; h < 24; h += 3) {
+            for (var i = 0; i < 12; i++) {
+              final g = ZenoGreetings.next(
+                  voice: voice, firstName: 'Juma', language: lang, now: DateTime.utc(2026, 12, 3, h), random: Random(i));
+              expect(g.ask.trim(), endsWith('?'), reason: g.ask);
+              expect(g.ask.toLowerCase(), isNot(contains('buying')));
+            }
+          }
+        }
+      }
     });
 
     test('is never the same twice running, and Swahili for Swahili', () {
@@ -688,7 +704,9 @@ void main() {
       await tester.tap(find.byIcon(Icons.mic_none_rounded));
       await run(tester, const Duration(milliseconds: 900));
       expect(find.byType(ZenoOrb), findsOneWidget);
-      expect(find.byKey(const Key('zeno-voice-tip')), findsOneWidget);
+      // Zeno speaks first, with a question (zeno_screen_help.dart).
+      expect(session.reply, endsWith('?'));
+      expect(find.text(session.reply!), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.byTooltip('End voice'));
@@ -1292,7 +1310,7 @@ void main() {
           seen[state] = [tester.getRect(orb), tester.getRect(tray), tester.getRect(pause), tester.getRect(end)];
 
       expect(find.text('Zeno is listening…'), findsOneWidget);
-      expect(find.byKey(const Key('zeno-voice-tip')), findsOneWidget);
+      expect(session.reply, isNotNull, reason: 'Zeno opened the conversation');
       note('listening');
 
       socket.emit(deepgramResults(
@@ -1445,6 +1463,11 @@ void main() {
       expect(find.textContaining('Microphone access is needed'), findsOneWidget);
       expect(find.text('Voice stopped'), findsOneWidget);
       expect(find.textContaining('Tap Zeno to try again'), findsOneWidget);
+      // Reported 2026-12-13: "ASSEMBLYAI_HANDSHAKE_TIMEOUT" under the error.
+      // The code is kept for the log, never drawn.
+      expect(session.voice!.errorReference, isNotNull);
+      expect(find.textContaining(session.voice!.errorReference!, findRichText: true), findsNothing);
+      expect(find.textContaining(RegExp(r'[A-Z]{3,}_[A-Z_]{3,}'), findRichText: true), findsNothing);
       session.end();
       await letTeardownFinish(tester);
 
@@ -1532,31 +1555,31 @@ void main() {
       await letTeardownFinish(tester);
     });
 
-    testWidgets('"Try saying" is a tip, shown once on this phone - and Zeno says hello differently next time',
-        (tester) async {
-      // Reported 2026-12-12: the rotating "Try saying" under the greeting was
-      // hard to tell from what Zeno was saying.
+    testWidgets('Zeno opens voice mode with a question, aloud, and a different one next time', (tester) async {
+      // 2026-12-13: Zeno starts the conversation, rather than waiting under a
+      // greeting and a "Try saying" example.
+      ZenoScreenHelp.debugReset();
       ZenoGreetings.debugReset();
       await tester.pumpWidget(app(home: plain));
       await openVoice(tester);
-      final tip = find.byKey(const Key('zeno-voice-tip'));
-      expect(tip, findsOneWidget);
-      expect(find.textContaining('Tip', findRichText: true), findsWidgets);
-      final orbRect = tester.getRect(orb);
-      expect(tester.getRect(tip).top, greaterThan(orbRect.center.dy),
-          reason: 'under the sphere, apart from the words in it');
-      final first = _greetingShown(tester);
-      expect(first, isNot(contains("I'm listening. What can I do for you?")));
+      final first = session.reply!;
+      expect(first, endsWith('?'), reason: 'a question, easy to answer');
+      expect(first.split(' ').length, lessThan(16), reason: 'short, to be said aloud');
+      expect(find.text(first), findsOneWidget);
+      expect(find.byKey(const Key('zeno-voice-tip')), findsNothing, reason: 'Zeno talks; no example under it');
+      expect(mic.running, isTrue);
+      // The user's answer is read against it: the opener leads the history.
+      answer('New or used?');
+      await say(tester, 'a phone');
+      final asked = sent('/zeno/assistant/turn').last.json as Map;
+      expect((asked['history'] as List).first, {'role': 'assistant', 'content': first});
       session.end();
       await letTeardownFinish(tester);
 
-      // A new app, so a new session with a new voice of its own; the same
-      // phone (its saved settings).
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(app(home: plain));
       await openVoice(tester);
-      expect(tip, findsNothing, reason: 'once means once');
-      expect(_greetingShown(tester), isNot(first), reason: 'not the same hello twice running');
+      expect(session.reply, isNot(first), reason: 'not the same opener twice running');
       session.end();
       await letTeardownFinish(tester);
     });
@@ -1763,12 +1786,6 @@ class _ScriptedVoice implements RealtimeSttProvider {
       const ProviderLanguageConfig(model: 'scripted', language: 'en', supported: true);
 }
 
-/// The two lines of Zeno's hello on the voice screen.
-String _greetingShown(WidgetTester tester) => [
-      for (final t in tester.widgetList<Text>(
-          find.descendant(of: find.byType(ZenoLiveOverlay), matching: find.byType(Text))))
-        (t.textSpan?.toPlainText() ?? t.data ?? ''),
-    ].firstWhere((s) => s.contains('\n'), orElse: () => '');
 
 /// The same place and size, apart from the sphere's slow float
 /// (ZenoLiveOverlay.floatBy up and down, a point and a half across) - which

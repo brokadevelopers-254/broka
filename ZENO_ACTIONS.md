@@ -249,8 +249,8 @@ there, as before.
 
 | Route | `ZenoScreenContext` | `screen_context` | Zeno opens with |
 |---|---|---|---|
-| `/home` | `home` | `home` | "Looking for something?" - help me find a listing, within my budget, compare, choose |
-| `/escrow-services` | `escrowServices` | `escrow_services` | "Need help with escrow?" - explain escrow, guide me through paying, I'm selling: how do I get paid |
+| `/home` | `home` | `home` | "Hi Amina! What are you shopping for today?" |
+| `/escrow-services` | `escrowServices` | `escrow_services` | "Hi Amina! I'll guide you through escrow, one step at a time. First - are you buying or selling?" |
 
 - **Which page** (`zeno_session.dart`): `ZenoRouteWatch` keeps the stack it
   sees and its `page` is the top `PageRoute`, so a dialog, sheet or menu over
@@ -261,9 +261,16 @@ there, as before.
   time. `send()` takes it as the turn goes, so Text Mode or the voice pill
   carried to another page sends where the user is now. A page change only
   redraws what Zeno offers first: nothing is sent, cleared or interrupted.
-- **Shown when the user turns to Zeno** (`zeno_screen_help.dart`): a line on
-  the "voice or text?" card, Text Mode's opening card with replies to tap,
-  and voice mode's greeting and its one-time tip (per screen).
+- **Zeno speaks first** (`zeno_screen_help.dart`, since 2026-12-13 - it was
+  a card of fixed suggestions). Opening Text Mode or voice mode, Zeno says one
+  short question about the page in front - on Home, what they are shopping
+  for; on Escrow Services, the walkthrough's own "are you buying or selling?",
+  with "I'm buying" / "I'm selling" / "What's escrow?" to tap in Text Mode -
+  and aloud in voice mode (unless muted). Elsewhere, a greeting for the time
+  of day that ends with a question. It leads the history the next turn sends,
+  so a short answer ("a phone", "buying") is read against it; it is not saved
+  with the conversation. Unanswered, Text Mode's follows the page; answered,
+  it stays. The "voice or text?" card keeps a line about the page.
 - **Sent with the turn** as `screen_context`, a `Literal["home",
   "escrow_services"]` - anything else is a 422. The server turns it into
   BROKA's own text for the trusted part of the prompt

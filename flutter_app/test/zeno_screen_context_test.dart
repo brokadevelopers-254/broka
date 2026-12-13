@@ -179,36 +179,38 @@ void main() {
     });
   });
 
-  group('what Zeno offers first', () {
-    testWidgets("on Home: finding a listing - and the opener reaches the assistant's conversation",
+  group('Zeno opens the conversation', () {
+    testWidgets("on Home: a short question about what they are shopping for, answered in the same conversation",
         (tester) async {
       setFakeRoute((uri) => uri.path == '/zeno/assistant/turn'
-          ? {'reply': 'Happy to. What are you looking for, and roughly your budget?', 'action': null}
+          ? {'reply': 'Nice. New or used?', 'action': null}
           : null);
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const Key('zeno-launcher')));
       await run(tester, const Duration(milliseconds: 600));
-      expect(find.text(ZenoScreenHelp.home.selectorLine), findsOneWidget);
+      expect(find.text(ZenoScreenHelp.selectorLine(ZenoScreenContext.home)!), findsOneWidget);
       await tester.tap(find.byKey(const Key('zeno-mode-text')));
-      await run(tester, const Duration(milliseconds: 600));
+      await run(tester, const Duration(seconds: 3));
 
-      expect(find.text('Looking for something?'), findsOneWidget);
-      expect(find.text(ZenoScreenHelp.home.body), findsOneWidget);
-      for (final s in ZenoScreenHelp.home.suggestions) {
-        expect(find.text(s), findsOneWidget);
-      }
-      for (final s in ZenoScreenHelp.escrowServices.suggestions) {
-        expect(find.text(s), findsNothing, reason: 'nothing of the escrow screen on Home');
-      }
-      await tester.tap(find.text('Help me find a listing'));
+      final opener = session.reply!;
+      expect(opener, contains('Amina'));
+      expect(opener, contains('?'));
+      expect(find.text(opener), findsOneWidget, reason: "Zeno's own line, not a card of buttons");
+      expect(find.text('Help me find a listing'), findsNothing);
+      expect(find.text('Looking for something?'), findsNothing);
+      expect(turns(), isEmpty, reason: 'opening costs no request');
+
+      await tester.enterText(find.byKey(const Key('zeno-text-field')), 'a phone');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('zeno-text-send')));
       await run(tester, const Duration(seconds: 3));
       final sent = turns().single;
-      expect(sent['message'], 'Help me find a listing');
-      expect(sent['conversation_mode'], 'assistant');
-      expect(sent['mode'], 'text');
+      expect(sent['message'], 'a phone');
       expect(sent['screen_context'], 'home');
-      expect(find.text('Happy to. What are you looking for, and roughly your budget?'), findsOneWidget);
+      expect(sent['history'], [{'role': 'assistant', 'content': opener}],
+          reason: "the short answer is read against Zeno's question");
+      expect(find.text('Nice. New or used?'), findsOneWidget);
       session.end();
       await run(tester, const Duration(milliseconds: 600));
     });
@@ -231,25 +233,28 @@ void main() {
       await run(tester, const Duration(seconds: 3));
     });
 
-    testWidgets('on Escrow Services: escrow, for a buyer and for a seller', (tester) async {
+    testWidgets("on Escrow Services: buying or selling? - with the answers to tap", (tester) async {
+      setFakeRoute((uri) => uri.path == '/zeno/assistant/turn'
+          ? {'reply': 'Which escrow service will you and the seller use?', 'action': null}
+          : null);
       await tester.pumpWidget(app());
       await run(tester, const Duration(milliseconds: 300));
       await openEscrowFromHome(tester);
       await tester.tap(find.byKey(const Key('zeno-launcher')));
       await run(tester, const Duration(milliseconds: 600));
-      expect(find.text(ZenoScreenHelp.escrowServices.selectorLine), findsOneWidget);
+      expect(find.text(ZenoScreenHelp.selectorLine(ZenoScreenContext.escrowServices)!), findsOneWidget);
       await tester.tap(find.byKey(const Key('zeno-mode-text')));
-      await run(tester, const Duration(milliseconds: 600));
-      expect(find.text('Need help with escrow?'), findsOneWidget);
-      expect(find.text('Explain escrow'), findsOneWidget);
-      expect(find.text('Guide me through paying with escrow'), findsOneWidget, reason: 'for a buyer');
-      expect(find.text("I'm selling. How do I receive money through escrow?"), findsOneWidget, reason: 'for a seller');
-      expect(find.text('Help me find a listing'), findsNothing);
-      await tester.tap(find.text("I'm selling. How do I receive money through escrow?"));
       await run(tester, const Duration(seconds: 3));
-      expect(turns().single['screen_context'], 'escrow_services');
-      expect(turns().single['message'], "I'm selling. How do I receive money through escrow?",
-          reason: "the walkthrough's own opener, exactly");
+      expect(session.reply, endsWith(ZenoScreenHelp.escrowQuestion),
+          reason: "the walkthrough's own question, so the answer goes to the written guide");
+      expect(find.text("I'm buying"), findsOneWidget);
+      expect(find.text("I'm selling"), findsOneWidget);
+      await tester.tap(find.text("I'm buying"));
+      await run(tester, const Duration(seconds: 3));
+      final sent = turns().single;
+      expect(sent['message'], "I'm buying");
+      expect(sent['screen_context'], 'escrow_services');
+      expect(((sent['history'] as List).single as Map)['content'], endsWith('are you buying or selling?'));
       session.end();
       await run(tester, const Duration(milliseconds: 600));
     });
@@ -264,8 +269,8 @@ void main() {
       expect(find.text('Get help in the way you prefer.'), findsOneWidget);
       await tester.tap(find.byKey(const Key('zeno-mode-text')));
       await run(tester, const Duration(milliseconds: 600));
-      expect(find.byKey(const Key('zeno-text-intro')), findsNothing);
-      expect(find.byKey(const Key('zeno-text-reply')), findsOneWidget, reason: 'its usual hello');
+      expect(find.byKey(const Key('zeno-text-reply')), findsOneWidget, reason: 'a hello for the time of day');
+      expect(session.reply, isNot(endsWith(ZenoScreenHelp.escrowQuestion)));
       session.end();
       await run(tester, const Duration(milliseconds: 600));
     });
@@ -279,14 +284,15 @@ void main() {
       await run(tester, const Duration(milliseconds: 300));
       session.startText();
       await run(tester, const Duration(milliseconds: 600));
-      expect(find.text('Looking for something?'), findsOneWidget);
+      final homeOpener = session.reply!;
       await tester.enterText(find.byKey(const Key('zeno-text-field')), 'is a 20k deposit');
 
       nav.currentState!.pushNamed('/escrow-services');
       await run(tester, const Duration(milliseconds: 800));
       expect(session.textMode, isTrue, reason: 'still open');
-      expect(find.text('Need help with escrow?'), findsOneWidget);
-      expect(find.text('Looking for something?'), findsNothing);
+      // Not yet answered: Zeno's opening is about the page they are on now.
+      expect(session.reply, endsWith(ZenoScreenHelp.escrowQuestion));
+      expect(session.lines.where((l) => l.text == homeOpener), isEmpty);
       expect(tester.widget<TextField>(find.byKey(const Key('zeno-text-field'))).controller!.text, 'is a 20k deposit',
           reason: 'the draft is kept');
       expect(turns(), isEmpty, reason: 'a new page sends nothing');
@@ -297,8 +303,9 @@ void main() {
       await run(tester, const Duration(seconds: 3));
       expect(turns().single['screen_context'], 'escrow_services', reason: 'where the user is when they send it');
       final history = (turns().single['history'] as List).map((h) => (h as Map)['content']);
-      expect(history.any((c) => '$c'.contains('escrow_services') || '$c'.contains('Need help with escrow')), isFalse,
-          reason: 'the screen is not part of the conversation');
+      expect(history.single, endsWith(ZenoScreenHelp.escrowQuestion), reason: "only Zeno's opening line");
+      expect(history.any((c) => '$c'.contains('escrow_services')), isFalse,
+          reason: 'the screen itself is not part of the conversation');
 
       nav.currentState!.pop();
       await run(tester, const Duration(milliseconds: 800));
@@ -307,7 +314,8 @@ void main() {
       await tester.tap(find.byKey(const Key('zeno-text-send')));
       await run(tester, const Duration(seconds: 3));
       expect(turns().last['screen_context'], 'home');
-      expect((turns().last['history'] as List).length, 2, reason: 'the same conversation carried on');
+      expect((turns().last['history'] as List).length, 3, reason: 'the same conversation carried on');
+      expect(session.reply, isNot(homeOpener), reason: 'answered, the opener no longer follows the page');
       session.end();
       await run(tester, const Duration(milliseconds: 600));
     });
@@ -325,7 +333,7 @@ void main() {
       await openEscrowFromHome(tester);
       await session.start();
       await run(tester, const Duration(milliseconds: 900));
-      expect(find.textContaining('Need help with escrow?', findRichText: true), findsOneWidget);
+      expect(session.reply, endsWith('Are you buying or selling?'), reason: 'Zeno speaks first, about escrow');
       socket.emit(deepgramResults('how does escrow protect me', isFinal: true, speechFinal: true));
       await run(tester, const Duration(seconds: 3));
       expect(turns().single['mode'], 'voice');

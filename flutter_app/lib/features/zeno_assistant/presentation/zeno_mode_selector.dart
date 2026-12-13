@@ -223,7 +223,7 @@ class _ZenoModeSelectorState extends State<ZenoModeSelector> with SingleTickerPr
                   style: TextStyle(color: BrokaColors.textHigh, fontSize: 19, fontWeight: FontWeight.w800, height: 1.25)),
               const SizedBox(height: 4),
               // On Home or Escrow Services, what Zeno can help with there.
-              Text(ZenoScreenHelp.of(widget.session.screenContext)?.selectorLine ?? 'Get help in the way you prefer.',
+              Text(ZenoScreenHelp.selectorLine(widget.session.screenContext) ?? 'Get help in the way you prefer.',
                   key: const Key('zeno-mode-subtitle'),
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: BrokaColors.textMid, fontSize: 13.5, height: 1.3)),

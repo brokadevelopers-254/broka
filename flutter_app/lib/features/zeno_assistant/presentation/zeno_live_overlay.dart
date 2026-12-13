@@ -100,7 +100,6 @@ class ZenoLiveOverlay extends StatefulWidget {
     this.onMinimize,
     this.hints = defaultHints,
     this.tipKey = 'assistant',
-    this.intro,
     this.thinkingLabel = 'Zeno is thinking',
     this.voiceUsedUp = false,
   });
@@ -214,10 +213,6 @@ class ZenoLiveOverlay extends StatefulWidget {
   /// Examples of what to say, for whichever conversation this is. The
   /// first is the tip shown once, under the sphere ([tipKey]).
   final List<String> hints;
-
-  /// What Zeno opens with on a screen it knows (zeno_screen_help.dart), in
-  /// place of its greeting: a question and what it can do there.
-  final ({String heading, String body})? intro;
 
   /// Which kind of conversation [hints] are for - the assistant, the
   /// Buying Agent, a listing's questions: each kind's tip is shown once on
@@ -361,7 +356,6 @@ typedef _Heard = ({
   String text,
   String interim,
   String? error,
-  String? reference,
   bool englishOnly,
 });
 
@@ -430,7 +424,6 @@ class _LiveViewState extends State<_LiveView> with SingleTickerProviderStateMixi
         text: _c.transcript.text,
         interim: _c.interim,
         error: _c.errorMessage,
-        reference: _c.errorReference,
         englishOnly: _c.languageUnsupported,
       );
 
@@ -695,8 +688,11 @@ class _LiveViewState extends State<_LiveView> with SingleTickerProviderStateMixi
             child: showWords
                 ? _Transcript(
                     words: words,
-                    greeting: _greeting,
-                    intro: overlay.intro,
+                    // Only drawn - and so only picked - when Zeno has said
+                    // nothing yet: the session's voice opens with its own
+                    // line, and picking one anyway changed which hello it
+                    // could say next.
+                    greeting: words == _Words.hints ? _greeting : null,
                     heard: heard,
                     interim: _heard.interim,
                     youSaid: overlay.youSaid ?? '',
@@ -704,7 +700,6 @@ class _LiveViewState extends State<_LiveView> with SingleTickerProviderStateMixi
                     progress: overlay.captionProgress,
                     speaking: speaking,
                     error: _heard.error,
-                    errorReference: _heard.reference,
                     englishOnly: _heard.englishOnly,
                     // Larger words in a larger sphere: a tablet's is twice a
                     // phone's.
@@ -1139,7 +1134,6 @@ class _Transcript extends StatelessWidget {
   const _Transcript({
     required this.words,
     required this.greeting,
-    required this.intro,
     required this.heard,
     required this.interim,
     required this.youSaid,
@@ -1147,14 +1141,12 @@ class _Transcript extends StatelessWidget {
     required this.progress,
     required this.speaking,
     required this.error,
-    required this.errorReference,
     required this.englishOnly,
     required this.big,
   });
 
   final _Words words;
-  final ZenoGreeting greeting;
-  final ({String heading, String body})? intro;
+  final ZenoGreeting? greeting;
   final String heard;
   final String interim;
   final String youSaid;
@@ -1162,7 +1154,6 @@ class _Transcript extends StatelessWidget {
   final ValueListenable<double?>? progress;
   final bool speaking;
   final String? error;
-  final String? errorReference;
   final bool englishOnly;
 
   /// The size of the largest words: a greeting, what the user is saying.
@@ -1186,8 +1177,6 @@ class _Transcript extends StatelessWidget {
           max: big * 0.76,
           spans: (size) => [
             TextSpan(text: error ?? "Voice isn't available right now.", style: _plain(size)),
-            if (errorReference != null)
-              TextSpan(text: '\n$errorReference', style: _plain(size * 0.62).copyWith(color: BrokaColors.textMid)),
             TextSpan(
                 text: '\nTap Zeno to try again',
                 style: _plain(size * 0.75).copyWith(color: BrokaColors.neonCyan, fontWeight: FontWeight.w700)),
@@ -1235,25 +1224,14 @@ class _Transcript extends StatelessWidget {
         child = youSaid.isEmpty
             ? const SizedBox.shrink(key: ValueKey('thinking'))
             : _Fit(key: const ValueKey('thinking'), max: _big, spans: (size) => [TextSpan(text: youSaid, style: _strong(size))]);
-      case _Words.hints when intro != null:
-        child = _Fit(
-          key: const ValueKey('intro'),
-          max: big * 1.04,
-          spans: (size) => [
-            TextSpan(text: intro!.heading, style: _strong(size)),
-            TextSpan(
-                text: '\n${intro!.body}',
-                style: _plain(size * 0.6).copyWith(color: const Color(0xFFC9C2F0), fontWeight: FontWeight.w500)),
-          ],
-        );
       case _Words.hints:
         child = _Fit(
           key: const ValueKey('hints'),
           max: big * 1.04,
           spans: (size) => [
-            TextSpan(text: greeting.line, style: _strong(size)),
+            TextSpan(text: greeting!.line, style: _strong(size)),
             TextSpan(
-              text: '\n${greeting.ask}',
+              text: '\n${greeting!.ask}',
               style: _strong(size).copyWith(
                 fontWeight: FontWeight.w500,
                 foreground: Paint()

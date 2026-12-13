@@ -960,6 +960,14 @@ class AIBrokerService:
             "in the conversation so far.\n"
             "- Answer what they actually said first. Ask at most one question, and only a specific "
             "one.\n"
+            # 2026-12-13: keep the user talking, and make it easy - on a
+            # phone, and out loud, a long answer is work.
+            "- When there is more to find out or do, end with one easy question they can answer in a word "
+            "or two (offer two or three choices when that helps: \"new or used?\"), so the conversation "
+            "keeps going. Not after you have just confirmed an action, and never a question you already "
+            "asked.\n"
+            "- The conversation may start with your own opening question; their message may be a short "
+            "answer to it (\"a phone\", \"buying\") - read it as that.\n"
             + (f"- It is {moment} in Nairobi; let that colour a greeting when it fits.\n" if moment else "")
             + (f"- Their newest message is just a greeting or small talk: greet back in their own "
                f"register (Sheng to Sheng, playful to playful), react to how they said it, then {opener}. "
