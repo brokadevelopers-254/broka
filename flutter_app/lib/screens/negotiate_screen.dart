@@ -29,16 +29,18 @@ import '../widgets/zeno_avatar.dart';
 import '../widgets/zeno_streaming_text.dart';
 import '../widgets/message_receipt.dart' show MessageTimeLabel, formatMessageTime;
 import '../widgets/protection_badge.dart';
-import '../widgets/units_stepper.dart';
 import '../core/utils/result.dart';
 import '../features/reviews/data/repositories/reviews_repository.dart';
 import '../features/reviews/domain/models/review.dart';
 import '../features/reviews/presentation/review_prompt.dart';
 import '../utils/price_format.dart';
 import '../features/escrow/presentation/escrow_actions.dart';
+import '../features/safe_payment/counterparty_details.dart' show TransactionRole;
 import '../features/safe_payment/escrow_callout.dart';
 import '../features/safe_payment/payments_shown.dart';
-import '../features/safe_payment/safe_payment.dart' show openZenoEscrowGuide, zenoEscrowPrompt;
+import '../features/safe_payment/safe_payment.dart' show openEscrowServices, zenoEscrowPrompt;
+import '../features/safe_payment/transaction_preparation.dart' show PreparationServices, openProviderFromLink;
+import '../features/zeno_assistant/domain/zeno_action.dart' show ZenoLink;
 import '../core/errors/user_facing_error.dart';
 
 /// Merge the server's Zeno AI thread over the local cache without
@@ -47,13 +49,23 @@ import '../core/errors/user_facing_error.dart';
 /// Only when both are confirmed empty should the caller start a greeting.
 List<Message> mergeZenoThreads(List<Message> server, List<Message> local) {
   final seen = <String>{};
+  final sent = <String>{};
   for (final m in server) {
     if (m.id.isNotEmpty) seen.add(m.id);
+    final client = m.clientMsgId;
+    if (client != null && client.isNotEmpty) sent.add(client);
   }
   final out = List<Message>.of(server);
   for (final m in local) {
+    if (m.id.isNotEmpty && seen.contains(m.id)) continue;
+    // The bubble put up as the user sent it never gets the server's id;
+    // the server's copy carries the same client id. Kept as well, it came
+    // back after Zeno's answer each time the room opened - "Yes" twice,
+    // the second with no time (2026-12-14).
+    final client = m.clientMsgId;
+    if (client != null && client.isNotEmpty && sent.contains(client)) continue;
     // Unsent local bubbles have no server id yet: keep them.
-    if (m.id.isEmpty || !seen.contains(m.id)) out.add(m);
+    out.add(m);
   }
   return out;
 }
@@ -597,7 +609,9 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       '${(DateTime.now().millisecond * 1000 + _zenoClientSeq++).toRadixString(36)}';
   static int _zenoClientSeq = 0;
 
-  Future<void> _send([String? quickText, List<int>? photo]) async {
+  /// [intent]: the room's own request behind the words - the escrow
+  /// sheet's "Ask Zeno" sends its question as escrow_guide (_startEscrowGuide).
+  Future<void> _send([String? quickText, List<int>? photo, String? intent]) async {
     final text = (quickText ?? _msgCtrl.text).trim();
     if (text.isEmpty) return;
     // Optimistic bubble first: the user's words survive a slow or failed
@@ -632,6 +646,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
           // lookups for it would silently fail to find the right deal.
           buyerIdForThread: _role == 'seller' ? _buyerId : null,
           clientMsgId: clientId,
+          intent: intent,
         );
       } else {
         reply = await ApiService.freeChat(
@@ -1081,19 +1096,10 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
 
     // ── BUYER ───────────────────────────────────────────────────────────────
     if (_role == 'buyer') {
-      // Nothing paid yet: pay straight into escrow - the payment opens the
-      // deal, there is nothing to "finalize" first. While BROKA holds no
-      // payments the tap opens the escrow sheet instead - independent
-      // escrow services and Zeno's walkthrough (safe_payment.dart).
-      if (paymentsShown && !_hasFundedDeal && _listing != null &&
-          _listing!.listingType != 'auction') {
-        chips.add(_chip(
-          label: 'Pay with escrow',
-          icon: Icons.shield_outlined,
-          gradient: const [BrokaColors.neonGreen, BrokaColors.success],
-          onTap: () => _payNow(agreedPrice: _currentOffer),
-        ));
-      }
+      // No "Pay with escrow" chip here before anything is paid (2026-12-14):
+      // asked from a phone, the room was too crowded, and the chip above
+      // the composer said again what the Escrow pill beside the room switch
+      // says (_escrowPill).
       // ── paid: goods not yet confirmed arrived ──────────────────────────
       // Release (with the delivery check), pay the balance of a part-paid
       // deal, or ask for a refund - which, before the seller has marked it
@@ -1231,12 +1237,40 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       ));
     }
 
-    if (chips.isEmpty) return const SizedBox.shrink();
+    // A buyer who can review the seller is told here, under the latest
+    // messages, as in the direct chat (2026-12-14): asked from a phone,
+    // the only way in was a row of the deal sheet nobody opened.
+    final review = _role == 'buyer' && _toReview.isNotEmpty ? _reviewHint() : null;
+    final offers = _zenoOffers();
+    if (chips.isEmpty && review == null && offers == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 8),
-      child: Wrap(spacing: 8, runSpacing: 8, children: chips),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (offers != null) offers,
+        if (chips.isNotEmpty) Wrap(spacing: 8, runSpacing: 8, children: chips),
+        if (review != null) review,
+      ]),
     );
   }
+
+  /// "You can review Xavier": one quiet line, in the room's muted text - a
+  /// buyer with a seller to review is told, not pressed.
+  Widget _reviewHint() => Center(
+        key: const Key('negotiate-review-hint'),
+        child: TextButton.icon(
+          onPressed: _writeReview,
+          style: TextButton.styleFrom(
+            foregroundColor: BrokaColors.textMid,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          ),
+          icon: const Icon(Icons.star_outline_rounded, size: 14, color: BrokaColors.gold),
+          // The size on the words, not the button's textStyle: that replaces
+          // the theme's whole style, the room's typeface with it.
+          label: Text('You can review ${_counterName.split(' ').first}',
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+        ),
+      );
 
   /// Pill-shaped action button (gradient or outline).
   Widget _chip({
@@ -1300,13 +1334,43 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     }
   }
 
-  void _scrollDown() => Future.delayed(const Duration(milliseconds: 120), () {
-    if (_scrollCtrl.hasClients) {
-      _scrollCtrl.animateTo(
+  void _scrollDown() => Future.delayed(const Duration(milliseconds: 120), () async {
+    if (!_scrollCtrl.hasClients) return;
+    await _scrollCtrl.animateTo(
       _scrollCtrl.position.maxScrollExtent,
       duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+    // The list is built as it scrolls, so the end it aimed for was an
+    // estimate: on a small phone a long last reply - an escrow step and
+    // its chips - stayed under the composer (2026-12-14). Once there, the
+    // rest of the way - a few frames at most - unless the user took over.
+    // The true length is known once the frame that got there is laid out.
+    for (var i = 0; i < 4; i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scrollCtrl.hasClients) return;
+      final p = _scrollCtrl.position;
+      if (p.isScrollingNotifier.value || p.pixels >= p.maxScrollExtent) return;
+      _scrollCtrl.jumpTo(p.maxScrollExtent);
     }
   });
+
+  /// Whether the newest messages are in view: what is added under them
+  /// then should be too (_followStream's reach).
+  bool get _atEnd {
+    if (!_scrollCtrl.hasClients) return false;
+    final p = _scrollCtrl.position;
+    return p.maxScrollExtent - p.pixels < 160;
+  }
+
+  /// To the end, after this frame: something was just added under the
+  /// newest messages - Zeno's chips, the review line - for a user who was
+  /// reading there.
+  void _keepEndInView() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollCtrl.hasClients) return;
+        final p = _scrollCtrl.position;
+        if (!p.isScrollingNotifier.value && p.pixels < p.maxScrollExtent) {
+          _scrollCtrl.jumpTo(p.maxScrollExtent);
+        }
+      });
 
   // ── Dialogs ────────────────────────────────────────────────────────────────
   void _showOfferDialog() {
@@ -1377,25 +1441,6 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     ));
   }
 
-  /// Pays into escrow in one step - the first payment opens the deal on
-  /// the server, so there is no "finalize" to understand first.
-  /// [agreedPrice] is the offer on the table, when there is one.
-  Future<void> _payNow({double? agreedPrice}) async {
-    final listing = _listing;
-    if (listing == null || _role != 'buyer') return;
-    final multi = hasUnits(listing);
-    final opened = await showEscrowPayDialog(
-      context,
-      listingId: listing.id,
-      listingName: listing.name,
-      agreedPrice: agreedPrice,
-      unitPrice: multi ? (agreedPrice ?? listing.price) : null,
-      maxUnits: multi ? unitsAvailable(listing) : 1,
-      unitLabel: listing.priceUnit,
-    );
-    await _afterDealAction(opened);
-  }
-
   // ── BUILD ──────────────────────────────────────────────────────────────────
   bool get _counterIsOnline => (_sellerInfo?['is_online'] as bool?) ?? false;
   String? get _counterLastSeenText => _sellerInfo?['last_seen_label'] as String?;
@@ -1440,9 +1485,14 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
                 onSwitch: _openDirectChat,
                 trailing: _escrowPill(),
               ),
-            if (_listing != null) _buildInfoStrip(),
+            // The money BROKA holds for this deal, when it holds any: the
+            // only line that stays between the switch and the conversation.
+            if (_listing != null && _hasFundedDeal && _dealStatusStr != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: ProtectionBadge(status: _dealStatusStr, compact: true),
+              ),
             Expanded(child: _buildChat()),
-            _buildActionBar(),
             _buildActionProposal(),
             _buildInputBar(),
           ])),
@@ -1451,8 +1501,16 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     ),
   );
 
-  /// Home's header language, as on Zeno's screen: a bare back chevron,
-  /// Zeno's avatar, a glowing title, and square controls on the right.
+  /// Home's header language, as on Zeno's screen: a bare back chevron, the
+  /// room's title, and square controls on the right.
+  ///
+  /// 2026-12-14: the title is who the deal is with. Asked from a phone, the
+  /// room was "too stuffy": a header that only said this was a negotiation,
+  /// the room switch, then the counterpart's card with the deal's chances,
+  /// and only then the conversation. The card's name, item, price and
+  /// chances are the title now, and a tap on it opens the rest
+  /// (_openDealDetails), as the card's ⋯ did; the room switch says it is
+  /// Zeno's room.
   Widget _buildHeader() => Container(
     padding: const EdgeInsets.fromLTRB(6, 6, 12, 10),
     decoration: BoxDecoration(
@@ -1465,32 +1523,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
         icon: const Icon(Icons.arrow_back_ios_new_rounded,
             color: BrokaColors.textHigh, size: 19),
       ),
-      const ZenoAvatar(size: 38, glow: true),
-      const SizedBox(width: 11),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          const ZoneGlowText('Negotiation',
-              gradient: kChatGradient, fontSize: 18, maxLines: 1, letterSpacing: 1.4),
-          const SizedBox(height: 3),
-          // Was "Escrow protected": BROKA holds no payments while they
-          // are paused, and a buyer who thinks it does is the one who pays
-          // a fraudster's "BROKA escrow" number. "Pay with escrow" names
-          // the way that is real now - an independent service. The escrow
-          // pill beside the room switch opens them (_escrowPill).
-          Row(children: [
-            const Icon(Icons.visibility_outlined, size: 12, color: BrokaColors.neonGreen),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                paymentsShown ? 'Zeno mediating · Pay with escrow' : 'Zeno mediating',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: BrokaColors.textMid.withOpacity(0.95), fontSize: 11.5),
-              ),
-            ),
-          ]),
-        ]),
-      ),
+      Expanded(child: _listing == null ? _zenoTitle() : _dealTitle(_listing!)),
       const SizedBox(width: 8),
       Stack(clipBehavior: Clip.none, children: [
         BrokaHeaderButton(
@@ -1520,94 +1553,100 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     ]),
   );
 
-  /// The counterpart in one slim row (2026-11-20): who, what is being
-  /// negotiated and how likely the deal is - and "more" (⋯) for the rest,
-  /// in a sheet (_openDealDetails). The card it replaced was the tallest
-  /// thing above the conversation, its reviews, deals, distance and map
-  /// button always open; with the escrow card above the composer, the
-  /// negotiation itself was left a strip in the middle of the screen.
-  Widget _buildInfoStrip() {
+  /// Without a listing - Zeno on its own, or the room still finding its
+  /// listing - the title is Zeno's.
+  Widget _zenoTitle() => Row(children: [
+        const ZenoAvatar(size: 38, glow: true),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            const ZoneGlowText('Negotiation',
+                gradient: kChatGradient, fontSize: 18, maxLines: 1, letterSpacing: 1.4),
+            const SizedBox(height: 3),
+            Text('Zeno mediating',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: BrokaColors.textMid.withOpacity(0.95), fontSize: 11.5)),
+          ]),
+        ),
+      ]);
+
+  /// Who the deal is with; under the name, how likely it is (Zeno's
+  /// figure, updated as the negotiation moves), the price on the table and
+  /// the item - in that order, so a narrow phone cuts the item's name, not
+  /// the price. A tap opens the rest.
+  Widget _dealTitle(Listing listing) {
     final cName = _counterName;
     final ver = _sellerInfo?['is_verified'] as bool? ?? false;
     final prob = _dealProbability;
     final probColor = _probColor(prob);
-    return Container(
-      key: const Key('negotiate-info-strip'),
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      padding: const EdgeInsets.fromLTRB(8, 4, 2, 4),
-      // A card like Home's, kept light: it is a caption for the room now.
-      decoration: BoxDecoration(
-        color: BrokaColors.bgCard.withOpacity(0.72),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: BrokaColors.border),
-      ),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _openDealDetails,
-              child: Row(children: [
-                _counterAvatar(cName, _sellerPhoto, _counterIsOnline, 26),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(children: [
-                          Flexible(
-                            child: Text(cName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: BrokaColors.textHigh,
-                                    fontWeight: FontWeight.w700, fontSize: 12.5)),
-                          ),
-                          if (ver) ...[
-                            const SizedBox(width: 3),
-                            const Icon(Icons.verified_rounded, color: BrokaColors.gold, size: 11),
-                          ],
-                        ]),
-                        Text('${_listing!.emoji} ${_listing!.name} · ${_priceLabel()}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: BrokaColors.textMid,
-                                fontSize: 10.5, fontWeight: FontWeight.w600)),
-                      ]),
-                ),
-                const SizedBox(width: 8),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-                  Text('$prob%',
-                      style: TextStyle(color: probColor, fontSize: 12, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 2),
-                  SizedBox(
-                    width: 36,
-                    height: 3,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
-                          value: prob / 100,
-                          backgroundColor: BrokaColors.border,
-                          valueColor: AlwaysStoppedAnimation<Color>(probColor)),
-                    ),
+    final price = _currentOffer != null ? 'Offer ${formatKes(_currentOffer!)}' : listing.formattedPrice;
+    return Tooltip(
+      message: 'Deal details',
+      child: InkWell(
+        key: const Key('deal-details-button'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: _openDealDetails,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            _counterAvatar(cName, _sellerPhoto, _counterIsOnline, 34),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(cName,
+                        key: const Key('negotiate-counterpart'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: BrokaColors.textHigh,
+                            fontSize: 15, fontWeight: FontWeight.w800)),
                   ),
+                  if (ver) ...[
+                    const SizedBox(width: 3),
+                    const Icon(Icons.verified_rounded, color: BrokaColors.gold, size: 13),
+                  ],
+                  // The rest is here: the card's ⋯ is gone.
+                  const Icon(Icons.keyboard_arrow_down_rounded, color: BrokaColors.textMid, size: 16),
                 ]),
+                const SizedBox(height: 2),
+                Semantics(
+                  label: 'Deal likelihood $prob%, $price, ${listing.name}',
+                  excludeSemantics: true,
+                  child: Text.rich(
+                    TextSpan(children: [
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: SizedBox(
+                            width: 10,
+                            height: 10,
+                            child: CircularProgressIndicator(
+                                value: prob / 100,
+                                strokeWidth: 2,
+                                backgroundColor: BrokaColors.border,
+                                valueColor: AlwaysStoppedAnimation<Color>(probColor)),
+                          ),
+                        ),
+                      ),
+                      TextSpan(text: '$prob%',
+                          style: TextStyle(color: probColor, fontWeight: FontWeight.w800)),
+                      TextSpan(text: ' · $price · ${listing.name}'),
+                    ]),
+                    key: const Key('negotiate-deal-line'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: BrokaColors.textMid,
+                        fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
               ]),
             ),
-          ),
-          IconButton(
-            key: const Key('deal-details-button'),
-            tooltip: 'Deal details',
-            visualDensity: VisualDensity.compact,
-            onPressed: _openDealDetails,
-            icon: const Icon(Icons.more_horiz_rounded, color: BrokaColors.textHigh, size: 20),
-          ),
-        ]),
-        if (_hasFundedDeal && _dealStatusStr != null) ...[
-          const SizedBox(height: 4),
-          ProtectionBadge(status: _dealStatusStr, compact: true),
-        ],
-      ]),
+          ]),
+        ),
+      ),
     );
   }
 
@@ -1662,7 +1701,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
         ]),
       );
 
-  /// What the slim strip folds away, one tap from it: the counterpart's
+  /// What the header's title folds away, one tap from it: the counterpart's
   /// record, how likely the deal is, the listing, where they are, their
   /// profile - and, for a buyer with a deal to review, the review.
   Future<void> _openDealDetails() async {
@@ -1814,7 +1853,10 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
                   dense: true,
                   leading: const Icon(Icons.star_outline_rounded, color: BrokaColors.gold),
                   title: Text('Write a review of $cName', style: tileTitle),
-                  subtitle: const Text('You had a deal - your review helps the next buyer.',
+                  subtitle: Text(
+                      _toReview.every((d) => d.fromConversation)
+                          ? "You've talked with them - your review helps the next buyer."
+                          : 'You had a deal - your review helps the next buyer.',
                       style: tileSubtitle),
                   onTap: () => go(_writeReview),
                 ),
@@ -1842,18 +1884,114 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     return EscrowPill(
       key: const Key('escrow-pill'),
       tooltip: title,
-      onTap: () => showEscrowSheet(context,
-          title: title,
-          onZeno: () => openZenoEscrowGuide(context,
-              prompt: seller ? 'How do I get paid through escrow?' : zenoEscrowPrompt)),
+      onTap: () => showEscrowSheet(context, title: title, onZeno: _startEscrowGuide),
     );
   }
 
+  /// The escrow sheet's "Ask Zeno", in this room (2026-12-14): Zeno walks
+  /// this deal's buyer or seller through paying with escrow right here,
+  /// where the deal is, its steps kept with it - not in the Zeno tab, which
+  /// knows nothing of the deal (backend negotiate.py, _escrow_guide_turn).
+  /// Asked again later, it picks up at the step it was on.
+  void _startEscrowGuide() {
+    if (_typing || _listing == null) return;
+    unawaited(_send(
+      _role == 'seller' ? 'How do I get paid through escrow?' : zenoEscrowPrompt,
+      null,
+      _escrowGuideIntent,
+    ));
+  }
+
+  static const _escrowGuideIntent = 'escrow_guide';
+
+  /// Under Zeno's newest line, once it is written out: what its escrow
+  /// walkthrough step offers - the provider's link, then the replies to tap,
+  /// each sent exactly as if typed.
+  Widget? _zenoOffers() {
+    final last = _messages.lastOrNull;
+    if (last == null || !last.isBroker || _typing || _fresh.contains(last)) return null;
+    final link = ZenoLink.fromJson(last.link);
+    if (link == null && last.suggestions.isEmpty) return null;
+    return Padding(
+      key: const Key('negotiate-zeno-offers'),
+      padding: const EdgeInsets.only(left: 36, bottom: 6),
+      child: Wrap(spacing: 8, runSpacing: 8, children: [
+        if (link != null)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [BrokaColors.neonGreen, BrokaColors.neonCyan]),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const Key('negotiate-zeno-link'),
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => _openZenoLink(link),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: Text(link.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: BrokaColors.bg, fontSize: 12.5, fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.open_in_new_rounded, size: 15, color: BrokaColors.bg),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        for (final s in last.suggestions)
+          Material(
+            color: BrokaColors.bgCard.withOpacity(0.9),
+            shape: StadiumBorder(side: BorderSide(color: BrokaColors.neonGreen.withOpacity(0.45))),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: () => _tapZenoOffer(s),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                child: Text(s,
+                    style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  /// The walkthrough's last step offers "See escrow services" (backend
+  /// escrow_walkthrough._step_reply): here that is the screen itself, not
+  /// a message for Zeno and the deal.
+  static const _seeEscrowServices = 'See escrow services';
+
+  void _tapZenoOffer(String s) {
+    if (s == _seeEscrowServices) {
+      unawaited(openEscrowServices(context));
+      return;
+    }
+    unawaited(_send(s));
+  }
+
+  /// "Open <provider>": the preparation step for that provider and side,
+  /// after the directory, this address and its domain are found to agree -
+  /// never the address straight from a message (transaction_preparation.dart).
+  Future<void> _openZenoLink(ZenoLink link) => openProviderFromLink(
+        context,
+        url: link.url,
+        providerId: link.providerId,
+        canonicalDomain: link.canonicalDomain,
+        role: TransactionRole.fromWire(link.role),
+        services: const PreparationServices(),
+      );
+
   // ── Reviews ────────────────────────────────────────────────────────────────
 
-  /// The buyer's deals with this seller not yet reviewed. A review needs a
-  /// deal (backend reviews/service.py), so a conversation alone never
-  /// offers one; with one, the deal sheet does - quietly, as a row.
+  /// The buyer's deals with this seller not yet reviewed, or the chat the
+  /// seller answered (backend reviews/service.py). Offered in the deal
+  /// sheet, and on one quiet line under the conversation (_reviewHint).
   List<ReviewableDeal> _toReview = const [];
 
   Future<void> _loadReviewable() async {
@@ -1862,7 +2000,9 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     final result = await reviewsRepository.myReviewableDeals(sellerId: sellerId);
     if (!mounted) return;
     if (result case Success(:final data)) {
+      final follow = _atEnd;
       setState(() => _toReview = [for (final d in data) if (!d.alreadyReviewed) d]);
+      if (follow && _toReview.isNotEmpty) _keepEndInView();
     }
   }
 
@@ -1897,38 +2037,22 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       return _Bubble(msg: msg, role: _role, myName: _myFirst,
           myPhoto: _myPhoto, counterPhoto: _sellerPhoto, counterName: _counterName,
           stream: _fresh.contains(msg),
-          onStreamed: () => _fresh.remove(msg),
+          // Written out: what it offers (_zenoOffers) can go up under it.
+          onStreamed: () {
+            if (_fresh.remove(msg) && mounted && (msg.suggestions.isNotEmpty || msg.link != null)) {
+              final follow = _atEnd;
+              setState(() {});
+              if (follow) _keepEndInView();
+            }
+          },
           onGrow: _followStream);
     },
     ),
   );
 
-  // "Make Offer" and "Escrow" are gone - typing a number is already picked
-  // up as a real offer by the relay classifier, and Zeno already explains
-  // payment contextually when it's relevant. Once a number is on the table
-  // the buyer can act on it - this used to be "Tap to finalize", a step
-  // most buyers didn't understand, before they could pay. The label says
-  // "how to pay safely", not "pay it into escrow": while BROKA holds no
-  // payments the tap opens the Paying safely sheet (escrow_actions.dart),
-  // and with payments on it opens the escrow payment, which is that too.
-  Widget _buildActionBar() {
-    if (!paymentsShown || _currentOffer == null || _role != 'buyer' || _hasFundedDeal) {
-      return const SizedBox.shrink();
-    }
-    if (_listing?.listingType == 'auction') return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-      child: GestureDetector(
-        onTap: () => _payNow(agreedPrice: _currentOffer),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.payments_outlined, size: 15, color: BrokaColors.success),
-          const SizedBox(width: 5),
-          Text('Agreed on ${formatKes(_currentOffer!)}? Pay with escrow',
-              style: const TextStyle(color: BrokaColors.success, fontSize: 12, fontWeight: FontWeight.w700)),
-        ]),
-      ),
-    );
-  }
+  // No pay line above the composer either (2026-12-14): "Agreed on KES X?
+  // Pay with escrow", shown once an offer was made, was the Escrow pill's
+  // offer a third time, in the tightest part of the room.
 
   /// Places a call from Zeno's proposal.
   ///
@@ -1964,7 +2088,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       'isCaller': true,
       'peerName': _counterName,
       'peerId': _role == 'seller' ? _buyerId : _listing?.sellerId,
-      // Same source the info strip and chat avatars already read
+      // Same source the header and chat avatars already read
       // (_sellerInfo['profile_photo']). Null when the seller has no picture
       // set, or when this user IS the seller - _loadCounterparty skips the
       // fetch in that case - and the call screen falls back to initials.

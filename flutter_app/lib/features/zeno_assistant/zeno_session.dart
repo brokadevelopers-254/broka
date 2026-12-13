@@ -399,12 +399,29 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   Timer? _holdCap;
   static const _holdLimit = Duration(milliseconds: 3500);
 
+  /// The line's words went up before its voice began: the voice took longer
+  /// than [_holdLimit], failed, or was cut off - or there was none to wait
+  /// for. The captions then show it whole and keep it so (2026-12-14):
+  /// following the voice once it did start wiped the words and wrote them
+  /// out again, and the same reply read as said twice.
+  bool _shownWhole = false;
+
   bool _shouldHold(String text) => !_muted && text.isNotEmpty && (_voice?.isOpen ?? false);
 
-  void _releaseReply() {
+  /// [text] is going up as Zeno's line: held for its voice when it will be
+  /// [spoken] and there is a voice to wait for, else shown whole at once.
+  void _holdFor(String text, {bool spoken = true}) {
+    _holdReply = spoken && _shouldHold(text);
+    _shownWhole = !_holdReply;
+  }
+
+  /// The held line goes up - [spoken] when its voice has started, and the
+  /// captions follow it from the first word.
+  void _releaseReply({bool spoken = false}) {
     _holdCap?.cancel();
     if (!_holdReply) return;
     _holdReply = false;
+    _shownWhole = !spoken;
     notifyListeners();
   }
 
@@ -450,8 +467,10 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   bool get typing => _typing;
 
   /// How far through its spoken reply Zeno's voice is (BrokaTts), for the
-  /// voice view's captions to follow; null when there is no audio to follow.
-  ValueListenable<double?> get captionProgress => _tts.captionProgress;
+  /// voice view's captions to follow; null when there is no audio to follow,
+  /// or when the reply is already up whole ([_shownWhole]) - the words on
+  /// screen are never taken away to be written out again.
+  ValueListenable<double?>? get captionProgress => _shownWhole ? null : _tts.captionProgress;
   bool get pillAtTop => _pillAtTop;
   bool get guideFolded => _guideFolded;
   Set<int> get guideVisited => Set.unmodifiable(_guideVisited);
@@ -536,7 +555,10 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     );
     _heard = null;
     _reply = o.text;
-    _holdReply = false;
+    // Aloud, the opening waits for its voice as every reply does: put up at
+    // once, it sat there whole while the audio was fetched, then was wiped
+    // and written out again as Zeno said it.
+    _holdFor(o.text, spoken: voice);
     _answered = o.text;
     _suggestions = o.replies;
     _opener = _addLine(fromZeno: true, text: o.text);
@@ -927,7 +949,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
         if (epoch != _epoch) return;
         _thinking = false;
         _reply = reply;
-        _holdReply = _shouldHold(reply);
+        _holdFor(reply);
         _answered = reply;
         _action = data.action;
         _phase = data.action == null ? null : ZenoActionPhase.pending;
@@ -1170,7 +1192,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   /// replies, the Buying Agent's - is not the user talking.
   void _onTtsPlaying() {
     // The voice has started: its words go up with it.
-    if (_tts.playing.value && _speakingSelf) _releaseReply();
+    if (_tts.playing.value && _speakingSelf) _releaseReply(spoken: true);
     final voice = _voice;
     if (voice == null || !voice.isOpen || _speakingSelf) return;
     voice.setZenoSpeaking(_tts.playing.value);
@@ -1247,7 +1269,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     // would sit above it in the voice view's captions.
     _heard = null;
     _reply = line.text;
-    _holdReply = _shouldHold(line.text);
+    _holdFor(line.text);
     notifyListeners();
     if (_muted) {
       _touch();
@@ -1262,7 +1284,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     final line = _checkIns.resting(firstName: _firstName, language: ApiService.currentUserLanguage);
     _heard = null;
     _reply = line.text;
-    _holdReply = _shouldHold(line.text);
+    _holdFor(line.text);
     notifyListeners();
     if (!_muted) await _speak(line.text, language: line.language);
     if (epoch != _epoch || !isActive) return;

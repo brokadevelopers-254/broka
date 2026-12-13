@@ -1,10 +1,12 @@
 // Buyers' reviews of a seller, as the backend's /reviews routes return them
 // (backend/api/domains/reviews/).
 //
-// A review can only be left by the buyer of a deal with the seller - one
-// per deal - and, when that deal's product belonged to a store, it becomes
-// the store's review too. A chat alone is not enough. The backend checks
-// that on every submission; ReviewableDeal is what lets the app know before
+// A review can be left by the buyer of a deal with the seller - one per
+// deal - and, when that deal's product belonged to a store, it becomes the
+// store's review too. Since 2026-12-14 a buyer the seller has answered in a
+// chat can review them as well, once, without a deal: nothing in the app
+// makes a deal while buyers pay sellers directly. The backend checks it on
+// every submission; ReviewableDeal is what lets the app know before
 // offering the button at all, and which shop the deal was on.
 import '../../../../utils/backend_time.dart';
 
@@ -117,6 +119,10 @@ class ReviewableDeal {
   /// deal still agreed or in escrow - which is still reviewable, because
   /// BROKA never learns about payments made outside it.
   bool get isCompleted => status == 'released';
+
+  /// Not a deal: a conversation the seller answered (backend
+  /// reviews/service.py, CHAT_REVIEW_PREFIX). Reviewed once per seller.
+  bool get fromConversation => status == 'conversation' || dealId.startsWith('chat:');
 
   factory ReviewableDeal.fromJson(Map<String, dynamic> json) => ReviewableDeal(
         dealId: json['deal_id'] as String,

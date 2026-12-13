@@ -1030,8 +1030,8 @@ class _ReviewsSection extends StatelessWidget {
                   color: BrokaColors.textHigh, fontSize: 14, fontWeight: FontWeight.w700))),
             ]),
             const SizedBox(height: 6),
-            const Text('Reviews come from buyers who had a deal with this store. '
-                'Once you have one, yours will help the next buyer.',
+            const Text('Reviews come from buyers who had a deal with this store, or a chat '
+                'it answered. Once you have one, yours will help the next buyer.',
                 style: TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.4)),
             if (reply != null) ...[
               const SizedBox(height: 10),
@@ -1185,8 +1185,8 @@ class _ReviewsSection extends StatelessWidget {
       return _note(
         key: const Key('store-reviews-ineligible'),
         icon: Icons.shopping_bag_outlined,
-        text: 'Only buyers who had a deal with this store can review it. '
-            'Once you have one, you can rate it here.',
+        text: 'Only buyers who had a deal with this store, or a chat it answered, '
+            'can review it. Once you have one, you can rate it here.',
       );
     }
     return null;

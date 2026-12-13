@@ -270,9 +270,201 @@ async def _talk(seller_id: str, buyer_id: str, listing_name: str = "Sofa") -> st
         return listing.id
 
 
-class TestReviewsAreDealOnly:
-    """2026-10-22: a conversation is not a purchase. Only the buyer of a
-    deal may review - the guard random commenters were slipping past."""
+async def _answer(seller_id: str, buyer_id: str, listing_id: str | None = None, *,
+                  store_id: str | None = None, via_ai: bool = False) -> None:
+    """The seller writes back in that buyer's thread - about a listing, or in
+    their shop's own thread."""
+    from api.database import NegotiationMessage
+    async with AsyncSessionLocal() as db:
+        db.add(NegotiationMessage(listing_id=listing_id, store_id=store_id, sender_id=seller_id,
+                                  role="seller", content="Yes, still here.", buyer_id=buyer_id,
+                                  via_ai=via_ai))
+        await db.commit()
+
+
+async def _shop_talk(owner_id: str, buyer_id: str, *, answered: bool = True) -> str:
+    """A shop of [owner_id]'s, and the buyer writing in its own thread."""
+    from api.database import NegotiationMessage
+    from api.models.store import Store
+    async with AsyncSessionLocal() as db:
+        store = Store(owner_id=owner_id, name=f"Shop {next(_phone_seq)}",
+                      slug=f"review-shop-{next(_phone_seq)}")
+        db.add(store)
+        await db.flush()
+        db.add(NegotiationMessage(store_id=store.id, sender_id=buyer_id, role="buyer",
+                                  content="Do you deliver?", buyer_id=buyer_id))
+        await db.commit()
+        store_id = store.id
+    if answered:
+        await _answer(owner_id, buyer_id, store_id=store_id)
+    return store_id
+
+
+class TestWhoMayReview:
+    """2026-10-22 to 2026-12-14 only the buyer of a deal could review, and
+    nothing in the app makes a deal while buyers pay sellers directly, so
+    nobody could. Since 2026-12-14 a conversation counts too - a real one,
+    where the seller answered: a stranger's "hi" earns no review."""
+
+    @pytest.mark.asyncio
+    async def test_a_buyer_the_seller_answered_reviews_them_once(self, client):
+        seller_id, _ = await _user("Talking Seller")
+        buyer_id, as_buyer = await _user("Talking Buyer")
+        sofa = await _talk(seller_id, buyer_id, "Sofa")
+        await _answer(seller_id, buyer_id, sofa)
+
+        [offered] = (await client.get("/reviews/my-deals", params={"seller_id": seller_id},
+                                      headers=as_buyer)).json()["deals"]
+        assert offered["deal_id"] == f"chat:{seller_id}"
+        assert offered["status"] == "conversation"
+        assert offered["listing_name"] == "Sofa"
+        assert offered["already_reviewed"] is False
+
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}", "rating": 4,
+                                                    "comment": "Answered fast."}, headers=as_buyer)
+        assert res.status_code == 201, res.text
+        again = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}", "rating": 1},
+                                  headers=as_buyer)
+        assert again.status_code == 409
+        assert "already reviewed this seller" in again.json()["detail"]
+
+        summary = (await client.get(f"/reviews/summary/{seller_id}")).json()
+        assert summary["count"] == 1 and summary["avg"] == 4.0
+        [card] = (await client.get(f"/reviews/seller/{seller_id}")).json()
+        assert card["comment"] == "Answered fast."
+        [after] = (await client.get("/reviews/my-deals", params={"seller_id": seller_id},
+                                    headers=as_buyer)).json()["deals"]
+        assert after["already_reviewed"] is True
+
+    @pytest.mark.asyncio
+    async def test_one_review_per_seller_however_many_listings_they_talked_about(self, client):
+        seller_id, _ = await _user("Many Listings Seller")
+        buyer_id, as_buyer = await _user("Many Listings Buyer")
+        for name in ("Sofa", "Table"):
+            await _answer(seller_id, buyer_id, await _talk(seller_id, buyer_id, name))
+        offered = (await client.get("/reviews/my-deals", params={"seller_id": seller_id},
+                                    headers=as_buyer)).json()["deals"]
+        assert [d["deal_id"] for d in offered] == [f"chat:{seller_id}"]
+
+    @pytest.mark.asyncio
+    async def test_an_answer_through_zeno_counts(self, client):
+        seller_id, _ = await _user("Zeno Seller")
+        buyer_id, as_buyer = await _user("Zeno Buyer")
+        await _answer(seller_id, buyer_id, await _talk(seller_id, buyer_id), via_ai=True)
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}", "rating": 5},
+                                headers=as_buyer)
+        assert res.status_code == 201, res.text
+
+    @pytest.mark.asyncio
+    async def test_a_buyer_the_seller_never_answered_has_nothing_to_review(self, client):
+        """Before 2026-10-22 one message was enough, so a stranger could open a
+        chat and leave a wrong comment about a seller."""
+        seller_id, _ = await _user("Silent Seller")
+        buyer_id, as_buyer = await _user("Unanswered Buyer")
+        await _talk(seller_id, buyer_id, "Sofa")
+        await _talk(seller_id, buyer_id, "Table")
+        assert (await client.get("/reviews/my-deals", params={"seller_id": seller_id},
+                                 headers=as_buyer)).json() == {"deals": []}
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}",
+                                                    "rating": 1}, headers=as_buyer)
+        assert res.status_code == 403
+        assert "answered" in res.json()["detail"]
+        # Nothing was written: the seller's record is untouched.
+        summary = (await client.get(f"/reviews/summary/{seller_id}")).json()
+        assert summary["count"] == 0
+
+    @pytest.mark.asyncio
+    async def test_an_answer_to_another_buyer_is_not_an_answer(self, client):
+        seller_id, _ = await _user("Busy Seller")
+        buyer_id, as_buyer = await _user("Ignored Buyer")
+        other_id, _ = await _user("Answered Buyer")
+        sofa = await _talk(seller_id, buyer_id, "Sofa")
+        await _answer(seller_id, other_id, sofa)
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}", "rating": 1},
+                                headers=as_buyer)
+        assert res.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_a_stranger_who_never_talked_cannot_review(self, client):
+        seller_id, _ = await _user("Quiet Seller")
+        _, as_stranger = await _user("Drive By")
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}", "rating": 1},
+                                headers=as_stranger)
+        assert res.status_code == 403
+        assert (await client.get("/reviews/my-deals", params={"seller_id": seller_id},
+                                 headers=as_stranger)).json() == {"deals": []}
+
+    @pytest.mark.asyncio
+    async def test_no_one_reviews_themselves_through_a_chat(self, client):
+        self_id, as_self = await _user("Own Chat")
+        await _answer(self_id, self_id, await _talk(self_id, self_id))
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{self_id}", "rating": 5},
+                                headers=as_self)
+        assert res.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_with_a_deal_the_deal_is_the_review(self, client):
+        """One buyer, one say: a conversation review on top of a deal's would
+        count the same buyer twice in the seller's average."""
+        seller_id, _ = await _user("Dealt Seller")
+        buyer_id, as_buyer = await _user("Dealt Buyer")
+        deal = await _deal(seller_id, buyer_id, DealStatus.agreed)
+        await _answer(seller_id, buyer_id, await _talk(seller_id, buyer_id))
+        offered = (await client.get("/reviews/my-deals", params={"seller_id": seller_id},
+                                    headers=as_buyer)).json()["deals"]
+        assert [d["deal_id"] for d in offered] == [deal]
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}", "rating": 2},
+                                headers=as_buyer)
+        assert res.status_code == 409
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_deal_leaves_the_conversation_to_review(self, client):
+        seller_id, _ = await _user("Cancelled Talk Seller")
+        buyer_id, as_buyer = await _user("Cancelled Talk Buyer")
+        await _deal(seller_id, buyer_id, DealStatus.cancelled)
+        await _answer(seller_id, buyer_id, await _talk(seller_id, buyer_id))
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}", "rating": 3},
+                                headers=as_buyer)
+        assert res.status_code == 201, res.text
+
+    @pytest.mark.asyncio
+    async def test_a_shops_own_thread_counts_and_the_review_is_that_shops(self, client):
+        owner_id, _ = await _user("Shop Owner")
+        buyer_id, as_buyer = await _user("Shop Buyer")
+        store_id = await _shop_talk(owner_id, buyer_id)
+
+        [offered] = (await client.get("/reviews/my-deals", params={"store_id": store_id},
+                                      headers=as_buyer)).json()["deals"]
+        assert offered["deal_id"] == f"chat:{owner_id}"
+        res = await client.post("/reviews/", json={"deal_id": f"chat:{owner_id}", "rating": 5},
+                                headers=as_buyer)
+        assert res.status_code == 201, res.text
+        # The owner runs one shop: the review is the shop's as well.
+        async with AsyncSessionLocal() as db:
+            from api.domains.reviews.service import ReviewService
+            shop = await ReviewService(db).get_store_summary(
+                store_id, owner_id=owner_id, include_seller_chat=True)
+        assert shop["count"] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_shop_page_does_not_offer_a_review_another_shop_would_not_get(self, client):
+        """A review without a deal is a shop's only when its owner runs that
+        one shop. With two, "Rate this store" would put it nowhere near it."""
+        owner_id, _ = await _user("Two Shop Owner")
+        buyer_id, as_buyer = await _user("Two Shop Buyer")
+        first = await _shop_talk(owner_id, buyer_id)
+        await _shop_talk(owner_id, buyer_id, answered=False)
+        assert (await client.get("/reviews/my-deals", params={"store_id": first},
+                                 headers=as_buyer)).json() == {"deals": []}
+        # Still the person's to review, from their profile or the chat.
+        [offered] = (await client.get("/reviews/my-deals", params={"seller_id": owner_id},
+                                      headers=as_buyer)).json()["deals"]
+        assert offered["deal_id"] == f"chat:{owner_id}"
+
+
+class TestReviewsOfDeals:
+    """A deal still earns its own review, one per deal, whatever its status
+    but cancelled or refunded."""
 
     @pytest.mark.asyncio
     async def test_an_agreed_deal_can_be_reviewed(self, client):
@@ -306,43 +498,6 @@ class TestReviewsAreDealOnly:
         res = await client.post("/reviews/", json={"deal_id": deal, "rating": 1},
                                 headers=as_buyer)
         assert res.status_code == 400
-
-    @pytest.mark.asyncio
-    async def test_a_buyer_who_only_talked_has_nothing_to_review(self, client):
-        """The regression: anyone who opened a chat could post a review, so a
-        stranger could leave a wrong comment about a seller."""
-        seller_id, _ = await _user("Chatty Seller")
-        buyer_id, as_buyer = await _user("Chatty Buyer")
-        await _talk(seller_id, buyer_id, "Sofa")
-        await _talk(seller_id, buyer_id, "Table")
-        assert (await client.get("/reviews/my-deals", params={"seller_id": seller_id},
-                                 headers=as_buyer)).json() == {"deals": []}
-        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}",
-                                                    "rating": 4}, headers=as_buyer)
-        assert res.status_code == 403
-        assert "deal" in res.json()["detail"].lower()
-        # Nothing was written: the seller's record is untouched.
-        summary = (await client.get(f"/reviews/summary/{seller_id}")).json()
-        assert summary["count"] == 0
-
-    @pytest.mark.asyncio
-    async def test_a_stranger_who_never_talked_cannot_review(self, client):
-        seller_id, _ = await _user("Quiet Seller")
-        _, as_stranger = await _user("Drive By")
-        res = await client.post("/reviews/", json={"deal_id": f"chat:{seller_id}", "rating": 1},
-                                headers=as_stranger)
-        assert res.status_code == 403
-        assert (await client.get("/reviews/my-deals", params={"seller_id": seller_id},
-                                 headers=as_stranger)).json() == {"deals": []}
-
-    @pytest.mark.asyncio
-    async def test_no_one_reviews_themselves_through_a_chat(self, client):
-        self_id, as_self = await _user("Own Chat")
-        await _talk(self_id, self_id)
-        res = await client.post("/reviews/", json={"deal_id": f"chat:{self_id}", "rating": 5},
-                                headers=as_self)
-        assert res.status_code == 403
-
 
 class TestReviewing:
     @pytest.mark.asyncio

@@ -38,12 +38,14 @@ import 'package:broka/features/zeno_assistant/zeno_session.dart';
 import 'package:broka/features/zeno_assistant/zeno_voice_sound.dart';
 import 'package:broka/screens/listing_search_screen.dart';
 import 'package:broka/screens/zeno_screen.dart';
+import 'package:broka/services/broka_tts.dart';
 import 'package:broka/services/deepgram_stt_service.dart';
 import 'package:broka/services/realtime_stt.dart';
 import 'package:broka/services/zeno_chat_store.dart';
 import 'package:broka/services/zeno_voice_controller.dart';
 
 import 'support/fake_api.dart';
+import 'support/fake_tts.dart';
 import 'support/fake_voice.dart';
 import 'support/preparation_harness.dart';
 
@@ -124,8 +126,8 @@ void main() {
   late ZenoSession session;
 
   /// The app as main.dart builds it: Zeno's session above the Navigator.
-  Widget app({Widget home = const ZenoScreen(animateBackground: false)}) {
-    session = ZenoSession();
+  Widget app({Widget home = const ZenoScreen(animateBackground: false), BrokaTts? tts}) {
+    session = ZenoSession(tts: tts);
     return MaterialApp(
       home: home,
       navigatorObservers: [session.routes],
@@ -1580,6 +1582,92 @@ void main() {
       await tester.pumpWidget(app(home: plain));
       await openVoice(tester);
       expect(session.reply, isNot(first), reason: 'not the same opener twice running');
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    // 2026-12-14, from a phone: "First the actual AI response is displayed
+    // followed by the same response which is now coupled with the voice."
+    // The opening went up whole while its audio was fetched, then was wiped
+    // and written out again as Zeno said it - and before it, the view's own
+    // hello sat in the sphere while the microphone connected. A reply whose
+    // audio took longer than the 3.5 s its words wait was shown twice too.
+    final aQuestion = find.byWidgetPredicate(
+        (w) => w is Text && (w.data ?? w.textSpan?.toPlainText() ?? '').trim().endsWith('?'));
+
+    testWidgets("voice opens on Zeno's own hello, written out as it is said - never shown whole first",
+        (tester) async {
+      final tts = HandPlayedTts();
+      final token = Completer<String>();
+      socket = FakeSocket();
+      mic = FakeRecorder();
+      await tester.pumpWidget(app(home: plain, tts: tts));
+      final starting = session.start(
+        service: DeepgramSttService(
+          microphone: MicrophoneSource(recorder: mic),
+          fetchToken: () => token.future,
+          connect: (_, __) => socket,
+        ),
+        muted: false,
+      );
+      await run(tester, const Duration(milliseconds: 600));
+      expect(find.text('Zeno is waking up…'), findsOneWidget);
+      // Every hello ends with a question (see "Zeno's hello"), as Zeno's
+      // own opening does.
+      expect(aQuestion, findsNothing, reason: 'no hello of the view\'s own while the microphone connects');
+
+      token.complete('t');
+      await starting;
+      await run(tester, const Duration(milliseconds: 600));
+      final opener = tts.said.single;
+      expect(opener, endsWith('?'));
+      expect(session.reply, isNull, reason: 'its words wait for its voice');
+      expect(aQuestion, findsNothing);
+
+      tts.start();
+      await run(tester, const Duration(milliseconds: 400));
+      expect(session.reply, opener);
+      expect(captionShown(tester, opener), isEmpty, reason: 'written from the first word, as it is said');
+      tts.reach(0.5);
+      await run(tester, const Duration(milliseconds: 100));
+      expect(captionShown(tester, opener), allOf(isNotEmpty, isNot(opener)));
+      tts.finish();
+      await run(tester, const Duration(milliseconds: 400));
+      expect(captionShown(tester, opener), opener);
+      expect(aQuestion, findsOneWidget, reason: 'one hello');
+      session.end();
+      await letTeardownFinish(tester);
+    });
+
+    testWidgets('a reply whose voice is late goes up whole, and stays whole when the voice comes', (tester) async {
+      const reply = 'About 850K to 950K. Want me to find you one?';
+      answer(reply);
+      final tts = HandPlayedTts();
+      await tester.pumpWidget(app(home: plain, tts: tts));
+      await session.start(service: fakeVoice(), muted: false);
+      await run(tester, const Duration(milliseconds: 600));
+      // Zeno's opening, said; then past the echo of it.
+      tts.start();
+      await run(tester, const Duration(milliseconds: 200));
+      tts.finish();
+      await run(tester, const Duration(seconds: 1));
+
+      await say(tester, 'what is a fair price for a 2014 axio', then: const Duration(milliseconds: 1500));
+      expect(tts.said.last, reply);
+      expect(session.reply, isNull, reason: 'waiting for its voice');
+      await run(tester, const Duration(seconds: 4));
+      expect(session.reply, reply, reason: 'up after 3.5 s without it');
+      expect(captionShown(tester, reply), reply);
+
+      tts.start();
+      await run(tester, const Duration(milliseconds: 400));
+      expect(captionShown(tester, reply), reply, reason: 'not wiped and written out a second time');
+      tts.reach(0.4);
+      await run(tester, const Duration(milliseconds: 100));
+      expect(captionShown(tester, reply), reply);
+      tts.finish();
+      await run(tester, const Duration(milliseconds: 400));
+      expect(captionShown(tester, reply), reply);
       session.end();
       await letTeardownFinish(tester);
     });

@@ -1,3 +1,94 @@
+# Zeno guides escrow inside the negotiation room, and buyers the seller answered can review them (2026-12-14)
+
+Asked for from a phone. First, Zeno in the negotiation room should guide escrow
+payments, with screenshots, and keep the guidance with the deal (the design was
+proposed and approved). Second, a buyer who has had a conversation with a seller
+should be able to review them. Reviews had required a deal since 2026-10-22,
+and nothing in the app creates one while buyers pay sellers directly.
+
+- **Reviews** (`reviews/service.py`):
+  - A buyer may review a seller once, with no deal, after a conversation in
+    one thread (about a listing of the seller's, or with their shop) where the
+    buyer wrote and the seller wrote back, directly or through Zeno.
+  - A buyer's message the seller never answered does not count. That was the
+    hole the deal rule closed: before 2026-10-22 one "hi" was enough.
+  - A buyer with a deal reviews the deal instead, as before, so nobody counts
+    twice in a seller's average.
+  - `GET /reviews/my-deals` offers the conversation as `chat:<seller id>` with
+    status `conversation`. Every installed build already submits that.
+  - The review names no deal and no store. It also counts for the seller's
+    store only when they run exactly one (`review_scope.py`), so a store's
+    page offers it only then and refreshes that store's rating when it lands.
+  - App: Zeno's room shows "You can review <name>" under the conversation, as
+    the direct chat does. The profile, review screen and store page say what
+    earns a review. Web: the store page's note says the same.
+- **Escrow in the room** (`negotiate.py`, `_escrow_guide_turn`):
+  - The escrow sheet's "Ask Zeno" now runs the escrow walkthrough in the room
+    instead of opening the Zeno tab. Zeno names the item, its listed price and
+    the other person, and asks which service; it never asks "buying or
+    selling?". The steps are written, with chips and the "Open <provider>"
+    link (which goes to the preparation step).
+  - A step asks no model, relays nothing to the other side, and does not arm
+    the seller's availability reminder. The room reads its place from Zeno's
+    newest line only, so "ok" said about the price is not taken as "next".
+  - A question or a screenshot in a step goes to the model with that step's
+    facts. Its reply goes through the fraud guard, and a photo gets the
+    written caution that a screenshot proves nothing.
+  - Reopened later, the room shows the newest step's chips again. Asked again,
+    the walkthrough picks up at the step it was on.
+  - Fixed on the way: the room scrolled to an estimate of its end, so on a
+    small phone a long last reply and its chips stayed under the composer.
+    It now finishes the scroll once the list knows its length, and keeps the
+    chips and the review line in view as they appear under the newest
+    message.
+  - `ZENO_ACTIONS.md` ("In the deal's negotiation room") has the details;
+    pictures are in `docs/screenshots/negotiation-room/`.
+- **Not changed**: voice allowances, pricing, payments.
+- **Not verified**: on a phone, or with a real model.
+
+# Zeno says each line once, a sent message shows once, and the negotiation room is less crowded (2026-12-14)
+
+Reported from a phone: in voice mode, Zeno's opening ("Hi Clinton! Let's keep
+this deal safe. Are you buying or selling?") was shown whole, then shown again
+word by word as the voice said it. In the negotiation room a sent "Yes" showed
+twice, the second after Zeno's answer and with no time. And the room was "too
+stuffy", with an escrow chip by the composer and the counterpart's card with
+the deal's chances under the room switch.
+
+- **Voice captions** (`zeno_session.dart`):
+  - Zeno's opening waits for its voice, as replies already did, and is written
+    out as it is said.
+  - A line whose voice took longer than the 3.5 s the words wait, failed, or
+    was cut off goes up whole and stays whole when the voice starts. It used
+    to be wiped and written out again (`_shownWhole`; `captionProgress` is
+    null for such a line).
+  - The voice view no longer draws a hello of its own while the microphone
+    connects, just before Zeno's (`ZenoLiveOverlay.greets`, off for the
+    session).
+  - The Zeno tab's own voice view (the Buying Agent, a listing) had the same
+    late-voice repeat, and is fixed the same way. `ZenoScreen` takes a `tts`
+    for its tests, as `ZenoSession` already did.
+- **"Yes" twice** (`mergeZenoThreads`): the bubble shown when a message is
+  sent is cached without the server's id. Each time the room opened, the
+  server's copy came back and the cached bubble was kept too. The server's
+  copy carries the same client id, and the cached bubble now gives way to it.
+  A bubble whose message never reached the server is still kept.
+- **The negotiation room** (`negotiate_screen.dart`):
+  - The counterpart is the header's title: avatar with the online dot, name
+    and verified tick, and under the name the deal's chances, the price on
+    the table and the item. A tap opens the deal sheet, as the card's ⋯ did.
+    The card under the room switch is gone, so the conversation starts about
+    60dp higher.
+  - The "Pay with escrow" chip above the composer is gone, and so is the
+    "Agreed on KES X? Pay with escrow" line shown after an offer. Escrow is
+    the Escrow pill beside the room switch, as before.
+  - Zeno's floating orb is not shown in the room (`ZenoLauncher.hiddenOn`):
+    Zeno is the one being talked to there, and the orb sat on the Escrow pill.
+  - Before and after: `docs/screenshots/negotiation-room/`.
+- **Not changed**: the server, voice allowances, pricing.
+- **Not verified**: on a phone. The caption tests use a voice played by hand
+  (`test/support/fake_tts.dart`), not real audio.
+
 # Zeno's links open where they can be seen, Text Mode expands, the escrow screen points to Zeno, and a hunt keeps its conversation (2026-12-14)
 
 Reported from a phone: "Open Kenya Escrow" in Text Mode did nothing; the answer

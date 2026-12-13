@@ -215,6 +215,12 @@ day:
   that fits (smaller for a long answer, scrolling inside a fade past
   13.5pt), and the status capsule low inside it ("Zeno is listening…",
   "thinking…", "speaking…", "Paused", "Reconnecting…").
+- Zeno's words wait for its voice: a line goes up as its sound starts, or
+  after 3.5 s without it, and is written out as it is said. A line that went
+  up before its voice began (the voice late, failed or cut off) stays whole
+  when the voice comes, instead of being wiped and written out again
+  (2026-12-14; `ZenoSession._shownWhole`, and the same in the Zeno tab's own
+  voice view).
 - Zeno's hello is a different one each time (`zeno_greetings.dart`: by the
   time of day in Nairobi, English or Swahili, never the same twice
   running). One "Try saying" example is shown under the sphere as a tip,
@@ -266,8 +272,10 @@ there, as before.
   short question about the page in front - on Home, what they are shopping
   for; on Escrow Services, the walkthrough's own "are you buying or selling?",
   with "I'm buying" / "I'm selling" / "What's escrow?" to tap in Text Mode -
-  and aloud in voice mode (unless muted). Elsewhere, a greeting for the time
-  of day that ends with a question. It leads the history the next turn sends,
+  and aloud in voice mode (unless muted), its words waiting for its voice as
+  a reply's do. Elsewhere, a greeting for the time of day that ends with a
+  question. The voice view draws no hello of its own before it
+  (`ZenoLiveOverlay.greets`, 2026-12-14). It leads the history the next turn sends,
   so a short answer ("a phone", "buying") is read against it; it is not saved
   with the conversation. Unanswered, Text Mode's follows the page; answered,
   it stays. The "voice or text?" card keeps a line about the page.
@@ -418,6 +426,38 @@ to the model with the step and the service's facts, and the reply carries
 the way back. A marker naming a service not on BROKA's list is ignored,
 and the only links it ever sends are the list's. The model asking for the
 `escrow` guide starts the walkthrough instead of a card.
+
+**In the deal's negotiation room (2026-12-14).** The same walkthrough runs
+inside Zeno's room for a listing, through `POST /negotiate/message`
+(`_escrow_guide_turn`), so the steps stay with the deal and the room's photo
+button sends screenshots to Zeno:
+- **Starting.** The escrow sheet's "Ask Zeno" sends intent `escrow_guide`.
+  The room knows the side, the item, its listed price and the other person,
+  so Zeno names them (`start_for_deal`: "Let's pay Sam for the iPhone 13
+  safely... It's listed at KES 45,000 - pay the price you two agree here")
+  and asks which service. It never asks "buying or selling?". A plain "help
+  me pay with escrow" typed in the room starts it too. Asked again while a
+  walkthrough is under way, it picks up at the step it was on.
+- **Where it is** is read from Zeno's newest line to that person only, not
+  the last few as in the assistant: Zeno's lines about the deal come in
+  between, and "ok" said to "Sam can do 40K" is about the price.
+- **A step** is written, private to the sender, and returned with
+  `suggestions` and `link` on `MessageOut`. No model is asked, nothing is
+  relayed to the other side, and the seller's availability reminder is not
+  armed. `GET /negotiate/{id}/history` adds the chips and link again to
+  Zeno's newest line when it is a step (`escrow_walkthrough.offers`), so a
+  room opened later carries on with a tap.
+- **A question, or a photo, in the middle of a step** goes to the model as
+  usual, with the step and the service's facts (`knowledge`) and, for a
+  photo, what to check in a screenshot (`screenshot_check`). The reply goes
+  through the assistant's fraud guard (an invented paybill or address is
+  replaced). A photo's reply ends with the written screenshot caution.
+  Unless the message was relayed to the other side, the reply carries the
+  step's first line, so "Done - what's next?" still moves on.
+- In the app (`negotiate_screen.dart`), the chips and the "Open <provider>"
+  link sit under Zeno's newest line once it is written out. The link opens
+  the preparation step, as everywhere. "See escrow services" opens that
+  screen.
 
 **On the web storefront (2026-12-06).** The same walkthrough runs on the
 store pages, with no account and no app: "Let Zeno guide me, step by step"

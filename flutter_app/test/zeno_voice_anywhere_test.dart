@@ -911,6 +911,23 @@ void main() {
       await run(tester, const Duration(milliseconds: 600));
     });
 
+    // 2026-12-14: over Zeno's negotiation room the orb was a second Zeno,
+    // over the first, and sat on the room's Escrow pill.
+    testWidgets("not over Zeno's negotiation room - Zeno is the one in it", (tester) async {
+      ApiService.currentUserId = 'u1';
+      await tester.pumpWidget(app());
+      await run(tester, const Duration(milliseconds: 600));
+      expect(orb, findsOneWidget);
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      nav.pushNamed('/negotiate');
+      await run(tester, const Duration(milliseconds: 600));
+      expect(find.text('route /negotiate '), findsOneWidget);
+      expect(orb, findsNothing);
+      nav.pop();
+      await run(tester, const Duration(milliseconds: 600));
+      expect(orb, findsOneWidget, reason: 'back on Home, it is back');
+    });
+
     testWidgets('Cancel puts the question away, and so does back - the screen stays', (tester) async {
       ApiService.currentUserId = 'u1';
       await tester.pumpWidget(app());

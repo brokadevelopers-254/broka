@@ -124,6 +124,8 @@ class _SessionLayer extends StatelessWidget {
                 youSaid: session.heard,
                 // The words appear as the voice speaks them, not ahead of it.
                 captionProgress: session.captionProgress,
+                // Zeno opens the conversation itself: one hello, its own.
+                greets: false,
                 thinking: session.thinking,
                 actionCard: session.expanded ? _card(context, large: true) : null,
                 burst: session.burst,

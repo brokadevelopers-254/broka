@@ -1317,10 +1317,10 @@ class StoreService:
         built from. A seller with two shops would otherwise have one shop's
         reviews shown - and counted - on the other.
 
-        Chat-only reviews - legacy rows from before reviews became
-        deal-only (2026-10-22) - have no listing to name. They stay on the
-        seller's profile; the shop shows them only when its owner has exactly
-        one live store, where attribution is unambiguous (review_scope.py).
+        Chat-only reviews - written from a conversation, with no deal -
+        have no listing to name. They stay on the seller's profile; the shop
+        shows them only when its owner has exactly one live store, where
+        attribution is unambiguous (review_scope.py).
         A paused or unpaid store still reports its reviews: the shop's
         visibility governs the shop, not what buyers already said about it.
 

@@ -4,10 +4,11 @@
 // store's too - the backend attributes it from the deal, never from
 // anything the caller sends.
 //
-// Only a buyer who has a deal with the seller may review, once per deal.
-// A chat alone is not a deal (that was a stranger's way in until
-// 2026-10-22); the backend refuses anyone else on every submission, and
-// this screen only lists the deals that qualify.
+// A buyer may review a seller they have a deal with, once per deal, or -
+// since 2026-12-14 - one they have talked with in a chat the seller
+// answered, once (backend reviews/service.py). The backend refuses anyone
+// else on every submission, and this screen only lists what qualifies; a
+// conversation is listed like a deal, with an id of its own.
 //
 // Route args: Map<String, dynamic> with keys:
 //   deal_id      - if provided, skip deal-picker and review this deal directly
@@ -147,14 +148,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
       // the answer just shown here.
       _closedNeedsRefresh = deal == null || deal.alreadyReviewed;
       if (deal == null) {
-        _closedMessage = "This deal can't be reviewed - reviews come from a "
-            'deal you have with this seller, and this one is cancelled, '
-            'refunded, or not one of yours.';
+        _closedMessage = _dealId.startsWith('chat:')
+            ? "You can't review $_sellerName yet - you can once you've talked "
+                "in a chat and they've answered you."
+            : "This deal can't be reviewed - it is cancelled, refunded, or "
+                'not one of yours.';
         _step = _ReviewStep.closed;
       } else if (deal.alreadyReviewed) {
         _sellerName = deal.sellerName;
-        _closedMessage = "You've already reviewed ${deal.sellerName} for "
-            '"${deal.listingName}". Thank you!';
+        _closedMessage = deal.fromConversation
+            ? "You've already reviewed ${deal.sellerName}. Thank you!"
+            : "You've already reviewed ${deal.sellerName} for "
+                '"${deal.listingName}". Thank you!';
         _step = _ReviewStep.closed;
       } else {
         _sellerName = deal.sellerName;
@@ -260,7 +265,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
         // path shows, instead of an error the buyer would keep resubmitting.
         if (statusCode == 409) {
           setState(() {
-            _closedMessage = "You've already reviewed this deal. Thank you!";
+            _closedMessage = id.startsWith('chat:')
+                ? "You've already reviewed $_sellerName. Thank you!"
+                : "You've already reviewed this deal. Thank you!";
             _closedNeedsRefresh = true;
             _step = _ReviewStep.closed;
           });
@@ -457,8 +464,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
             style: TextStyle(color: BrokaColors.textHigh,
                 fontSize: 17, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
-        const Text('Only a deal you have with this seller can be reviewed, once '
-            'per deal. It counts for their store too when the item was theirs.',
+        const Text('A deal you have with this seller is reviewed once per deal, '
+            'and counts for their store too when the item was theirs. With no '
+            'deal, a chat they answered lets you review them once.',
             style: TextStyle(color: BrokaColors.textMid, fontSize: 12, height: 1.35)),
         const SizedBox(height: 20),
         if (_errorMsg != null) ...[
@@ -477,13 +485,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
             child: const Column(children: [
               Text('🤝', style: TextStyle(fontSize: 40)),
               SizedBox(height: 12),
-              Text('No deals to review',
+              Text('Nothing to review yet',
                   style: TextStyle(color: BrokaColors.textMid,
                       fontWeight: FontWeight.w700, fontSize: 14)),
               SizedBox(height: 6),
               Text(
-                'You can only review a seller you have a deal with. Agree a '
-                'deal in the chat first - a conversation alone does not count.',
+                "You can review a seller once you've talked with them in a "
+                "BROKA chat and they've answered you, or once you have a deal.",
                 style: TextStyle(color: BrokaColors.textMid, fontSize: 12, height: 1.4),
                 textAlign: TextAlign.center,
               ),
@@ -631,7 +639,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 border: Border.all(color: BrokaColors.neonGreen.withOpacity(0.3)),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.handshake_rounded, color: BrokaColors.neonGreen, size: 12),
+                Icon(_pickedStatus == 'conversation' ? Icons.forum_rounded : Icons.handshake_rounded,
+                    color: BrokaColors.neonGreen, size: 12),
                 const SizedBox(width: 4),
                 Text(_statusLabel(_pickedStatus), style: const TextStyle(
                     color: BrokaColors.neonGreen, fontSize: 10, fontWeight: FontWeight.w700)),
@@ -820,6 +829,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
         return 'Deal agreed';
       case 'negotiating':
         return 'Still agreeing';
+      // Not a deal: a chat the seller answered.
+      case 'conversation':
+        return 'Talked in chat';
       default:
         return 'Deal';
     }

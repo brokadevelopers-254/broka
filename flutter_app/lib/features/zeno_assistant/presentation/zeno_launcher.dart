@@ -107,6 +107,10 @@ class ZenoLauncher extends StatefulWidget {
     '/selfie',
     '/zeno',
     '/buying-agent',
+    // Zeno's negotiation room, where Zeno is the one being talked to: the
+    // orb was a second Zeno over the first, and sat on the room's Escrow
+    // pill (2026-12-14).
+    '/negotiate',
   };
 
   static final Expando<bool> _optedOut = Expando<bool>('zeno-launcher-off');

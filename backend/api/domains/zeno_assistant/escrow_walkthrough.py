@@ -219,12 +219,23 @@ def open_link(p: dict, role: str) -> dict:
             "canonical_domain": p["canonical_domain"]}
 
 
+def step_header(where: dict) -> str:
+    """A step's first line - "Step 3 of 7 · Buying with E-Confirm" - the
+    marker _STEP reads where the user is from. Also put over an answer given
+    in the middle of a step (negotiate.py), so the user sees which step it
+    is about and "next" still means the step after it."""
+    p, role = where["provider"], where["role"]
+    steps = _steps(p, role)
+    index = max(0, min(where["index"], len(steps) - 1))
+    return f"Step {index + 1} of {len(steps)} · {role.capitalize()} with {p['name']}"
+
+
 def _step_reply(p: dict, role: str, index: int) -> dict:
     steps = _steps(p, role)
     index = max(0, min(index, len(steps) - 1))
     title, text = steps[index]
     last = index == len(steps) - 1
-    head = f"Step {index + 1} of {len(steps)} · {role.capitalize()} with {p['name']}"
+    head = step_header({"provider": p, "role": role, "index": index})
     tail = ("That's every step. Ask me anything about it - or start over with another service."
             if last else "Tell me when that's done, or ask me anything about it.")
     reply = f"{head}\n\n{title}: {text}\n\n{tail}"
@@ -336,10 +347,73 @@ def start(role: Optional[str] = None, provider: Optional[dict] = None) -> dict:
     return _ask_role()
 
 
-def turn(text: str, history: list[dict]) -> Optional[dict]:
+def start_for_deal(role: str, *, item: str, other: str, price: Optional[float]) -> dict:
+    """The walkthrough's first turn in a deal's own room (negotiate.py,
+    2026-12-14). The room knows which side the user is on, what is being
+    sold, what it is listed at and who the other side is - so Zeno says so,
+    and asks which service, never "are you buying or selling?". The listed
+    price is only that: what they agree in the chat is what is paid."""
+    ask = _ask_provider(role)
+    item = (item or "").strip() or "this item"
+    listed = f" It's listed at KES {price:,.0f}" if price else ""
+    if role == BUYING:
+        intro = (f"Let's pay {other} for the {item} safely, one step at a time. 🛡️ With escrow your money "
+                 f"goes to an independent service, not to {other}, and {other} is paid only once you "
+                 "confirm you got what you paid for.")
+        price_line = f"{listed} - pay the price you two agree here." if listed else ""
+    else:
+        intro = (f"Let's get you paid for the {item} safely, one step at a time. 🛡️ With escrow {other} "
+                 f"pays an independent service, not you, and you're paid once {other} confirms it "
+                 "arrived as agreed.")
+        price_line = f"{listed} - ask for the price you two agree here." if listed else ""
+    return {**ask, "reply": f"{intro}{price_line}\n\n{ask['reply']}"}
+
+
+def resume(where: dict) -> dict:
+    """The step the user was on, again: asked for the walkthrough while one
+    is under way - the deal room's Escrow pill - it carries on rather than
+    starting from the top, with the way to start over."""
+    out = _step_reply(where["provider"], where["role"], where["index"])
+    suggestions = list(out["suggestions"])
+    if "Start over" not in suggestions:
+        suggestions.append("Start over")
+    return {**out, "reply": "Picking up where you left off.\n\n" + out["reply"], "suggestions": suggestions}
+
+
+def is_walkthrough_line(text: str) -> bool:
+    """Whether [text] is one of Zeno's walkthrough lines that offers chips:
+    a step, or the question which service. A regex, nothing loaded."""
+    return bool(_STEP.search(text or "") or _ASK_PROVIDER.search(text or ""))
+
+
+def offers(text: str) -> Optional[dict]:
+    """What a walkthrough line of Zeno's offered under it - the replies to
+    tap and the "Open <provider>" link - so a conversation read back shows
+    them again (negotiate.py's history). Worked out from the line itself,
+    like everything here: nothing about the walkthrough is stored. None for
+    any other line."""
+    if not is_walkthrough_line(text):
+        return None
+    where = _where([{"role": "assistant", "content": text}])
+    if where is None:
+        return None
+    if where["kind"] == "step":
+        out = _step_reply(where["provider"], where["role"], where["index"])
+        return {"suggestions": out["suggestions"], "link": out.get("link")}
+    if where["kind"] == "provider":
+        return {"suggestions": _ask_provider(where["role"])["suggestions"], "link": None}
+    return None
+
+
+def turn(text: str, history: list[dict], role: Optional[str] = None) -> Optional[dict]:
     """Zeno's next walkthrough turn for [text] (already normalised by
     intents.normalise), or None when this isn't one - the message then
-    goes on to the rest of the fast path and the model."""
+    goes on to the rest of the fast path and the model.
+
+    [role]: the side the user is on, when the caller knows it - a deal's
+    room does. Starting over, or starting from a plain question, then asks
+    which service instead of which side, and a service named straight away
+    is walked through from that side, not taken for a buyer's."""
     where = _where(history)
 
     if where is not None:
@@ -347,7 +421,7 @@ def turn(text: str, history: list[dict]) -> Optional[dict]:
             return {"reply": "No problem. Ask me any time - \"walk me through escrow\" picks it up again.",
                     "suggestions": []}
         if _RESTART.match(text):
-            return start()
+            return start(role)
         kind = where["kind"]
         if kind == "role":
             role = SELLING if _I_SELL.match(text) else BUYING if _I_BUY.match(text) else None
@@ -384,7 +458,7 @@ def turn(text: str, history: list[dict]) -> Optional[dict]:
     # Not mid-walkthrough (or the answer didn't fit it): is this a request
     # to start one?
     if _PLAIN_START.match(text):
-        return start(SELLING if _SELLER_HINT.search(text) else None)
+        return start(role or (SELLING if _SELLER_HINT.search(text) else None))
     m = _START.match(text)
     if m and _ESCROW_WORDS.search(m.group("what")):
         chosen = _provider_in(m.group("what"))
@@ -392,7 +466,7 @@ def turn(text: str, history: list[dict]) -> Optional[dict]:
             gone = _unlisted_in(m.group("what"))
             if gone is not None:
                 return not_listed_reply(gone)
-        return start(_role_of(text), chosen)
+        return start(role or _role_of(text), chosen)
     return None
 
 
@@ -431,6 +505,25 @@ def off_script(history: list[dict]) -> dict:
         "suggestions": ["Done - what's next?", "Repeat this step"],
         "link": open_link(p, where["role"]),
     }
+
+
+# Under an answer to a question asked in the middle of a step: the way back.
+RESUME = ("Done - what's next?", "Repeat this step")
+
+
+def screenshot_check(where: dict) -> str:
+    """For the model, when a photo comes in the middle of a step: nearly
+    always a screenshot of the service's page or of a payment. What to look
+    for, and what never to say about it."""
+    p = where["provider"]
+    site = p["url"].removeprefix("https://").removeprefix("www.").rstrip("/")
+    return (
+        f"The user sent a photo during this step - probably a screenshot of {p['name']} or of a payment. "
+        f"Say what it shows that matters for this step: the service's name and web address (it should be "
+        f"{site}), the amount, who is being paid, and the status. If it shows a person's name or a phone "
+        f"number to pay instead of {p['name']}, or another web address, tell them to stop and not pay. A "
+        "screenshot can't prove that a payment happened or that money is held: never say it does."
+    )
 
 
 def mentions_escrow(message: str) -> bool:

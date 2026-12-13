@@ -82,6 +82,44 @@ void main() {
     expect(find.text('Review Submitted! 🌟'), findsOneWidget);
   });
 
+  // 2026-12-14: a chat the seller answered is reviewable once, with no deal.
+  // The server lists it like a deal, its id "chat:" and the seller's.
+  testWidgets('a chat the seller answered is reviewed like a deal, and says it was a chat', (tester) async {
+    setFakeRoute((uri) {
+      if (uri.path == '/reviews/my-deals') {
+        return {'deals': [{
+          'deal_id': 'chat:seller-1', 'seller_id': 'seller-1', 'seller_name': 'Grace Akinyi',
+          'listing_name': 'Samsung A54', 'agreed_price': null, 'status': 'conversation',
+          'created_at': '2026-12-10T10:00:00', 'completed_at': null, 'already_reviewed': false,
+        }]};
+      }
+      if (uri.path == '/reviews/') {
+        return const FakeResponse({'id': 'r1', 'rating': 5}, statusCode: 201);
+      }
+      return null;
+    });
+    await open(tester, {'seller_id': 'seller-1', 'seller_name': 'Grace Akinyi'});
+    expect(find.text('Talked in chat'), findsOneWidget, reason: 'not "Deal"');
+    expect(find.text('Deal'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.star_outline_rounded).at(4));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Submit Review'));
+    await tester.tap(find.text('Submit Review'));
+    await tester.pumpAndSettle();
+    final post = fakeRequests.singleWhere((r) => r.method == 'POST');
+    expect((post.json as Map)['deal_id'], 'chat:seller-1');
+    expect(find.text('Review Submitted! 🌟'), findsOneWidget);
+  });
+
+  testWidgets('with nothing to review, it says what earns a review', (tester) async {
+    setFakeRoute((uri) => uri.path == '/reviews/my-deals' ? {'deals': []} : null);
+    await open(tester, {'seller_id': 'seller-1', 'seller_name': 'Grace Akinyi'});
+    expect(find.text('Nothing to review yet'), findsOneWidget);
+    expect(find.textContaining("they've answered you"), findsOneWidget);
+    expect(find.textContaining('a conversation alone does not count'), findsNothing);
+  });
+
   testWidgets('a duplicate is closed with the already-reviewed state, not an error', (tester) async {
     setFakeRoute((uri) {
       if (uri.path == '/reviews/my-deals') {
