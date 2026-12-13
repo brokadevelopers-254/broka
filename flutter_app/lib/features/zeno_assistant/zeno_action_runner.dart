@@ -104,11 +104,16 @@ class ZenoActionRunner {
   static Future<bool> run(BuildContext context, ZenoAction action) =>
       runOn(Navigator.of(context), action);
 
+  // [handover]: for a hunt, the conversation with Zeno that led to it - the
+  // Buying Agent shows it and reads it, so the buyer is not asked again
+  // what they just said (2026-12-14).
+
   /// [run], on [nav]. With [replace], the screen opened takes the place of
   /// the top one instead of going on top of it: "open my dashboard", then
   /// "now my inbox", is one screen swapped for another, not a stack to back
   /// out of (zeno_session.dart decides when).
-  static Future<bool> runOn(NavigatorState nav, ZenoAction action, {bool replace = false}) async {
+  static Future<bool> runOn(NavigatorState nav, ZenoAction action,
+      {bool replace = false, List<Map<String, String>> handover = const []}) async {
     Future<void> push(Route<void> route) async {
       if (replace) {
         unawaited(nav.pushReplacement(route));
@@ -161,6 +166,7 @@ class ZenoActionRunner {
                   initialQuery: action.query,
                   initialSlots: action.slots.isEmpty ? null : action.slots,
                   fromListingId: action.fromListingId,
+                  handover: handover,
                 )));
         return true;
       case ZenoActionType.openChat:

@@ -358,6 +358,18 @@ void main() {
       await _run(tester, const Duration(milliseconds: 300));
       await _shot(tester, d, '08-text-mode-new-conversation');
 
+      // 8b. The whole conversation, expanded.
+      await tester.enterText(find.byKey(const Key('zeno-text-field')), 'A used Toyota Axio');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('zeno-text-send')));
+      await _run(tester, const Duration(seconds: 6));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.tap(find.byKey(const Key('zeno-text-expand')));
+      await _run(tester, const Duration(milliseconds: 800));
+      await _shot(tester, d, '08b-text-mode-expanded');
+      await tester.tap(find.byKey(const Key('zeno-text-collapse')));
+      await _run(tester, const Duration(milliseconds: 500));
+
       // 9. ...and with the keyboard up: the bar rides on it.
       final keyboard = device.size.height * 0.36;
       tester.view.viewInsets = FakeViewPadding(bottom: keyboard * dpr);
@@ -396,6 +408,11 @@ void main() {
       await tester.tap(find.byKey(const Key('zeno-launcher')));
       await _run(tester, const Duration(milliseconds: 800));
       await _shot(tester, d, '12-mode-selector-escrow');
+      await tester.tap(find.byKey(const Key('zeno-mode-cancel')));
+      await _run(tester, const Duration(milliseconds: 500));
+      await _shot(tester, d, '12a-escrow-orb-hint');
+      await tester.tap(find.byKey(const Key('zeno-launcher')));
+      await _run(tester, const Duration(milliseconds: 800));
       await tester.tap(find.byKey(const Key('zeno-mode-text')));
       await _run(tester, const Duration(seconds: 5));
       FocusManager.instance.primaryFocus?.unfocus();

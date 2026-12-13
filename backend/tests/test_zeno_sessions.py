@@ -280,6 +280,21 @@ class TestBuyingAgentSessions:
         assert (await _hunt(client, buyer, "cheaper", history=_EARLIER)).status_code == 200
 
     @pytest.mark.asyncio
+    async def test_a_hunt_handed_over_from_zeno_is_a_new_hunt_and_the_agent_hears_the_chat(self, client, agent):
+        # 2026-12-14: Zeno's chat is handed over with the hunt, so the agent
+        # does not ask again. It is not the hunt's history: it must not pass
+        # for a hunt already under way.
+        _, buyer = await _user()
+        chat = [{"role": "assistant", "content": "What are you shopping for?"},
+                {"role": "user", "content": "a used iPhone 13, under 45k, near Westlands"}]
+        assert (await _hunt(client, buyer, "a laptop")).status_code == 200
+        assert (await _hunt(client, buyer, "used iPhone 13 under 45k", handover=chat)).status_code == 200
+        assert (await _today(client, buyer))["agent"]["used"] == 2, "a second hunt, counted"
+        assert agent.await_args.kwargs["handover"] == chat
+        assert agent.await_args.kwargs["history"] == []
+        assert (await _hunt(client, buyer, "a sofa", handover=chat)).status_code == 402
+
+    @pytest.mark.asyncio
     async def test_find_me_something_similar_is_part_of_the_listings_session(self, client, model, agent):
         seller, _ = await _user()
         _, buyer = await _user()

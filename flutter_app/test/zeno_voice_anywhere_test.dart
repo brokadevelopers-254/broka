@@ -1281,7 +1281,12 @@ void main() {
       expect(session.docked && session.textMode, isTrue);
       expect(panel, findsOneWidget);
       expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse, reason: 'the inbox can be seen');
-      expect(find.text('Opening your inbox.'), findsOneWidget, reason: 'what Zeno did, over the bar');
+      // The answer steps aside so the inbox can be seen (2026-12-14), and is
+      // a tap away.
+      expect(find.text('Opening your inbox.'), findsNothing);
+      await tester.tap(find.byKey(const Key('zeno-text-show-conversation')));
+      await run(tester, const Duration(milliseconds: 500));
+      expect(find.text('Opening your inbox.'), findsOneWidget, reason: 'what Zeno did, in the conversation');
       // A tap on the field is back to typing.
       await tester.tap(field);
       await run(tester, const Duration(milliseconds: 400));

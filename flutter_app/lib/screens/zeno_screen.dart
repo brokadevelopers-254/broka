@@ -224,6 +224,12 @@ class ZenoScreen extends StatefulWidget {
   /// Assistant only: the listing the user opened Zeno from, to ask about.
   final ZenoAboutListing? aboutListing;
 
+  /// Buying Agent only, with [initialQuery]: the chat with Zeno that handed
+  /// this hunt over (2026-12-14). Shown at the top, so the conversation
+  /// carries on rather than disappearing, and read by the agent, so the
+  /// buyer is not asked again what they already said.
+  final List<Map<String, String>> handover;
+
   /// Buying Agent only, with [initialQuery]: what the hunt already knows to
   /// look for - from a listing's "Find me something similar", that
   /// listing's category and title (ZenoAction.slots).
@@ -262,6 +268,7 @@ class ZenoScreen extends StatefulWidget {
     this.aboutListing,
     this.initialSlots,
     this.fromListingId,
+    this.handover = const [],
     this.animateBackground = true,
     this.startInVoice = false,
     @visibleForTesting this.voiceService,
@@ -577,6 +584,14 @@ class _ZenoScreenState extends State<ZenoScreen>
     setState(() {
       if (saved != null && !saved.isEmpty) {
         _applyStored(saved);
+      } else if (fresh && widget.handover.isNotEmpty) {
+        // Carried on from Zeno: what was said there, then the hunt. Shown,
+        // not part of the hunt's own history (see _sendBuyingTurn).
+        for (final h in widget.handover) {
+          final text = (h['content'] ?? '').trim();
+          if (text.isEmpty) continue;
+          _turns.add(_Turn(Message(role: h['role'] == 'user' ? 'user' : 'broker', content: text)));
+        }
       } else {
         _addWelcome();
       }
@@ -1142,6 +1157,7 @@ class _ZenoScreenState extends State<ZenoScreen>
       lat: ApiService.currentUserLat,
       lng: ApiService.currentUserLng,
       fromListingId: _fromListingId,
+      handover: widget.handover,
     );
     // An answer for a conversation that has since been started over. It
     // must not touch this one - not even to stop its "searching" caption,

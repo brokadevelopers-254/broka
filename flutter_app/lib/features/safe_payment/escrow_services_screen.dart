@@ -35,11 +35,14 @@
 // limits and when BROKA last checked each of them.
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../main.dart';
 import '../../theme/motion.dart';
 import '../../widgets/constellation_background.dart';
+import '../../widgets/zeno_avatar.dart';
 import '../stores/presentation/command_center/command_center.dart';
+import '../zeno_assistant/presentation/zeno_launcher.dart' show ZenoLauncherPrefs;
 import 'escrow_explainer_card.dart';
 import 'provider_comparison_screen.dart';
 import 'provider_widgets.dart';
@@ -111,6 +114,9 @@ class _EscrowServicesScreenState extends State<EscrowServicesScreen> {
               child: ListView(
                 padding: EdgeInsets.fromLTRB(16, 6, 16, 40 + MediaQuery.paddingOf(context).bottom),
                 children: [
+                  // Zeno's orb is on the edge of this screen (2026-12-14): say so,
+                  // once, for anyone who has not found it.
+                  const ZenoOrbHint(),
                   // First, so all of it is on the first screen of any phone held
                   // upright, and it plays right here.
                   const EscrowExplainerCard(),
@@ -643,5 +649,91 @@ class _AdviceBox extends StatelessWidget {
               ]),
             ),
         ]),
+      );
+}
+
+
+/// A hint, on the escrow screen, that Zeno's floating orb is there to help:
+/// "Tap Zeno on the edge of your screen". Only while the orb is switched on
+/// (Settings), and gone for good once the user closes it.
+class ZenoOrbHint extends StatefulWidget {
+  const ZenoOrbHint({super.key});
+
+  static const _key = 'zeno.escrow_orb_hint_closed';
+
+  @override
+  State<ZenoOrbHint> createState() => _ZenoOrbHintState();
+}
+
+class _ZenoOrbHintState extends State<ZenoOrbHint> {
+  bool _closed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final closed = prefs.getBool(ZenoOrbHint._key) ?? false;
+        if (mounted && !closed) setState(() => _closed = false);
+      } catch (_) {}
+    }();
+  }
+
+  Future<void> _close() async {
+    setState(() => _closed = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(ZenoOrbHint._key, true);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: ZenoLauncherPrefs.enabled,
+        builder: (context, on, _) => AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          child: !on || _closed
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    key: const Key('zeno-orb-hint'),
+                    padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: LinearGradient(colors: [
+                        CcColors.violet.withOpacity(0.22),
+                        CcColors.blue.withOpacity(0.14),
+                      ]),
+                      border: Border.all(color: CcColors.violet.withOpacity(0.5)),
+                    ),
+                    child: Row(children: [
+                      const ZenoAvatar(size: 34, glow: true),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(children: [
+                            TextSpan(
+                                text: 'Need a hand? ',
+                                style: CcText.body.copyWith(color: CcColors.ink, fontWeight: FontWeight.w800)),
+                            TextSpan(
+                                text: 'Tap Zeno on the edge of your screen - I\'ll explain escrow or walk you '
+                                    'through paying, step by step.',
+                                style: CcText.caption.copyWith(color: CcColors.inkSoft, height: 1.35)),
+                          ]),
+                        ),
+                      ),
+                      IconButton(
+                        key: const Key('zeno-orb-hint-close'),
+                        tooltip: 'Got it',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _close,
+                        icon: const Icon(Icons.close_rounded, size: 18, color: CcColors.inkSoft),
+                      ),
+                    ]),
+                  ),
+                ),
+        ),
       );
 }
