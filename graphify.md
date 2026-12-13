@@ -226,10 +226,10 @@ Counts: admin 132, optional 7, public 75, token 6, user 237.
 | POST | `/auth/upgrade-to-seller` | user | `upgrade_to_seller` (backend/api/domains/auth/router.py:414) |
 | GET | `/auth/user/{user_id}` | user | `get_user_profile` (backend/api/domains/auth/router.py:578) |
 | GET | `/auth/user/{user_id}/presence` | user | `get_user_presence` (backend/api/domains/auth/router.py:591) |
-| POST | `/buy-agent-requests` | user | `create_buy_agent_request` (backend/api/domains/buy_agent/router.py:273) |
-| POST | `/buy-agent-requests/action` | user | `zeno_action` (backend/api/domains/buy_agent/router.py:240) |
-| POST | `/buy-agent-requests/converse` | user | `converse_with_zeno` (backend/api/domains/buy_agent/router.py:184) |
-| GET | `/buy-agent-requests/me` | user | `get_my_buy_agent_request` (backend/api/domains/buy_agent/router.py:316) |
+| POST | `/buy-agent-requests` | user | `create_buy_agent_request` (backend/api/domains/buy_agent/router.py:281) |
+| POST | `/buy-agent-requests/action` | user | `zeno_action` (backend/api/domains/buy_agent/router.py:248) |
+| POST | `/buy-agent-requests/converse` | user | `converse_with_zeno` (backend/api/domains/buy_agent/router.py:191) |
+| GET | `/buy-agent-requests/me` | user | `get_my_buy_agent_request` (backend/api/domains/buy_agent/router.py:324) |
 | POST | `/buy-agent-requests/parse` | user | `parse_buy_request` (backend/api/domains/buy_agent/router.py:66) |
 | POST | `/buy-agent-requests/parse-intent` | user | `parse_search_intent` (backend/api/domains/buy_agent/router.py:97) |
 | POST | `/calls/cancel-setup` | user | `cancel_call_setup` (backend/api/routers/calls.py:1564) |
@@ -1949,6 +1949,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `zeno_screen_context_test.dart` — Zeno knows the screen in front - Home and Escrow Services, nothing else yet (2026-12-13): which page it is (ZenoRouteWatch.page, ZenoScreen…
 - `zeno_sessions_test.dart` — Today's free Zeno sessions (2026-11-12, backend premium/zeno_sessions.py): a free account asks Zeno about two listings a day and starts two…
 - `zeno_sms_prompts_test.dart` — How Zeno asks about SMS alerts on the sell wizard's last step (ZenoSmsPrompts, ZenoStreamingBubble): ten phrasings, never the same one twic…
+- `zeno_text_mode_handoff_test.dart` — Reported from a phone, 2026-12-14: Text Mode's "Open Kenya Escrow" seemed to do nothing: it opened the preparation step underneath Zeno's a…
 - `zeno_voice_anywhere_test.dart` — Zeno's voice pass of 2026-10-09:
 - `zeno_voice_test.dart` — Covers the Zeno voice layer: the Deepgram service, the session controller, and the floating card.
 
@@ -2147,7 +2148,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Zeno starts the conversation, and voice errors keep their internals to themselves (2026-12-13)
+- `CHANGES.md` — Zeno's links open where they can be seen, Text Mode expands, the escrow screen points to Zeno, and a hunt keeps its conversation (2026-12-1…
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
