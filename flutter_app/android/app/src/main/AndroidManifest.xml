@@ -135,6 +135,15 @@
             android:exported="false"
             android:foregroundServiceType="microphone|camera"/>
 
+        <!-- The offline sync once a network is back, with the app in the
+             background or closed (BackgroundSyncJobService.kt): a
+             JobScheduler job with a network constraint. Only the system
+             may bind it. -->
+        <service
+            android:name=".BackgroundSyncJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false"/>
+
         <!-- Delivers Decline on the incoming-call notification (an action
              that doesn't open the app). flutter_local_notifications does
              not declare it itself; without it the button does nothing. -->

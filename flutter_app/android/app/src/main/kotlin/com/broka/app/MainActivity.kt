@@ -26,6 +26,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val CONTACT_PICKER_CHANNEL = "com.broka.app/contact_picker"
     private val GALLERY_CHANNEL = "com.broka.app/gallery"
     private val CONNECTIVITY_EVENTS = "com.broka.app/connectivity"
+    private val BACKGROUND_SYNC_CHANNEL = "com.broka.app/background_sync"
     private val KEEP_SCREEN_ON_CHANNEL = "com.broka.app/keep_screen_on"
 
     // ── The network coming back (ConnectivityBridge.kt) ──────────────────
@@ -344,6 +345,22 @@ class MainActivity : FlutterFragmentActivity() {
         connectivity = net
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, CONNECTIVITY_EVENTS)
             .setStreamHandler(net)
+
+        // ── The same sync from the background (BackgroundSyncJobService.kt)
+        // Dart schedules the network-constrained job when it is left behind
+        // the user with no network, and cancels it back in front
+        // (lib/services/sync_coordinator.dart).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BACKGROUND_SYNC_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "schedule" -> result.success(BackgroundSyncJobService.schedule(applicationContext))
+                    "cancel" -> {
+                        BackgroundSyncJobService.cancel(applicationContext)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
 
         // ── OTP auto-capture (SMS Retriever API) ─────────────────────────
         // Lets the verify-code screen fill itself with no prompt and no SMS

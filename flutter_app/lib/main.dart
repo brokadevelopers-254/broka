@@ -54,7 +54,9 @@ import 'screens/econfirm_payment_screen.dart';
 import 'screens/deal_receipt_history_screen.dart';
 import 'screens/voip_call_screen.dart';
 import 'features/calls/presentation/call_history_screen.dart';
+import 'services/background_sync.dart';
 import 'services/global_poller_service.dart';
+import 'services/sync_coordinator.dart';
 import 'theme/motion.dart';
 import 'screens/dispute_screen.dart';
 import 'screens/verification_screen.dart';
@@ -100,6 +102,14 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   } catch (_) {}
   await handleBackgroundPush(message);
 }
+
+/// Android's network-constrained background job (BackgroundSyncJobService
+/// .kt) starts its own engine here once a network is back: the offline sync,
+/// handed to the app's isolate when it is running, else run with the saved
+/// session as it is (services/background_sync.dart). Top-level and marked,
+/// like the FCM handler above, so release builds keep it.
+@pragma('vm:entry-point')
+Future<void> backgroundSyncMain() => BackgroundSync.runJob();
 
 Future<void> _initializeFirebase() async {
   await Firebase.initializeApp();
@@ -198,6 +208,10 @@ void main() => http.runWithClient(_main, () => InstrumentedClient(IOClient()));
 
 Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // First of all: a background job running as the app starts finds the
+  // app's isolate here and hands its sync over instead of running its own
+  // (SyncCoordinator, services/background_sync.dart).
+  SyncCoordinator.instance.listenForBackgroundJobs();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,
