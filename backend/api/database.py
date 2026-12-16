@@ -2338,6 +2338,9 @@ async def _init_db_impl():
         )),
         ("api.models.push_device", ("PushDevice",)),
         ("api.models.message_delivery", ("MessageDelivery",)),
+        # Each phone's own place in the offline sync (api/core/device_sync.py).
+        # A new table only; without it the sync works per account, as before.
+        ("api.models.device_sync", ("DeviceSyncState",)),
         ("api.models.sold_out_report", ("SoldOutReport",)),
         ("api.models.thread_clear", ("ThreadClear",)),
         ("api.models.zeno_session", ("ZenoSession",)),

@@ -687,7 +687,7 @@ def make_cursor(created_at: datetime, message_id: str) -> str:
 
 
 async def pending_page(db, *, recipient_id: str, after: Optional[tuple[datetime, str]],
-                       limit: int) -> tuple[list, bool]:
+                       limit: int, device_window=None) -> tuple[list, bool]:
     """One page of `recipient_id`'s undelivered messages, oldest first, with
     whether more follow. Ordered by (sent time, id) so a page boundary never
     splits or repeats a message, however many share a timestamp.
@@ -696,16 +696,28 @@ async def pending_page(db, *, recipient_id: str, after: Optional[tuple[datetime,
     a message stays in these pages until the app acknowledges it, so a
     message that committed late, a sync cut off half way and a phone that
     lost what it was sent are all covered by asking again.
+
+    `device_window` (api/core/device_sync.Window) is the asking phone's own
+    place: the messages since it that this phone has not stored are handed
+    out too, whatever their status - delivered to another of the account's
+    phones, or read there. Without it (an app from before device states)
+    only the account's undelivered messages are, as always.
     """
     from api.core.message_visibility import visible_to_role_clause
 
     MD = MessageDelivery
     M = NegotiationMessage
+    wanted = MD.status.in_(UNDELIVERED)
+    if device_window is not None:
+        this_device = MD.message_created_at >= device_window.since
+        if device_window.exclude:
+            this_device = and_(this_device, MD.message_id.notin_(sorted(device_window.exclude)))
+        wanted = or_(wanted, this_device)
     q = (
         # visibility-ok: rows exist only for a message's own audience (recipients_of), and each must also pass visible_to_role_clause for its side
         select(MD, M).join(M, M.id == MD.message_id).where(
             MD.recipient_id == recipient_id,
-            MD.status.in_(UNDELIVERED),
+            wanted,
             M.buyer_id == MD.buyer_id,
             or_(
                 and_(MD.recipient_role == "buyer", visible_to_role_clause("buyer")),
@@ -723,9 +735,11 @@ async def pending_page(db, *, recipient_id: str, after: Optional[tuple[datetime,
     return rows[:limit], len(rows) > limit
 
 
-async def mark_synced(db, rows: list, *, sync_id: Optional[str], page: int) -> None:
+async def mark_synced(db, rows: list, *, sync_id: Optional[str], page: int,
+                      device: Optional[str] = None) -> None:
     """The sync handed these out. Not delivered: the app has not said it
-    stored them yet."""
+    stored them yet. `device` is the asking phone's log label, when it named
+    itself (api/core/device_sync.device_label)."""
     if not rows:
         return
     MD = MessageDelivery
@@ -735,8 +749,9 @@ async def mark_synced(db, rows: list, *, sync_id: Optional[str], page: int) -> N
         .execution_options(synchronize_session=False)
     )
     await db.commit()
+    extra = {"device": device} if device else {}
     for d, _ in rows:
-        log_event("MESSAGE_SYNCED_TO_CLIENT", **_row_fields(d), sync_id=sync_id, page=page)
+        log_event("MESSAGE_SYNCED_TO_CLIENT", **_row_fields(d), sync_id=sync_id, page=page, **extra)
 
 
 # ── The retry sweep (workers.py) ─────────────────────────────────────────────

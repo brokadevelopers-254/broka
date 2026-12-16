@@ -7,6 +7,8 @@ carry. Mounted at /notifications (main.py).
     PATCH  /notifications/preferences             a choice (recorded as consent)
     GET    /notifications/summary                 badge counts: order updates, messages, the store's attention
     GET    /notifications/deliveries?order_id=    what happened on each channel to the caller's own updates
+    GET    /notifications/sync?device_id=         the app: order updates this device has not stored yet
+    POST   /notifications/sync/ack                the app: this device stored them (never a read)
     GET    /notifications/web-push/config         public: whether browsers can subscribe, and the key
     POST   /notifications/web-push/subscriptions  this browser turns notifications on (signed in)
     POST   /notifications/web-push/unsubscribe    this browser turns them off
@@ -200,6 +202,147 @@ async def my_deliveries(order_id: str = Query(..., max_length=64),
         .order_by(D.created_at.desc()).limit(50)
     )).scalars().all()
     return {"items": [outbox.delivery_view(d) for d in rows]}
+
+
+# ── The app's sync of order updates ──────────────────────────────────────────
+# What this device has not stored yet, for the device to store, show if it
+# must, and acknowledge (api/core/device_sync.py). The messages' own sync is
+# GET /negotiate/sync; this is the same contract for notification events.
+# Nothing here marks an update read - opening the order does - and nothing
+# here sends a push, a text or a browser notification: an update that was
+# announced already is not announced again from here.
+
+NOTIFICATION_SYNC_PAGE_DEFAULT = 50
+NOTIFICATION_SYNC_PAGE_MAX = 100
+NOTIFICATION_SYNC_ACK_MAX_IDS = 500
+
+
+class NotificationSyncAckIn(BaseModel):
+    device_id: str = Field(min_length=8, max_length=64)
+    event_ids: list[str] = Field(default_factory=list, max_length=NOTIFICATION_SYNC_ACK_MAX_IDS)
+    # The page_cursor of a page the device stored in full; left out for a
+    # page it could not, so the rest is handed out again.
+    cursor: Optional[str] = Field(default=None, max_length=200)
+    sync_id: Optional[str] = Field(default=None, max_length=64)
+    # The acknowledgement of a pass's last page.
+    final: bool = False
+
+
+@router.get("/sync")
+async def sync_notification_events(
+    device_id: str = Query(..., min_length=8, max_length=64),
+    after: Optional[str] = Query(default=None, max_length=200),
+    limit: int = Query(default=NOTIFICATION_SYNC_PAGE_DEFAULT, ge=1, le=NOTIFICATION_SYNC_PAGE_MAX),
+    trigger: Optional[str] = Query(default=None, max_length=48),
+    attempt: int = Query(default=1, ge=1, le=100000),
+    sync_id: Optional[str] = Query(default=None, max_length=64),
+    page: int = Query(default=1, ge=1, le=100000),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The caller's order updates this device has not stored yet, oldest
+    first, a page at a time - as a buyer and as a store's owner, never
+    anyone else's.
+
+    `device_id` is the install asking; the server keeps where it is, so a
+    sync cut off half way, a phone that comes back days later and a second
+    phone on the same account each get exactly what they are missing.
+    `after` is the previous page's `next_cursor` within one pass;
+    `page_cursor` is where this page ends, sent back with its
+    acknowledgement once every update in it is stored. `cursor` is where
+    the device stood when the pass began. Each update carries `push_state`,
+    what became of its push, so the app knows whether one is still on its
+    way before it shows anything itself.
+    """
+    from api.core import device_sync
+    from api.core.rate_limit import notification_sync_limiter
+
+    uid = current_user["id"]
+    await notification_sync_limiter.check_and_record(f"user:{uid}")
+    install = device_sync.clean_device_id(device_id)
+    if install is None:
+        raise _error(400, "INVALID_DEVICE_ID", "That is not a device id.")
+    try:
+        position = device_sync.parse_cursor(after)
+    except ValueError:
+        raise _error(400, "INVALID_CURSOR", "That is not a sync cursor.")
+    sid = device_sync.log_label(sync_id)
+    why = device_sync.log_label(trigger) or "unspecified"
+    state = await device_sync.open_state(db, uid, install, touch=position is None)
+    if state is None:
+        # The release step has not created the table yet (api/models/
+        # device_sync.py): the app tries again later, as for a server
+        # without this route.
+        raise _error(503, "SYNC_NOT_READY", "Updates can't be synced right now. Try again later.")
+    if position is None:
+        device_sync.log_event("NOTIFICATION_SYNC_STARTED", recipient_id=uid, device=state.device,
+                              sync_id=sid, trigger=why, attempt=attempt)
+    try:
+        rows, has_more = await device_sync.events_page(
+            db, user_id=uid, win=device_sync.window(state, "events"), after=position, limit=limit)
+        events = [device_sync.event_out(n) for n in rows]
+        # End the read: nothing is held while the answer goes out.
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001 - one line says why, the app retries
+        await db.rollback()
+        device_sync.log_event("NOTIFICATION_SYNC_FAILED", recipient_id=uid, device=state.device,
+                              sync_id=sid, trigger=why, attempt=attempt, page=page,
+                              error=type(exc).__name__, source="server")
+        raise _error(503, "SYNC_FAILED", "Updates can't be synced right now. Try again.")
+    for e in events:
+        device_sync.log_event("NOTIFICATION_EVENT_SYNCED_TO_CLIENT", event_id=e["id"],
+                              order_id=e["order_id"], kind=e["kind"], recipient_id=uid,
+                              device=state.device, sync_id=sid, page=page,
+                              push_state=e["push_state"], read=e["read"])
+    page_cursor = device_sync.make_cursor(rows[-1].created_at, rows[-1].id) if rows else None
+    if not events and not has_more:
+        device_sync.log_event("NOTIFICATION_SYNC_COMPLETED", recipient_id=uid, device=state.device,
+                              sync_id=sid, trigger=why, pages=page, events=0)
+    committed = state.cursors.get("events")
+    return {
+        "events": events,
+        "has_more": has_more,
+        "next_cursor": page_cursor if has_more else None,
+        "page_cursor": page_cursor,
+        "cursor": device_sync.make_cursor(*committed) if committed else None,
+        "server_time": datetime.utcnow().isoformat() + "Z",
+    }
+
+
+@router.post("/sync/ack")
+async def acknowledge_notification_events(
+    body: NotificationSyncAckIn,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """This device has stored these order updates: its place moves on. Not
+    a read - the update stays unread until its order is opened - and nothing
+    is sent. Ids that are not the caller's own are answered as unknown and
+    change nothing."""
+    from api.core import device_sync
+    from api.core.rate_limit import notification_sync_limiter
+
+    uid = current_user["id"]
+    await notification_sync_limiter.check_and_record(f"user:{uid}")
+    install = device_sync.clean_device_id(body.device_id)
+    if install is None:
+        raise _error(400, "INVALID_DEVICE_ID", "That is not a device id.")
+    try:
+        page_end = device_sync.parse_cursor(body.cursor)
+    except ValueError:
+        raise _error(400, "INVALID_CURSOR", "That is not a sync cursor.")
+    state = await device_sync.open_state(db, uid, install, touch=False)
+    if state is None:
+        raise _error(503, "SYNC_NOT_READY", "Updates can't be synced right now. Try again later.")
+    ids = [i.strip() for i in body.event_ids if isinstance(i, str) and 0 < len(i.strip()) <= 64]
+    result = await device_sync.acknowledge_events(
+        db, state=state, event_ids=ids, cursor=page_end,
+        sync_id=device_sync.log_label(body.sync_id), final=body.final)
+    if not result["recorded"]:
+        # The updates are on the phone; only its place could not be written.
+        # Saying so makes the app send the page again rather than move on.
+        raise _error(503, "SYNC_FAILED", "Updates can't be synced right now. Try again.")
+    return {"status": "ok", **{k: v for k, v in result.items() if k != "recorded"}}
 
 
 # ── Browser notifications ────────────────────────────────────────────────────
