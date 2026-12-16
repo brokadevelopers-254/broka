@@ -1420,3 +1420,252 @@ Orders** (My Store, on its Orders tab). "Not now" closes it.
   `test_the_store_answering_in_time_cancels_its_text`).
 - **Unchanged** - FCM, the foreground notification, the five-minute text, the
   Web Push and the outbox are not touched.
+
+## Every phone catches up by itself, order updates included (2026-12-16)
+
+Asked for: when a phone loses its connection and gets it back, BROKA
+recovers the messages and notification events it missed - by itself, for
+every phone signed in to the account, with no screen refreshed and no
+conversation reopened - without duplicates, without sending an old
+notification again, and without touching the notifications that already
+work.
+
+### What was missing
+
+1. **The sync was per account, not per phone.** `GET /negotiate/sync` hands
+   out what no phone of the account has acknowledged. The first phone back
+   online took the messages and they became `DELIVERED`; a second phone was
+   never handed them, and had them only once each conversation was opened.
+2. **Order updates had no sync.** A store-order update reached a phone by
+   its push or not at all. A push that never arrived - the app force-stopped
+   by a battery manager (FCM drops every push to a stopped app), no phone
+   signed in when it was sent, FCM refusing - left the update in the feed
+   (`GET /orders/notifications`), which nobody opens to find out.
+3. **"Online" was taken at its word.** The network coming back ran the sync
+   at once, every time Android said so. A captive portal, a bundle that ran
+   out or a tower still handing over made a sync that failed, and a network
+   flapping off and on made one sync per flap.
+4. **Nothing ran with the app in the background.** The retries run only with
+   the app in front, so a phone left in a pocket caught up when it was next
+   opened.
+
+### How it works now
+
+**Each phone's place (`api/core/device_sync.py`, `api/models/device_sync.py`).**
+One `device_sync_states` row per account and install. The install is named
+by a random id the app makes once (`DeviceIdentity`, 32 hex characters, kept
+in its preferences) - not the push token, which an APK without Firebase does
+not have and which Firebase changes. The id is not a credential: the access
+token says which account is asking, every read is scoped to it, and a
+second account on the same phone gets a row of its own. Per stream -
+`messages` and `events` - the row keeps:
+
+- a **cursor**, the `(created_at, id)` of the last record of the newest page
+  the phone stored in full. The app sends it back with that page's
+  acknowledgement (`page_cursor`), and only when every record of the page is
+  stored; a page stored in part is acknowledged without one;
+- the **exceptions**: the ids the phone acknowledged from two minutes behind
+  its cursor on;
+- the **baseline**: when the phone first synced. A phone is handed what
+  happened since, never the account's history.
+
+A phone is handed the records from its cursor less two minutes (never
+before its baseline) that are not among its exceptions. Reading two minutes
+back finds a record that committed after a later one; the exceptions keep
+that from handing the phone what it already has. For messages the
+account's undelivered rows are still handed out wherever they are, as
+before. Rows are capped at 10 installs per account (the least recently seen
+go) and forgotten after 60 days unseen (`workers._message_delivery_loop`).
+
+**Messages (`GET /negotiate/sync`, `POST /negotiate/sync/ack`).** Extended,
+not replaced:
+
+- `device_id` on the request, and `device_id` and `cursor` on the
+  acknowledgement, from apps since this change;
+- the answer adds `page_cursor` (where the page ends) and `device_sync`
+  (whether the phone's place is being kept);
+- without `device_id` - every APK before this one - both answer exactly as
+  before.
+
+The acknowledgement still records each message `DELIVERED` once, for the
+account, and moves the sender's double tick as before. A second phone's
+acknowledgement of a delivered message is `already_delivered` and changes
+neither.
+
+**Order updates (`GET /notifications/sync`, `POST /notifications/sync/ack`).**
+The same contract for notification events. The records are the existing
+`store_order_notifications` rows (no second table of them):
+
+- each item is the feed's own fields (`id`, `order_id`, `kind`, `role`,
+  `title`, `body`, `created_at`, `read`), plus `type: store_order` (what a
+  tap is routed on) and `push_state`;
+- paged oldest first by `(created_at, id)` with `after=<next_cursor>`; `limit`
+  up to 100;
+- `cursor` is where the phone stood when the pass began, and `page_cursor`
+  is what the acknowledgement of a page stored in full sends back;
+- rate-limited per account (`notification_sync_limiter`, 120 a minute);
+- `503 SYNC_NOT_READY` until the release step has created the table.
+
+An enquiry from the web storefront (`POST /stores/{id}/enquiries`) is a chat
+message, so it comes with the messages. Missed calls are call cards, which
+the Inbox sweep already announces, and announcements have their own feed and
+priority check on resume; neither is in this sync.
+
+**What a sync never does:** mark anything read (an update stays unread until
+its order is opened, a message until its chat is), send a push, or plan a
+text or a browser notification. `tests/test_device_sync.py` checks all three.
+The store-order push gained one field, `notification_id` (the update it
+announces), so the app can tell a push from the same update synced; apps
+that do not read it are unaffected.
+
+**When the app syncs (`lib/services/sync_coordinator.dart`).**
+
+| Trigger | Runs |
+|---|---|
+| App start or sign-in, back to the front, the Inbox sweep reaching the server after failing | messages, then order updates (not again on a resume within 30 s of the last: a permission dialog, a call or the share sheet is a resume too) |
+| The network back (Android's default-network callback) | after 2 s stable, and once `GET /health` answers: both, and the Inbox sweep |
+| Android's background job | both (below) |
+| A message push in front, a conversation opening, news in the Inbox | messages only, as before |
+| An order push in front | order updates |
+
+- **Debounced.** A network that flaps restarts the 2-second wait; a run of
+  changes is one check and one sync.
+- **The server checked first.** `GET /health` (no session, no database),
+  through `ApiClient`. If it does not answer, it is asked again after 2, 4, 8,
+  16 and 32 seconds, then 1 and 2 minutes, each ±20% so phones that lost the
+  same tower do not come back in step.
+- **One pass at a time.** Asking during one runs one more after it. Each half
+  is single-flight too, and a failed pass is retried in front after 2 s, 5 s,
+  15 s, 30 s, then every minute.
+- **Signed in, as the same account.** A pass checks the account after every
+  request. One that finds another account signed in stores, acknowledges
+  and shows nothing.
+
+**Behind the user (`BackgroundSyncJobService.kt`, `lib/services/background_sync.dart`).**
+A JobScheduler job with a network constraint. It is Android's own API, so no
+library comes with it.
+
+- **When it is scheduled:** the network goes with the app in the background;
+  the app goes to the background with no network; three failed server
+  checks there; or a sync that failed there. Back in front it is cancelled.
+- **When Android runs it:** once there is a network, inside Doze's
+  maintenance windows and the app's standby bucket. It is not kept over a
+  reboot, and a force-stopped app runs no job, as it gets no push, until it
+  is opened.
+- **What it does:** it starts an engine on `backgroundSyncMain`. If the app's
+  isolate is running, the sync is handed to it and it waits for the answer.
+  Otherwise it syncs alone, with the saved session as it is: it never renews
+  one (`ApiService.allowSessionRenewal`), as the push handlers never do. Two
+  isolates renewing one refresh token is how a session is lost. An expired
+  session is left for the app, which syncs when it is next opened.
+- **Its answer:** retry, with Android's exponential backoff from 30 s, only
+  for a server that did not answer or a sync that failed for the network.
+
+**Received, shown and read are three things.**
+
+- *Received*: a message is in its conversation's copy (`LocalChatStore`),
+  and an order update is in the account's copy
+  (`NotificationEventStore`, `notification_events_v1_<user>`, cleared on
+  sign-out). In both cases it is saved before it is acknowledged.
+- *Shown*: messages are announced as before - by their push, or once by the
+  Inbox sweep, against the same announced ids. An order update is drawn by
+  the sync only when it is:
+  - not shown already on this phone;
+  - unread;
+  - under 24 hours old;
+  - not feed-only (`push_state: skipped`);
+  - with the app behind the user, one whose push will never come
+    (`no_device`, `failed`). Android draws a push by itself then, and
+    drawing it too would sound twice.
+
+  It is one notification per order, the newest update, under the push's own
+  tag, channel and tap (`store_order:<order>`, Updates, opens the order).
+  The first of a pass alerts; the rest are silent, and so is one Android is
+  already showing. The shown ledger is written by all three that can draw
+  an update, each before it draws, so whichever is first is the only one:
+  - the FCM background isolate, for a push Android drew;
+  - the foreground push handler;
+  - the sync.
+- *Read*: the server's alone, as before.
+
+### The log
+
+Server (`api.core.device_sync`, `api.core.message_delivery`), ids only. The
+phone is `device=<hash of its id>`, never the id.
+
+```
+DEVICE_SYNC_STATE_CREATED user_id=... device=54fdbcc649 platform=- pruned=0
+OFFLINE_SYNC_STARTED recipient_id=... trigger=connectivity_restored attempt=1 device=54fdbcc649
+MESSAGE_SYNCED_TO_CLIENT message_id=... delivery_status=DELIVERED page=1 device=54fdbcc649
+DEVICE_SYNC_CURSOR_ADVANCED stream=messages recipient_id=... device=54fdbcc649 cursor_from=- cursor_to=...
+NOTIFICATION_SYNC_STARTED recipient_id=... device=54fdbcc649 trigger=connectivity_restored attempt=1
+NOTIFICATION_EVENT_SYNCED_TO_CLIENT event_id=... order_id=... kind=submitted push_state=no_device read=false
+NOTIFICATION_EVENT_ACK_RECEIVED event_id=... order_id=... result=stored
+NOTIFICATION_SYNC_COMPLETED recipient_id=... device=54fdbcc649 acknowledged=2 unknown=0
+DEVICE_SYNC_UNAVAILABLE stage=open error=ProgrammingError        (no table yet)
+```
+
+Phone (`debugPrint`, `[Sync]`): `NETWORK_ONLINE`, `BACKEND_REACHABLE`,
+`BACKEND_UNREACHABLE attempt=2 retry_in_ms=...`,
+`NOTIFICATION_EVENT_RECEIVED`, `NOTIFICATION_EVENT_SHOWN` and
+`NOTIFICATION_EVENT_NOT_SHOWN reason=read|too_old|in_app_only|shown_already|push_on_its_way|pass_limit`,
+`BACKGROUND_SYNC_SCHEDULED`, `BACKGROUND_SYNC_HANDED_TO_APP`, and
+`BACKGROUND_SYNC_FINISHED result=synced|retry|skipped`.
+
+### Deploying it
+
+- **The table.** `device_sync_states` is new and comes from `create_all()`
+  in the release step (`python -m api.migrate`), which
+  `production-release.yml` runs before every deploy. There is deliberately
+  no schema revision. Until the step has run, the message sync answers per
+  account as before (`device_sync: false`), and `/notifications/sync`
+  answers `503 SYNC_NOT_READY`, which the app treats as "not here yet" and
+  asks again ten minutes later. Existing tables are not altered.
+- **Settings.** None. No environment variable, credential or notification
+  setting changed, on Render or Railway.
+- **The APK.** Everything on the phone needs the new build. Older builds go
+  on syncing per account, and their order pushes carry one field they
+  ignore.
+
+### Not covered
+
+- **Not device-tested.** There is no Android device in the environment this
+  was written in. The release APK was built (arm64) with the job service,
+  its manifest entry and the `backgroundSyncMain` entry point in it; the
+  rest is unit and integration tests. On two phones signed in to one
+  account, check:
+  - airplane mode on one phone, three messages and an order to it, then
+    airplane mode off: everything is in the chats and the order is announced
+    once, without opening anything;
+  - the same with the second phone off for longer: it gets the same
+    messages, and the sender's tick does not change again;
+  - Wi-Fi off and on five times in ten seconds: one `OFFLINE_SYNC_STARTED
+    trigger=connectivity_restored` in the log;
+  - the app swiped away, airplane mode on and off: the order notification
+    and `BACKGROUND_SYNC_FINISHED` in logcat within a maintenance window;
+  - a captive-portal Wi-Fi: `BACKEND_UNREACHABLE` and no sync until it
+    answers.
+- **The background job and expired sessions.** It never renews a session,
+  so after the 15 minutes an access token lasts it can only hand the sync
+  to a running app. A closed app's sync after that waits for the app to be
+  opened, as it did before.
+- **iOS** has no background job here and no connectivity events: it syncs on
+  start, resume and when the sweep gets through.
+- **A record committed more than two minutes after its own `created_at`**,
+  and acknowledged by another of the account's phones first, is not handed
+  to this phone by the sync. It is still in the conversation's history and
+  the order feed. No code path writes one inside a transaction that long.
+- **Messages are not announced from the background job.** Their pushes are
+  retried by the server and re-sent when a phone registers, and the Inbox
+  sweep announces the rest when the app is opened.
+- **A shared phone's Zeno-room copy.** It is kept per conversation
+  (`ai_<listing>_<buyer>`), not per account, so the buyer and the seller of
+  the same listing signed in on one phone in turn would share it. This
+  predates this change, which leaves it as it was.
+
+Tests: `backend/tests/test_device_sync.py` (offline recovery, push then
+sync, repeated reconnection, interrupted syncs, two phones, a web-store
+enquiry, a shared phone, nothing read or sent, late commits, old apps, a
+database without the table, bounds), `flutter_app/test/device_sync_recovery_test.dart` (the same from the
+phone, plus the debounce, the server check and its backoff, the display
+rules, and the background job's run).
