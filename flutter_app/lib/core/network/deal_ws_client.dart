@@ -91,7 +91,7 @@ class DealWsState {
 class DealWsClient {
   static const String _baseWsUrl = String.fromEnvironment(
     'API_WS_URL',
-    defaultValue: 'wss://broka-api-development.up.railway.app',
+    defaultValue: 'wss://api.production.broka.co.ke',
   );
 
   static const Duration _pingInterval   = Duration(seconds: 25);

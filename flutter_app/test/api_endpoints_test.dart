@@ -50,17 +50,33 @@ void main() {
         defaults['API_URL']!.first.replaceFirst('https://', 'wss://'));
   });
 
-  test('the defaults name the Railway backend', () {
+  test('the defaults name the production backend', () {
     // CI passes no --dart-define, so a release APK ships exactly these
-    // defaults. Keep them on the new host, or every installed app keeps
-    // calling the retired Render one.
-    expect(defaults['API_URL']!.first, 'https://broka-api-development.up.railway.app');
-    expect(defaults['API_WS_URL']!.first, 'wss://broka-api-development.up.railway.app');
+    // defaults. Keep them on the production host, or every installed app
+    // keeps calling the retired development one.
+    expect(defaults['API_URL']!.first, 'https://api.production.broka.co.ke');
+    expect(defaults['API_WS_URL']!.first, 'wss://api.production.broka.co.ke');
   });
 
   test('ApiService and ApiClient resolve to the same base URL', () {
     // Calls and negotiation derive their sockets from ApiService.baseUrl;
     // every feature repository goes through ApiClient.
     expect(ApiClient().baseUrl, ApiService.baseUrl);
+  });
+
+  test('the APK build supplies both production endpoints explicitly', () {
+    // Defaults alone are not enough: a release build must pin both hosts so
+    // an accidental default change cannot send live updates to another server.
+    final workflow = File('../.github/workflows/build.yml').readAsStringSync();
+    final start = workflow.indexOf('- name: Build APK');
+    expect(start, greaterThanOrEqualTo(0), reason: 'Build APK step must exist');
+    final rest = workflow.substring(start);
+    final next = rest.indexOf(RegExp(r'\n\s+- name: '), 1);
+    final command = next < 0 ? rest : rest.substring(0, next);
+    expect(command,
+        contains('--dart-define=API_URL=https://api.production.broka.co.ke'));
+    expect(command,
+        contains('--dart-define=API_WS_URL=wss://api.production.broka.co.ke'));
+    expect(command, contains('--dart-define=PAYMENTS_SHOWN=true'));
   });
 }

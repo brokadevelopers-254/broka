@@ -21,8 +21,8 @@ import 'last_screen_tracker.dart';
 import 'sell_draft_store.dart';
 
 class ApiService {
-  // The Railway service (broka-api-development.up.railway.app), which
-  // replaced the Render one (broka-a6vh.onrender.com). The compiled-in
+  // The production service (api.production.broka.co.ke), which
+  // replaced the Railway development one. The compiled-in
   // address stays on installed phones for good,
   // so moving hosts again means a new build, not a DNS change.
   // Point a build elsewhere with --dart-define=API_URL=... and
@@ -32,7 +32,7 @@ class ApiService {
   // and auction updates to the other (test/api_endpoints_test.dart).
   static const String baseUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'https://broka-api-development.up.railway.app',
+    defaultValue: 'https://api.production.broka.co.ke',
   );
 
   static String? _token;

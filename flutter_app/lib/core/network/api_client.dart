@@ -31,7 +31,7 @@ class ApiException implements Exception {
 class ApiClient {
   static const String _baseUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'https://broka-api-development.up.railway.app',
+    defaultValue: 'https://api.production.broka.co.ke',
   );
 
   String? _token;

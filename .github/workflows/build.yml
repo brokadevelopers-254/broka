@@ -440,7 +440,10 @@ jobs:
         continue-on-error: true
         run: |
           cd flutter_app
-          flutter build apk --release --split-per-abi --dart-define=PAYMENTS_SHOWN=true
+          flutter build apk --release --split-per-abi \
+            --dart-define=PAYMENTS_SHOWN=true \
+            --dart-define=API_URL=https://api.production.broka.co.ke \
+            --dart-define=API_WS_URL=wss://api.production.broka.co.ke
           echo "=== APK files ===" && find . -name "*.apk" 2>/dev/null
 
       - name: Locate APK
