@@ -206,6 +206,10 @@ day:
   and not at all with reduced motion.
 - Voice mode is written in sans-serif (`ZenoLiveOverlay.fontFamily`;
   Roboto on Android), as the reference is.
+- **Voice mode is English only** (2026-12-14, `zenoVoiceLanguage`): no Swahili
+  voice or speech recognition is good enough yet. Its greeting, opener,
+  check-ins, the language its turns ask for and the voice it speaks in are
+  English, whatever the app's language; Text Mode and the chats keep it.
 - **Zeno's voice is on in voice mode** (2026-12-13; silent until asked from
   2026-10-25). The speaker in the header, and the voice settings, turn it
   off; the choice is kept on the phone (`zeno_voice_sound.dart`). The Zeno
@@ -270,9 +274,15 @@ there, as before.
 - **Zeno speaks first** (`zeno_screen_help.dart`, since 2026-12-13 - it was
   a card of fixed suggestions). Opening Text Mode or voice mode, Zeno says one
   short question about the page in front - on Home, what they are shopping
-  for; on Escrow Services, the walkthrough's own "are you buying or selling?",
-  with "I'm buying" / "I'm selling" / "What's escrow?" to tap in Text Mode -
-  and aloud in voice mode (unless muted), its words waiting for its voice as
+  for; on Escrow Services, since 2026-12-14, the walkthrough's own "shall I
+  explain what escrow is, or take you through the whole process?"
+  (`escrow_walkthrough.ASK_HOW`), with "What's escrow?" / "Take me through
+  it" to tap in Text Mode. "What's escrow?" gets a written explanation that
+  ends with the offer to go through it; "take me through it" starts the
+  steps at "are you buying or selling?"; "both" does both; "I'm buying"
+  skips to which service. It used to open on "are you buying or selling?",
+  which assumed a payment was under way. Said
+  aloud in voice mode (unless muted), its words waiting for its voice as
   a reply's do. Elsewhere, a greeting for the time of day that ends with a
   question. The voice view draws no hello of its own before it
   (`ZenoLiveOverlay.greets`, 2026-12-14). It leads the history the next turn sends,

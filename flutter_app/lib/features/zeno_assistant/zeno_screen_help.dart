@@ -8,9 +8,10 @@
 // buying"). The opener is part of the conversation that follows: the next
 // turn's history starts with it, so "a phone" is an answer, not a riddle.
 //
-// On Escrow Services the question is the escrow walkthrough's own - "are
-// you buying or selling?" (backend escrow_walkthrough._ASK_ROLE) - so the
-// reply is taken up by the written, step-by-step guide, not by a model.
+// On Escrow Services the question is the escrow walkthrough's own - shall
+// Zeno explain what escrow is, or take them through the whole process?
+// (backend escrow_walkthrough.ASK_HOW) - so the reply is taken up by the
+// written, step-by-step guide, not by a model.
 // Elsewhere Zeno opens with a greeting for the time of day
 // (zeno_greetings.dart).
 //
@@ -37,10 +38,11 @@ class ZenoScreenHelp {
         null => null,
       };
 
-  /// The walkthrough's question (backend escrow_walkthrough._ASK_ROLE): an
-  /// escrow opener must end with it, word for word, for "I'm buying" to be
-  /// read as the answer.
-  static const escrowQuestion = 'are you buying or selling?';
+  /// The walkthrough's first question (backend escrow_walkthrough.ASK_HOW):
+  /// an escrow opener must end with it, word for word, for "What's escrow?"
+  /// or "Take me through it" - typed, tapped or said - to be read as the
+  /// answer by the written guide rather than a model.
+  static const escrowChoice = 'explain what escrow is, or take you through the whole process?';
 
   static final _random = math.Random();
   static String? _last;
@@ -79,21 +81,22 @@ class ZenoScreenHelp {
                     'Hey {name} 👋 Looking for anything in particular today?',
                   ];
       case ZenoScreenContext.escrowServices:
-        // Every one ends with the walkthrough's question (escrowQuestion).
+        // Every one ends with the walkthrough's first question (escrowChoice):
+        // explain escrow, or go through it? (2026-12-14). "Are you buying or
+        // selling?" assumed a payment was under way, for someone who may
+        // only have wanted to know what escrow is.
         pool = sw
-            ? const [
-                'Habari {name}! Nitakuongoza kulipa kwa escrow hatua kwa hatua. Kwanza - are you buying or selling?',
-              ]
+            ? const ['Habari {name}! Nikusaidie na escrow - shall I $escrowChoice']
             : voice
                 ? const [
-                    "Hi {name}! Let's keep this deal safe. Are you buying or selling?",
-                    "{name}, I'll guide you through escrow step by step. Are you buying or selling?",
+                    'Hi {name}! Shall I $escrowChoice',
+                    "{name}, I can help with escrow. Shall I $escrowChoice",
                   ]
                 : const [
-                    "Hi {name}! I'll guide you through escrow, one step at a time. First - are you buying or selling?",
-                    '{name}, paying or getting paid safely? I can walk you through it. First - are you buying or selling?',
+                    'Hi {name} 👋 Shall I $escrowChoice',
+                    "{name}, I can help you pay or get paid safely. Shall I $escrowChoice",
                   ];
-        replies = const ["I'm buying", "I'm selling", "What's escrow?"];
+        replies = const ["What's escrow?", 'Take me through it'];
       case null:
         final g = ZenoGreetings.next(voice: voice, firstName: firstName, language: language, now: now, random: r);
         return (text: '${g.line} ${g.ask}', replies: const []);

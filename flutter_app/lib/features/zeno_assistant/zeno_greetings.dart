@@ -101,9 +101,11 @@ class ZenoGreetings {
       ] else ...const [
         ('Good to see you, {name}!', 'How can I help?'),
         ('Hey {name}!', 'Want me to find something, or check a price?'),
+        // Typed only: voice is English only (zenoVoiceLanguage), and the
+        // English voice reads "Karibu" and "Niaje" badly.
+        ('Karibu, {name}!', "What are you after today?"),
+        ('Niaje, {name}!', 'Want a quick price check on something?'),
       ],
-      ('Karibu, {name}!', "What are you after today?"),
-      ('Niaje, {name}!', 'Want a quick price check on something?'),
       if (month == 12) ('Festive season is here, {name}!', 'Shopping for gifts?'),
       if (month == 1) ('Happy new year, {name}!', 'Anything you want to sell or find this month?'),
     ];

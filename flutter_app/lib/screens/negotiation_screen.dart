@@ -3618,6 +3618,14 @@ class _NegotiationScreenState extends State<NegotiationScreen>
 
   // ── Header ─────────────────────────────────────────────────────────────────
 
+  /// The other person's profile - the seller's, or the buyer's for a seller.
+  /// Nothing to open before their id is known.
+  void _openCounterpartyProfile() {
+    final id = _counterpartyId;
+    if (id == null || id.isEmpty || id == ApiService.currentUserId) return;
+    Navigator.pushNamed(context, '/user-profile', arguments: id);
+  }
+
   /// Home's header language: a bare back chevron, the person's photo, their
   /// name, and square controls on the right - no opaque bar across the top.
   Widget _buildHeader() => SafeArea(
@@ -3637,58 +3645,77 @@ class _NegotiationScreenState extends State<NegotiationScreen>
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
               color: BrokaColors.textHigh, size: 19),
         ),
-        Stack(children: [
-          Container(
-            width: 36, height: 36,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const LinearGradient(colors: kChatCalmGradient),
-              border: Border.all(color: BrokaColors.border, width: 1.2)),
-            clipBehavior: Clip.antiAlias,
-            child: (_headerPhotoSource != null && _headerPhotoSource!.isNotEmpty)
-                ? BrokaImage(_headerPhotoSource,
-                    fit: BoxFit.cover, placeholder: _headerInitial())
-                : _headerInitial(),
-          ),
-          if (_counterpartyOnline)
-            Positioned(right: 0, bottom: 0, child: Container(
-              width: 11, height: 11,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: BrokaColors.neonGreen,
-                border: Border.all(color: BrokaColors.bg, width: 2),
+        // The person, photo and name: a tap opens their profile (2026-12-14,
+        // asked from a phone) - their reviews, listings and record, as the
+        // seller card on a listing does.
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: "$_counterpartyName's profile",
+            child: InkWell(
+              key: const Key('direct-chat-profile'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: _openCounterpartyProfile,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(children: [
+                Stack(children: [
+                  Container(
+                    width: 36, height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(colors: kChatCalmGradient),
+                      border: Border.all(color: BrokaColors.border, width: 1.2)),
+                    clipBehavior: Clip.antiAlias,
+                    child: (_headerPhotoSource != null && _headerPhotoSource!.isNotEmpty)
+                        ? BrokaImage(_headerPhotoSource,
+                            fit: BoxFit.cover, placeholder: _headerInitial())
+                        : _headerInitial(),
+                  ),
+                  if (_counterpartyOnline)
+                    Positioned(right: 0, bottom: 0, child: Container(
+                      width: 11, height: 11,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: BrokaColors.neonGreen,
+                        border: Border.all(color: BrokaColors.bg, width: 2),
+                      ),
+                    )),
+                ]),
+                const SizedBox(width: 9),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(_counterpartyName,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: BrokaColors.textHigh,
+                          fontWeight: FontWeight.w800, fontSize: 15.5)),
+                  const SizedBox(height: 2),
+                  Row(children: [
+                    // Their presence, as the words beside it give it. It was this
+                    // phone's chat socket: green beside "Active 22h ago", which
+                    // reads as "online" to anyone, about someone who is not.
+                    Container(
+                      key: const Key('direct-chat-presence-dot'),
+                      width: 6, height: 6, margin: const EdgeInsets.only(right: 5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _counterpartyOnline ? BrokaColors.neonGreen : BrokaColors.textLow),
+                    ),
+                    Flexible(child: Text(
+                      _isStoreThread
+                          ? (_role == 'buyer' ? 'Online store' : 'Direct store conversation')
+                          : (_counterpartyLastSeen ??
+                              (_counterpartyOnline ? 'Active now' : 'Last seen unavailable')),
+                      style: TextStyle(
+                          color: _counterpartyOnline ? BrokaColors.neonGreen : BrokaColors.textMid,
+                          fontSize: 11.5, fontWeight: _counterpartyOnline ? FontWeight.w600 : FontWeight.w400),
+                      maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  ]),
+                ])),
+                ]),
               ),
-            )),
-        ]),
-        const SizedBox(width: 9),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(_counterpartyName,
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: BrokaColors.textHigh,
-                  fontWeight: FontWeight.w800, fontSize: 15.5)),
-          const SizedBox(height: 2),
-          Row(children: [
-            // Their presence, as the words beside it give it. It was this
-            // phone's chat socket: green beside "Active 22h ago", which
-            // reads as "online" to anyone, about someone who is not.
-            Container(
-              key: const Key('direct-chat-presence-dot'),
-              width: 6, height: 6, margin: const EdgeInsets.only(right: 5),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: _counterpartyOnline ? BrokaColors.neonGreen : BrokaColors.textLow),
             ),
-            Flexible(child: Text(
-              _isStoreThread
-                  ? (_role == 'buyer' ? 'Online store' : 'Direct store conversation')
-                  : (_counterpartyLastSeen ??
-                      (_counterpartyOnline ? 'Active now' : 'Last seen unavailable')),
-              style: TextStyle(
-                  color: _counterpartyOnline ? BrokaColors.neonGreen : BrokaColors.textMid,
-                  fontSize: 11.5, fontWeight: _counterpartyOnline ? FontWeight.w600 : FontWeight.w400),
-              maxLines: 1, overflow: TextOverflow.ellipsis)),
-          ]),
-        ])),
+          ),
+        ),
         const SizedBox(width: 4),
         BrokaHeaderButton(
           icon: Icons.call_rounded,

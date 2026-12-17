@@ -578,11 +578,9 @@ void main() {
       expect(tester.getRect(bar).bottom, closeTo(screen.bottom, 0.5));
       expect(find.descendant(of: bar, matching: find.byKey(const Key('product-cta'))), findsOneWidget);
       expect(find.descendant(of: bar, matching: find.text('Start Negotiation')), findsOneWidget);
-      // The two "something is wrong" links moved into the page.
-      for (final k in ['product-report', 'product-report-sold-out']) {
-        expect(find.descendant(of: bar, matching: find.byKey(Key(k))), findsNothing, reason: k);
-        expect(find.byKey(Key(k)), findsOneWidget, reason: k);
-      }
+      // The "something is wrong" link moved into the page.
+      expect(find.descendant(of: bar, matching: find.byKey(const Key('product-report'))), findsNothing);
+      expect(find.byKey(const Key('product-report')), findsOneWidget);
       // No panel: a fade into the page, with no fill or border of its own.
       final deco = tester.widget<DecoratedBox>(bar).decoration as BoxDecoration;
       expect(deco.border, isNull);
@@ -598,7 +596,21 @@ void main() {
     });
   });
 
+  // 2026-12-14, asked from a phone: off for now - a buyer who has not
+  // talked to the seller can't know the item is gone.
+  testWidgets('a buyer is not offered "Mark as unavailable" (off for now)', (tester) async {
+    await open(tester, _listing());
+    expect(find.byKey(const Key('product-availability')), findsNothing);
+    expect(find.byKey(const Key('product-report-sold-out')), findsNothing);
+    expect(find.text('Sold already?'), findsNothing);
+    expect(find.byKey(const Key('product-cta')), findsOneWidget, reason: 'the rest of the screen as before');
+  });
+
+  // What the button does when it is turned back on (reportUnavailableShown).
   group('marking it unavailable', () {
+    setUp(() => ProductScreen.reportUnavailableShown = true);
+    tearDown(() => ProductScreen.reportUnavailableShown = false);
+
     Map<String, dynamic> reportedJson() => {
           'id': 'listing-1',
           'name': 'iPhone 13 128GB',

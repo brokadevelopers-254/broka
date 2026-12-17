@@ -19,6 +19,7 @@ import 'package:broka/features/stores/presentation/my_store_screen.dart';
 import 'package:broka/features/stores/presentation/widgets/store_order_lifecycle.dart';
 import 'package:broka/features/stores/presentation/widgets/store_share_card.dart';
 import 'package:broka/services/api_service.dart';
+import 'package:broka/widgets/constellation_background.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -291,6 +292,50 @@ void main() {
     expect(body['platforms'], ['whatsapp', 'instagram']);
     expect(body['generate'], isFalse);
   });
+
+  // 2026-12-14, asked from a phone: "New campaign" was a plain form on a flat
+  // background, unlike the app around it.
+  for (final size in const [Size(412, 915), Size(320, 640)]) {
+    testWidgets('Marketing: New campaign is on the app\'s starfield, in numbered steps, with the brief read back '
+        '(${size.width.toInt()}dp)', (tester) async {
+      final backend = await _open(tester, size: size);
+      await _go(tester, _marketing);
+      final instagram = find.byKey(const Key('plan-platform-instagram'));
+      await _reveal(tester, instagram, const Key('zeno-conversation'));
+      await tester.tap(instagram);
+      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.byKey(const Key('marketing-plan-start')));
+
+      final list = find.byKey(const Key('campaign-builder-list'));
+      expect(find.ancestor(of: list, matching: find.byType(ConstellationBackground)), findsOneWidget);
+      expect(find.text('NEW CAMPAIGN'), findsOneWidget, reason: "Home's glowing title");
+      expect(find.text('For Clanix Electronics · Zeno writes it'), findsOneWidget);
+      expect(find.text('What to promote'), findsOneWidget);
+      expect(find.text('What it should do'), findsOneWidget);
+      // The list scrolls one way here: pick the goal first, then go down.
+      final goal = find.byKey(const Key('objective-enquiries'));
+      await _reveal(tester, goal, const Key('campaign-builder-list'));
+      await tester.tap(goal);
+      await tester.pumpAndSettle();
+      for (final step in ['Where you will post it', 'Voice and language', 'Anything else?']) {
+        await _reveal(tester, find.text(step), const Key('campaign-builder-list'));
+      }
+      final brief = find.byKey(const Key('campaign-brief'));
+      await _reveal(tester, brief, const Key('campaign-builder-list'));
+      String said(Finder f) => tester.widgetList<Text>(find.descendant(of: f, matching: find.byType(Text)))
+          .map((t) => t.data ?? '').join(' | ');
+      expect(said(brief), allOf(contains('The whole store'), contains('Get enquiries'),
+          contains('WhatsApp, Instagram'), contains('Friendly · English')));
+      expect(tester.takeException(), isNull, reason: 'nothing overflows');
+
+      await _reveal(tester, find.byKey(const Key('save-campaign-draft')), const Key('campaign-builder-list'));
+      await tester.tap(find.byKey(const Key('save-campaign-draft')));
+      await tester.pumpAndSettle();
+      final body = jsonDecode(backend.requests
+          .lastWhere((r) => r.method == 'POST' && r.url.path == '/stores/s1/marketing/campaigns').body) as Map;
+      expect(body['objective'], 'enquiries', reason: 'what is sent is unchanged');
+    });
+  }
 
   group('Recent activity', () {
     testWidgets('shows the newest orders and reviews, newest first', (tester) async {

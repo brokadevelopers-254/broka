@@ -551,7 +551,8 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
       screen: screen,
       voice: voice,
       firstName: _firstName ?? '',
-      language: ApiService.currentUserLanguage,
+      // Aloud, English only (zenoVoiceLanguage); typed, the user's language.
+      language: voice ? zenoVoiceLanguage : ApiService.currentUserLanguage,
     );
     _heard = null;
     _reply = o.text;
@@ -624,7 +625,8 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
 
   ZenoVoiceController _makeVoice(RealtimeSttProvider? service) => ZenoVoiceController(
         onSubmit: send,
-        languageKey: () => ApiService.currentUserLanguage,
+        // Voice listens in English only (zenoVoiceLanguage).
+        languageKey: () => zenoVoiceLanguage,
         service: service ?? voiceService?.call(),
       )..addListener(_onVoice);
 
@@ -924,7 +926,9 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
     final result = await _repository.turn(
       message: text,
       history: history,
-      language: ApiService.currentUserLanguage,
+      // Text Mode answers in the user's language; voice mode, read out by
+      // the English voice, in English (zenoVoiceLanguage).
+      language: _textMode ? ApiService.currentUserLanguage : zenoVoiceLanguage,
       voice: spoken,
       // The voice session is the general assistant. The server stores the
       // turn before answering and the reply after, under this attempt's id.
@@ -1175,7 +1179,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
       _holdCap = Timer(_holdLimit, _releaseReply);
     }
     unawaited(_tts
-        .speakToEnd(text, language: language ?? ApiService.currentUserLanguage)
+        .speakToEnd(text, language: language ?? zenoVoiceLanguage)
         .whenComplete(() {
       // No voice came (none for the language, the service down): the words.
       _releaseReply();
@@ -1262,7 +1266,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
       ZenoCheckIns.momentAfter(_answered, docked: docked),
       nudge: _nudges,
       firstName: _firstName,
-      language: ApiService.currentUserLanguage,
+      language: zenoVoiceLanguage,
     );
     _nudges++;
     // The check-in is not an answer to what was asked before: that line
@@ -1281,7 +1285,7 @@ class ZenoSession extends ChangeNotifier implements ZenoTourHost {
   /// Zeno says it is stepping back, then the microphone stops.
   Future<void> _rest() async {
     final epoch = _epoch;
-    final line = _checkIns.resting(firstName: _firstName, language: ApiService.currentUserLanguage);
+    final line = _checkIns.resting(firstName: _firstName, language: zenoVoiceLanguage);
     _heard = null;
     _reply = line.text;
     _holdFor(line.text);

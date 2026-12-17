@@ -11,6 +11,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// The language voice mode listens and speaks in, whatever the app's
+/// language is (2026-12-14). Asked from a phone: no speech recognition or
+/// voice found so far is good enough in Swahili, and a Swahili greeting
+/// read out by the English voice ("Karibu tena, Xavier! Unatafuta nini
+/// leo?") is worse than an English one. Typed Zeno - Text Mode, the chats -
+/// keeps the user's language.
+const zenoVoiceLanguage = 'english';
+
 class ZenoVoiceSound {
   ZenoVoiceSound._();
 
