@@ -1076,7 +1076,7 @@ of a change.
 - **ai_broker** — domains: categories, listings, pricing; core: circuit_breaker, config, cost_ledger, gemini, ml, rate_limit; database, security
 - **auction_ws** — core: auction_hub; security
 - **auctions** — domains: escrow; core: audit, config, event_catalog, events, money, reconciliation, timeutil; database, security
-- **auth** — domains: media, reviews, trust; core: account_status, activity, client_ip, config, email, events, fraud, geo, guest_scope, legal_documents, nudge_templates, presence, push_devices, rate_limit, sms, text_search, timeutil; database, security
+- **auth** — domains: categories, media, reviews, trust; core: account_status, activity, client_ip, config, email, events, fraud, geo, guest_scope, legal_documents, nudge_templates, presence, push_devices, rate_limit, sms, text_search, timeutil; database, security
 - **buy_agent** — domains: ai_broker, categories, listings, premium, reviews; core: config, push, rate_limit; database, security
 - **categories** — database
 - **communication** — nothing outside itself
