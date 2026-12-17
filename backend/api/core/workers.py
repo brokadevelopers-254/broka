@@ -404,6 +404,11 @@ async def _message_delivery_loop(interval_seconds: int = MESSAGE_DELIVERY_SWEEP_
                     try:
                         await message_delivery.delivery_summary()
                         await message_delivery.prune()
+                        # Phones not seen for months (api/core/device_sync.py).
+                        # Never raises: a database without the table yet
+                        # logs DEVICE_SYNC_UNAVAILABLE and goes on.
+                        from api.core import device_sync
+                        await device_sync.prune()
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:

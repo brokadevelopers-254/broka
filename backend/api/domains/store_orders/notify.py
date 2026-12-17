@@ -110,6 +110,11 @@ async def _deliver_one(nid: str) -> None:
                 "screen": "store_order",
                 "title": title,
                 "body": body,
+                # The update this push announces. The app's sync of order
+                # updates (GET /notifications/sync) hands the same id out,
+                # and the app shows an update the push already showed only
+                # once. Older apps ignore it.
+                "notification_id": nid,
             },
             outcome=outcome,
             android_channel_id="broka_updates",

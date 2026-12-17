@@ -45,8 +45,10 @@ import 'connectivity_monitor.dart';
 import 'local_chat_store.dart';
 import 'active_call.dart';
 import 'message_sync_service.dart';
+import 'notification_event_sync_service.dart';
 import 'notification_service.dart';
 import 'callkit_service.dart';
+import 'sync_coordinator.dart';
 
 typedef FcmTokenProvider = Future<String?> Function();
 // The sweep only registers FCM tokens; a registrar with an extra optional
@@ -196,6 +198,9 @@ class GlobalPollerService {
   set appInForeground(bool value) {
     _appInForeground = value;
     MessageSyncService.instance.appInForeground = value;
+    // The order updates' half too, and the background job: behind the user
+    // with no network, Android is left to run the sync once there is one.
+    SyncCoordinator.instance.appInForeground = value;
     if (!_running) return;
     if (!value && pushReady) {
       _timer?.cancel();
@@ -420,22 +425,34 @@ class GlobalPollerService {
     unawaited(ensurePushRegistration());
     unawaited(_registerVoipTokenIfAvailable());
     // Everything sent to this account while the phone was offline or the
-    // app closed, in every conversation - stored, then acknowledged.
+    // app closed, in every conversation - stored, then acknowledged - and
+    // the order updates it missed (SyncCoordinator runs both).
     final sync = MessageSyncService.instance;
     sync.onSynced = nudge;
     sync.start();
-    unawaited(_syncMessages('app_start'));
-    ConnectivityMonitor.instance.start(() {
-      unawaited(_syncMessages('connectivity_restored'));
-      nudge();
-    });
+    final events = NotificationEventSyncService.instance;
+    events.start();
+    // An order push with the app in front: into this phone's copy now.
+    NotificationService.instance.onStoreOrderPush =
+        () => unawaited(events.sync(trigger: 'push'));
+    final coordinator = SyncCoordinator.instance;
+    coordinator.start();
+    // The network back and the server answering: the Inbox catches up too.
+    coordinator.onBackendReachable = nudge;
+    unawaited(_catchUpSync('app_start'));
+    // Each change as Android reports it; the coordinator debounces them and
+    // checks the server answers before it syncs.
+    ConnectivityMonitor.instance.start(
+      coordinator.onConnectivityRestored,
+      onLost: coordinator.onConnectivityLost,
+    );
   }
 
-  /// Run the offline sync. An older server without it answers so, and the
-  /// Inbox sweep goes back to posting its own delivered receipts
-  /// ([_checkAll]).
-  Future<void> _syncMessages(String trigger) =>
-      MessageSyncService.instance.sync(trigger: trigger);
+  /// A catch-up (SyncCoordinator): the messages, then the order updates,
+  /// one pass at a time. An older server without the messages' sync
+  /// answers so, and the Inbox sweep goes back to posting its own
+  /// delivered receipts ([_checkAll]).
+  Future<void> _catchUpSync(String trigger) => SyncCoordinator.instance.request(trigger);
 
   /// Sweep everything that happened while we weren't looking.
   ///
@@ -464,8 +481,9 @@ class GlobalPollerService {
     unawaited(ensurePushRegistration());
     // Back from the background: full speed, whatever the pace was before.
     _quietSweeps = 0;
-    // What arrived while the app was away, in every conversation.
-    unawaited(_syncMessages('resume'));
+    // What arrived while the app was away, in every conversation, and the
+    // order updates.
+    unawaited(_catchUpSync('resume'));
     await _checkAll();
   }
 
@@ -630,6 +648,11 @@ class GlobalPollerService {
     unreadTotal.value = 0;
     inbox.value = null;
     MessageSyncService.instance.stop();
+    NotificationEventSyncService.instance.stop();
+    NotificationService.instance.onStoreOrderPush = null;
+    SyncCoordinator.instance
+      ..onBackendReachable = null
+      ..stop();
     ConnectivityMonitor.instance.stop();
   }
 
@@ -693,7 +716,7 @@ class GlobalPollerService {
       _failedSweeps = 0;
       // The server answers again after failing: the network is back (on a
       // phone where ConnectivityMonitor has nothing to say, iOS included).
-      if (wasFailing) unawaited(_syncMessages('network_back'));
+      if (wasFailing) unawaited(_catchUpSync('network_back'));
       _quietSweeps = changed ? 0 : _quietSweeps + 1;
       inbox.value = InboxSnapshot(
         threads: threads,
@@ -845,7 +868,9 @@ class GlobalPollerService {
         // reason in the V2 pass; this copy was missed.
         if (!byListing) await _checkThreadForIncomingCall(thread);
       }
-      if (newsToSync) unawaited(_syncMessages('inbox'));
+      if (newsToSync) {
+        unawaited(MessageSyncService.instance.sync(trigger: 'inbox'));
+      }
       if (!announce) await prefs.setBool(_primedKeyFor, true);
       if (!hiddenPrimed) await prefs.setBool(_hiddenPrimedKeyFor, true);
       if (!announce && primeThreads > 0) {

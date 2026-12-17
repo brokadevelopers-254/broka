@@ -1,8 +1,11 @@
 // BROKA - Connectivity Monitor
 //
-// Says when the phone's network comes back, so the offline sync
-// (MessageSyncService) runs then rather than at the next resume or the next
-// Inbox sweep that happens to get through.
+// Says when the phone's network goes and comes back, so the offline sync
+// (SyncCoordinator: MessageSyncService, then NotificationEventSyncService)
+// runs then rather than at the next resume or the next Inbox sweep that
+// happens to get through - and, with the app behind the user, so a
+// network-constrained background job can be left to run it once the
+// network is back (BackgroundSyncJobService.kt).
 //
 // Android tells us over `com.broka.app/connectivity` (ConnectivityBridge.kt,
 // ConnectivityManager's default-network callback): "online" or "offline",
@@ -29,13 +32,19 @@ class ConnectivityMonitor {
   StreamSubscription<dynamic>? _sub;
   String? _state;
   VoidCallback? _onRestored;
+  VoidCallback? _onLost;
 
   /// The last state Android reported: "online", "offline", or null.
   String? get state => _state;
 
-  /// Start listening; [onRestored] runs on every offline -> online change.
-  void start(VoidCallback onRestored) {
+  /// Start listening; [onRestored] runs on every offline -> online change,
+  /// [onLost] on every change to offline (the first report included: an
+  /// app started with no network is offline). Each change is reported as it
+  /// happens; SyncCoordinator debounces them and checks that BROKA's server
+  /// answers before it syncs.
+  void start(VoidCallback onRestored, {VoidCallback? onLost}) {
     _onRestored = onRestored;
+    _onLost = onLost;
     if (_sub != null) return;
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
@@ -54,6 +63,7 @@ class ConnectivityMonitor {
     _sub = null;
     _state = null;
     _onRestored = null;
+    _onLost = null;
   }
 
   /// A state from the platform. Public so tests can stand in for Android.
@@ -66,9 +76,11 @@ class ConnectivityMonitor {
     };
     if (now == null) return;
     final restored = now == 'online' && _state == 'offline';
+    final lost = now == 'offline' && _state != 'offline';
     _state = now;
     debugPrint('[Sync] NETWORK_${now.toUpperCase()} '
         'at=${DateTime.now().toUtc().toIso8601String()}');
     if (restored) _onRestored?.call();
+    if (lost) _onLost?.call();
   }
 }

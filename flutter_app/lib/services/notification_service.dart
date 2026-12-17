@@ -51,6 +51,7 @@ import 'api_service.dart';
 import 'call_foreground_service.dart';
 import 'message_sync_service.dart';
 import 'notification_avatar.dart';
+import 'notification_event_store.dart';
 import 'ringtone_service.dart';
 
 /// Runs when Decline is pressed on an incoming-call notification.
@@ -705,6 +706,9 @@ class NotificationService {
       // An order update (backend store_orders/notify.py). FCM draws nothing
       // while the app is in front, and a request left unanswered expires.
       await showStoreOrderFromPush(data);
+      // And into this phone's copy of the order updates, acknowledged, as a
+      // message push brings the messages in (MessageSyncService).
+      onStoreOrderPush?.call();
       return;
     }
     if (data['type'] == listingReportedType) {
@@ -1115,6 +1119,13 @@ class NotificationService {
         // + the announcements screen itself). Receiving it is NOT reading
         // it.
         await recordAnnouncementAnnounced(data);
+        return;
+      case storeOrderType:
+        // An order update: Android drew it from the push already. Record
+        // the update it names as shown, so the offline sync of order
+        // updates does not draw it a second time when the app next runs -
+        // and nothing else: receiving it is not reading it.
+        await NotificationEventStore.recordShownFromPush(data);
         return;
     }
   }
@@ -1828,12 +1839,63 @@ class NotificationService {
   /// server's android_tag does for a closed app). Only the order id is
   /// read from the payload for the tap; the screen fetches the order as
   /// this account may see it.
+  ///
+  /// The update the push names (`notification_id`, from servers since
+  /// 2026-12-16) is drawn once on this phone: the offline sync of order
+  /// updates (NotificationEventSyncService) may have drawn it already, from
+  /// a sync that ran before this push arrived. A push without the id - an
+  /// older server's - is drawn as it always was.
   Future<void> showStoreOrderFromPush(Map<String, dynamic> data) async {
     if (!_ready) return;
     final id = _nonEmpty(data['order_id']);
     if (id == null) return;
-    final title = _nonEmpty(data['title']) ?? 'Order update';
-    final body = _nonEmpty(data['body']) ?? 'Open the order to see what changed.';
+    final update = _nonEmpty(data['notification_id']);
+    if (update != null) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (NotificationEventStore.wasShown(prefs, update)) {
+          debugPrint('[Notifications] STORE_ORDER_PUSH_ALREADY_SHOWN order=$id update=$update');
+          return;
+        }
+        await NotificationEventStore.markShown(prefs, [update]);
+      } catch (_) {}
+    }
+    await showStoreOrderUpdate(
+        orderId: id, title: _nonEmpty(data['title']), body: _nonEmpty(data['body']));
+  }
+
+  /// Something to tell the app when an order push arrives with it in
+  /// front: GlobalPollerService points it at the sync of order updates, so
+  /// the update is in this phone's copy and acknowledged at once.
+  VoidCallback? onStoreOrderPush;
+
+  /// Whether a notification under [tag] is in the shade now. Android only;
+  /// false whenever it cannot be told.
+  Future<bool> isShowing(String tag) async {
+    if (!_ready || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      final showing = await _plugin.getActiveNotifications();
+      return showing.any((n) => n.tag == tag);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// One order's update on the Updates channel, under the tag the server's
+  /// push uses (`store_order:<order id>`), with the push's tap. For a push
+  /// in front ([showStoreOrderFromPush]) and for an update the offline sync
+  /// brought that no push will ([silent] for all but the first of a pass,
+  /// so a phone back from a day offline buzzes once).
+  Future<void> showStoreOrderUpdate({
+    required String orderId,
+    String? title,
+    String? body,
+    bool silent = false,
+  }) async {
+    if (!_ready) return;
+    final id = orderId;
+    title ??= 'Order update';
+    body ??= 'Open the order to see what changed.';
     final tag = 'store_order:$id';
     try {
       await _plugin.show(
@@ -1851,9 +1913,12 @@ class NotificationService {
             tag: tag,
             icon: smallIcon,
             color: _accent,
+            silent: silent,
             styleInformation: BigTextStyleInformation(body),
           ),
-          iOS: DarwinNotificationDetails(threadIdentifier: tag),
+          // Null, as before, unless silent: the plugin's own default.
+          iOS: DarwinNotificationDetails(
+              threadIdentifier: tag, presentSound: silent ? false : null),
         ),
         payload: jsonEncode({'type': storeOrderType, 'order_id': id}),
       );

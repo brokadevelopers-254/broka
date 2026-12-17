@@ -383,6 +383,13 @@ notification_settings_limiter = _make_limiter(
 # Opening a text's or notification's link: a lookup for the signed-in user.
 notification_link_limiter = _make_limiter(
     "notification_link", limit=1000 if _settings.is_test else 60, window_seconds=60)
+# The app's sync of order updates (GET /notifications/sync and its ack),
+# keyed by the signed-in user. A phone syncs when it starts, comes back to
+# the front or gets its network back - one pass at a time, a page and an
+# acknowledgement per 50 updates. 120 a minute is far past that and stops a
+# client stuck in a loop from turning it into a query per second.
+notification_sync_limiter = _make_limiter(
+    "notification_sync", limit=1000 if _settings.is_test else 120, window_seconds=60)
 
 # Individual emails from the admin dashboard (POST /admin/email/send), keyed
 # by the signed-in administrator. They leave under BROKA's own domain and

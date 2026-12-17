@@ -25,11 +25,19 @@
 //     never delivery: what is not acknowledged is handed out again next
 //     time, so a sync cut off half way, or run twice, loses and duplicates
 //     nothing (the caches keep each message once, by its server id).
+//   * Each phone names itself (DeviceIdentity), and the server keeps that
+//     phone's own place too (backend api/core/device_sync.py): a second
+//     phone on the account is handed what the first already collected. A
+//     page is acknowledged with its end (`page_cursor`) only once every
+//     message in it is stored.
 //   * It runs when the user signs in or the app starts (GlobalPollerService
 //     .start), returns to the foreground (catchUp), the network comes back
-//     (ConnectivityMonitor, and the Inbox sweep reaching the server after
-//     failing), a conversation opens, a message push arrives with the app
-//     in front, and the Inbox shows something unread it has not seen.
+//     (ConnectivityMonitor through SyncCoordinator - debounced, and once the
+//     server answers - and the Inbox sweep reaching the server after
+//     failing), Android's background job runs once the network is back
+//     with the app behind the user (BackgroundSync), a conversation opens,
+//     a message push arrives with the app in front, and the Inbox shows
+//     something unread it has not seen.
 //   * One sync at a time: a request while one runs queues one more pass
 //     after it, for what arrived meanwhile.
 //   * A failed sync is tried again while the app is in front - 2s, 5s,
@@ -45,6 +53,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/network/poll_pacing.dart' show jittered;
 import 'api_service.dart';
+import 'device_identity.dart';
 import 'local_chat_store.dart';
 
 /// Takes one conversation's newly synced messages, for a screen that has the
@@ -164,6 +173,11 @@ class MessageSyncService {
   @visibleForTesting
   int get failures => _failures;
 
+  /// Why the last pass failed - an HTTP status ("http_401") or the type of
+  /// what was thrown - or null after one that worked. A background job's
+  /// isolate reads it to tell an expired session from a lost network.
+  String? get lastError => _lastError;
+
   @visibleForTesting
   bool get retryScheduled => _retryTimer != null;
 
@@ -246,6 +260,11 @@ class MessageSyncService {
         'trigger=$trigger attempt=$attempt sync_id=$syncId'
         '${previousError != null ? ' previous_error=$previousError' : ''}');
     try {
+      // This install's name: the server keeps this phone's own place in the
+      // sync as well as the account's, so a second phone is handed what the
+      // first one already collected (backend api/core/device_sync.py).
+      final deviceId = await DeviceIdentity.id();
+      if (!_stillFor(account)) return SyncOutcome.skipped;
       while (true) {
         final answer = await ApiService.fetchSyncPage(
           after: after,
@@ -255,6 +274,7 @@ class MessageSyncService {
           syncId: syncId,
           page: page,
           previousError: page == 1 ? previousError : null,
+          deviceId: deviceId,
         );
         if (!_stillFor(account)) return SyncOutcome.skipped;
         if (answer.unsupported) {
@@ -273,9 +293,18 @@ class MessageSyncService {
         if (answer.messages.isNotEmpty) {
           final kept = await _store(answer.messages);
           if (!_stillFor(account)) return SyncOutcome.skipped;
-          if (kept.stored.isNotEmpty) {
+          // Every message of the page this phone can show is stored: the
+          // page's end is its new place. With one that could not be
+          // stored, the page is acknowledged without it, and the server
+          // hands the rest out again.
+          final whole = kept.failed == 0 ? answer.pageCursor : null;
+          if (kept.stored.isNotEmpty || whole != null) {
             final ack = await ApiService.acknowledgeMessages(kept.stored,
-                source: 'sync', syncId: syncId, finalPage: !answer.hasMore);
+                source: 'sync',
+                syncId: syncId,
+                finalPage: !answer.hasMore,
+                deviceId: deviceId,
+                cursor: whole);
             if (!_stillFor(account)) return SyncOutcome.skipped;
             if (!ack.ok) {
               // Stored, not acknowledged: the server hands them out again

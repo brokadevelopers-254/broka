@@ -18,6 +18,7 @@ import '../core/cache/screen_cache.dart';
 import '../core/legal/legal_documents.dart';
 import '../utils/backend_time.dart';
 import 'last_screen_tracker.dart';
+import 'notification_event_store.dart';
 import 'sell_draft_store.dart';
 
 class ApiService {
@@ -136,6 +137,9 @@ class ApiService {
     _inboxEtagUid = null;
     _inboxLastBody = null;
     await ScreenCache.instance.clearAccount(signedOutId);
+    // And this phone's copy of the account's order updates (the offline
+    // sync's): the next person on a shared phone never reads it.
+    await NotificationEventStore.forget(signedOutId);
     _token                = null;
     currentUserId         = null;
     currentUserName       = null;
@@ -261,8 +265,16 @@ class ApiService {
   /// the same moment (Home loads several repositories at once) waits on the
   /// same attempt instead of each starting its own - and the refresh token
   /// rotates on use, so two concurrent refreshes would revoke each other.
-  static Future<bool> renewSession() =>
-      _renewal ??= _refreshSession().whenComplete(() => _renewal = null);
+  static Future<bool> renewSession() {
+    if (!allowSessionRenewal) return Future.value(false);
+    return _renewal ??= _refreshSession().whenComplete(() => _renewal = null);
+  }
+
+  /// False only in the isolate a background job starts (BackgroundSync):
+  /// it uses the saved session as it is and never renews it, as the push
+  /// handlers never do. The app's own isolate is the one that renews - two
+  /// renewing the same refresh token at once is how a session is lost.
+  static bool allowSessionRenewal = true;
 
   /// Called when the server has ended this session for good: the refresh
   /// token was refused (expired, revoked, signed out elsewhere) or there is
@@ -1466,6 +1478,10 @@ class ApiService {
   /// [trigger], [attempt] and [previousError] are for the server's log:
   /// why this sync runs, which try it is, and why the last one failed - so
   /// a phone's failed syncs show in the API log once one gets through.
+  ///
+  /// [deviceId] names this install (DeviceIdentity): the server then keeps
+  /// this phone's own place in the sync too, and hands it what another of
+  /// the account's phones already collected. An older server ignores it.
   static Future<SyncPageAnswer> fetchSyncPage({
     String? after,
     int limit = 100,
@@ -1474,6 +1490,7 @@ class ApiService {
     String? syncId,
     int page = 1,
     String? previousError,
+    String? deviceId,
     Duration timeout = const Duration(seconds: 20),
   }) async {
     try {
@@ -1485,6 +1502,7 @@ class ApiService {
         if (syncId != null) 'sync_id': syncId,
         'page': '$page',
         if (previousError != null) 'previous_error': previousError,
+        if (deviceId != null) 'device_id': deviceId,
       });
       final res = await _sendAuthed(
           () => http.get(uri, headers: _headers).timeout(timeout));
@@ -1499,11 +1517,17 @@ class ApiService {
   /// to the newest of them, never further. [source] says what put them on
   /// the phone: 'sync', or 'chat' for an open conversation's own load.
   /// [finalPage] marks the acknowledgement that completes a sync.
+  /// [deviceId] and [cursor] move this phone's own place: [cursor] is the
+  /// page's page_cursor, sent only when every message of the page is
+  /// stored - a page stored in part is acknowledged without it, so the
+  /// rest is handed out again.
   static Future<SyncAckAnswer> acknowledgeMessages(
     List<String> messageIds, {
     String source = 'sync',
     String? syncId,
     bool finalPage = false,
+    String? deviceId,
+    String? cursor,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     try {
@@ -1515,6 +1539,8 @@ class ApiService {
               'source': source,
               if (syncId != null) 'sync_id': syncId,
               if (finalPage) 'final': true,
+              if (deviceId != null) 'device_id': deviceId,
+              if (deviceId != null && cursor != null) 'cursor': cursor,
             }),
           ).timeout(timeout));
       return SyncAckAnswer.fromResponse(res);
@@ -3055,6 +3081,7 @@ class SyncPageAnswer {
     this.messages = const [],
     this.hasMore = false,
     this.nextCursor,
+    this.pageCursor,
   });
 
   factory SyncPageAnswer.fromResponse(http.Response res) {
@@ -3063,6 +3090,7 @@ class SyncPageAnswer {
       final body = jsonDecode(res.body);
       if (body is Map && body['messages'] is List) {
         final cursor = body['next_cursor'];
+        final pageCursor = body['page_cursor'];
         return SyncPageAnswer(
           status: 200,
           messages: (body['messages'] as List)
@@ -3071,6 +3099,7 @@ class SyncPageAnswer {
               .toList(),
           hasMore: body['has_more'] == true && cursor is String,
           nextCursor: cursor is String ? cursor : null,
+          pageCursor: pageCursor is String ? pageCursor : null,
         );
       }
     } catch (_) {}
@@ -3088,6 +3117,11 @@ class SyncPageAnswer {
   final List<Map<String, dynamic>> messages;
   final bool hasMore;
   final String? nextCursor;
+
+  /// Where this page ends (`page_cursor`): what the acknowledgement of a
+  /// page stored in full sends back. Null from a server without device
+  /// sync, or for an empty page.
+  final String? pageCursor;
 
   bool get ok => status == 200 && error == null;
 

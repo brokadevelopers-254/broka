@@ -60,6 +60,7 @@ from api.core.message_visibility import (
     addressed_to_role_clause, broker_visible_to, thread_visible_to_role_clause,
     visible_to_role_clause,
 )
+from api.core import device_sync
 from api.core import message_delivery
 from api.core import thread_clears
 from api.core import inbox_threads
@@ -5819,6 +5820,7 @@ async def sync_messages(
     sync_id: Optional[str] = Query(default=None, max_length=64),
     page: int = Query(default=1, ge=1, le=100000),
     previous_error: Optional[str] = Query(default=None, max_length=64),
+    device_id: Optional[str] = Query(default=None, max_length=64),
     db: AsyncSession = Depends(get_db),
     current: dict = Depends(get_current_user),
 ):
@@ -5832,6 +5834,13 @@ async def sync_messages(
     phone's failed syncs once it gets through, not only the ones that
     worked. Handing a message out is logged (MESSAGE_SYNCED_TO_CLIENT); it
     is not delivery.
+
+    `device_id` (apps from 2026-12-16) names the install asking. Its own
+    place in the sync is kept as well (api/core/device_sync.py), so it is
+    also handed what another of the account's phones collected since it
+    last synced. `page_cursor` is where this page ends: the app sends it
+    back with the page's acknowledgement once every message in it is
+    stored, and that is what moves the device on.
     """
     uid = current["id"]
     sid = _log_label(sync_id)
@@ -5840,17 +5849,29 @@ async def sync_messages(
         cursor = message_delivery.parse_cursor(after)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid cursor")
+    device = None
+    if device_id is not None:
+        install = device_sync.clean_device_id(device_id)
+        if install is None:
+            raise HTTPException(status_code=400, detail="Invalid device id")
+        # Before anything else on this session: it ends its own
+        # transaction, and a database without the table answers None - the
+        # sync then goes on per account, as before.
+        device = await device_sync.open_state(db, uid, install, touch=cursor is None)
+    label = {"device": device.device} if device else {}
     if cursor is None:
         failed_before = _log_label(previous_error)
         if failed_before and attempt > 1:
             message_delivery.log_event(
                 "OFFLINE_SYNC_FAILED", recipient_id=uid, sync_id=sid, trigger=why,
-                attempt=attempt - 1, error=failed_before, source="client_report")
+                attempt=attempt - 1, error=failed_before, source="client_report", **label)
         message_delivery.log_event(
-            "OFFLINE_SYNC_STARTED", recipient_id=uid, sync_id=sid, trigger=why, attempt=attempt)
+            "OFFLINE_SYNC_STARTED", recipient_id=uid, sync_id=sid, trigger=why, attempt=attempt,
+            **label)
     try:
         rows, has_more = await message_delivery.pending_page(
-            db, recipient_id=uid, after=cursor, limit=limit)
+            db, recipient_id=uid, after=cursor, limit=limit,
+            device_window=device_sync.window(device, "messages") if device else None)
         reply_ids = {m.reply_to_message_id for _, m in rows
                      if getattr(m, "reply_to_message_id", None)}
         refs = {}
@@ -5860,27 +5881,33 @@ async def sync_messages(
                 select(NegotiationMessage).where(NegotiationMessage.id.in_(reply_ids))
             )).scalars().all()}
         messages = [_sync_message_out(d, m, refs) for d, m in rows]
-        next_cursor = (message_delivery.make_cursor(rows[-1][0].message_created_at,
+        page_cursor = (message_delivery.make_cursor(rows[-1][0].message_created_at,
                                                     rows[-1][0].message_id)
-                       if has_more and rows else None)
-        await message_delivery.mark_synced(db, rows, sync_id=sid, page=page)
+                       if rows else None)
+        next_cursor = page_cursor if has_more else None
+        await message_delivery.mark_synced(db, rows, sync_id=sid, page=page,
+                                           device=device.device if device else None)
     except HTTPException:
         raise
     except Exception as exc:
         message_delivery.log_event(
             "OFFLINE_SYNC_FAILED", recipient_id=uid, sync_id=sid, trigger=why,
-            attempt=attempt, page=page, error=type(exc).__name__, source="server")
+            attempt=attempt, page=page, error=type(exc).__name__, source="server", **label)
         raise HTTPException(status_code=503, detail="Could not sync messages. Try again.")
     if not messages and not has_more:
         # Nothing waiting: done now. With messages, it is done when the app
         # acknowledges the last page (sync/ack with final=true).
         message_delivery.log_event(
             "OFFLINE_SYNC_COMPLETED", recipient_id=uid, sync_id=sid, trigger=why,
-            attempt=attempt, pages=page, messages=0)
+            attempt=attempt, pages=page, messages=0, **label)
     return {
         "messages": messages,
         "has_more": has_more,
         "next_cursor": next_cursor,
+        "page_cursor": page_cursor,
+        # Whether this device's own place is being kept (false: no device_id,
+        # or a database the release step has not reached yet).
+        "device_sync": device is not None,
         "server_time": _iso(_dt.utcnow()),
     }
 
@@ -5893,6 +5920,12 @@ class SyncAckIn(BaseModel):
     sync_id: Optional[str] = Field(default=None, max_length=64)
     # The acknowledgement of a sync's last page: the sync is complete.
     final: bool = False
+    # The install acknowledging (GET /negotiate/sync's device_id), and the
+    # page_cursor of a page it stored in full - only then; a page with a
+    # message it could not store is acknowledged without one, so the device
+    # is handed the rest again.
+    device_id: Optional[str] = Field(default=None, max_length=64)
+    cursor: Optional[str] = Field(default=None, max_length=200)
 
 
 async def _announce_delivery(listing_id: Optional[str], store_id: Optional[str],
@@ -5966,19 +5999,38 @@ async def sync_ack(
     sid = _log_label(payload.sync_id)
     ids = [i.strip() for i in payload.message_ids
            if isinstance(i, str) and i.strip() and len(i.strip()) <= 64]
+    # Checked before anything is recorded: a malformed device id or cursor
+    # is refused whole, not after the messages were marked delivered.
+    install = None
+    page_end = None
+    if payload.device_id is not None and source == "sync":
+        install = device_sync.clean_device_id(payload.device_id)
+        if install is None:
+            raise HTTPException(status_code=400, detail="Invalid device id")
+        try:
+            page_end = device_sync.parse_cursor(payload.cursor)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid cursor")
     result = await message_delivery.mark_delivered(
         db, recipient_id=uid, message_ids=ids, source=source, sync_id=sid)
     await _advance_delivered(db, uid, result, source)
+    device_cursor = None
+    if install is not None:
+        moved = await device_sync.acknowledge_messages(
+            db, user_id=uid, device_id=install, message_ids=ids, cursor=page_end, sync_id=sid)
+        device_cursor = (moved or {}).get("cursor")
     if payload.final:
         message_delivery.log_event(
             "OFFLINE_SYNC_COMPLETED", recipient_id=uid, sync_id=sid,
             acknowledged=len(ids), delivered=len(result["delivered"]),
-            already_delivered=len(result["already"]), unknown=len(result["unknown"]))
+            already_delivered=len(result["already"]), unknown=len(result["unknown"]),
+            **({"device": device_sync.device_label(install)} if install else {}))
     return {
         "status": "ok",
         "delivered": result["delivered"],
         "already_delivered": result["already"],
         "unknown": result["unknown"],
+        "device_cursor": device_cursor,
     }
 
 
