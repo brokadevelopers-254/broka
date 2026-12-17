@@ -53,10 +53,10 @@ Where things usually are:
 
 ## Backend endpoints
 
-457 endpoints served by `backend/main.py`. **Auth** is read from each
+459 endpoints served by `backend/main.py`. **Auth** is read from each
 handler's dependencies: `public` (none), `optional` (a token is used if sent),
 `user` (sign-in required), `admin`, `token` (WebSocket, checks its own token).
-Counts: admin 132, optional 7, public 75, token 6, user 237.
+Counts: admin 132, optional 7, public 75, token 6, user 239.
 
 | Method | Path | Auth | Handler |
 |---|---|---|---|
@@ -341,50 +341,52 @@ Counts: admin 132, optional 7, public 75, token 6, user 237.
 | POST | `/mpesa/query` | user | `query_payment_status` (backend/api/routers/mpesa.py:348) |
 | GET | `/mpesa/status/{deal_id}` | user | `get_deal_payment_status` (backend/api/routers/mpesa.py:792) |
 | POST | `/mpesa/stk-push` | user | `initiate_stk_push` (backend/api/routers/mpesa.py:154) |
-| POST | `/negotiate/cancel-timer/{deal_id}` | user | `cancel_deal_timer` (backend/api/routers/negotiate.py:6656) |
-| POST | `/negotiate/chat` | user | `free_chat` (backend/api/routers/negotiate.py:1892) |
+| POST | `/negotiate/cancel-timer/{deal_id}` | user | `cancel_deal_timer` (backend/api/routers/negotiate.py:6708) |
+| POST | `/negotiate/chat` | user | `free_chat` (backend/api/routers/negotiate.py:1893) |
 | POST | `/negotiate/chat` | user | `broker_chat` (backend/api/domains/ai_broker/router.py:44) **shadowed: never reached** |
-| GET | `/negotiate/deal-status/{listing_id}` | user | `get_deal_status` (backend/api/routers/negotiate.py:6553) |
-| POST | `/negotiate/direct-message` | user | `direct_message` (backend/api/routers/negotiate.py:3990) |
+| GET | `/negotiate/deal-status/{listing_id}` | user | `get_deal_status` (backend/api/routers/negotiate.py:6605) |
+| POST | `/negotiate/direct-message` | user | `direct_message` (backend/api/routers/negotiate.py:3991) |
 | POST | `/negotiate/dispute-analysis` | user | `dispute_analysis` (backend/api/domains/ai_broker/router.py:85) |
-| GET | `/negotiate/inbox/{user_id}` | user | `get_inbox` (backend/api/routers/negotiate.py:6026) |
-| POST | `/negotiate/message` | user | `send_message` (backend/api/routers/negotiate.py:2055) |
-| PATCH | `/negotiate/message/{message_id}` | user | `edit_message` (backend/api/routers/negotiate.py:4217) |
-| DELETE | `/negotiate/message/{message_id}` | user | `unsend_message` (backend/api/routers/negotiate.py:4276) |
-| POST | `/negotiate/notification/delivered` | public | `notification_delivered` (backend/api/routers/negotiate.py:5621) |
-| POST | `/negotiate/notification/read` | public | `notification_read` (backend/api/routers/negotiate.py:5669) |
-| POST | `/negotiate/notification/reply` | public | `notification_reply` (backend/api/routers/negotiate.py:5687) |
+| GET | `/negotiate/inbox/{user_id}` | user | `get_inbox` (backend/api/routers/negotiate.py:6078) |
+| POST | `/negotiate/message` | user | `send_message` (backend/api/routers/negotiate.py:2056) |
+| PATCH | `/negotiate/message/{message_id}` | user | `edit_message` (backend/api/routers/negotiate.py:4218) |
+| DELETE | `/negotiate/message/{message_id}` | user | `unsend_message` (backend/api/routers/negotiate.py:4277) |
+| POST | `/negotiate/notification/delivered` | public | `notification_delivered` (backend/api/routers/negotiate.py:5622) |
+| POST | `/negotiate/notification/read` | public | `notification_read` (backend/api/routers/negotiate.py:5670) |
+| POST | `/negotiate/notification/reply` | public | `notification_reply` (backend/api/routers/negotiate.py:5688) |
 | POST | `/negotiate/price-recommend` | user | `price_recommend` (backend/api/domains/ai_broker/router.py:69) |
 | POST | `/negotiate/scam-check` | user | `scam_check` (backend/api/domains/ai_broker/router.py:60) |
 | POST | `/negotiate/shopping-advisor` | user | `shopping_advisor` (backend/api/domains/ai_broker/router.py:104) |
-| POST | `/negotiate/start-timer` | user | `start_deal_timer` (backend/api/routers/negotiate.py:6620) |
-| POST | `/negotiate/store/{store_id}/clear` | user | `clear_store_conversation` (backend/api/routers/negotiate.py:5478) |
-| POST | `/negotiate/store/{store_id}/direct-message` | user | `store_direct_message` (backend/api/routers/negotiate.py:5168) |
-| GET | `/negotiate/store/{store_id}/history` | user | `get_store_history` (backend/api/routers/negotiate.py:5192) |
-| POST | `/negotiate/store/{store_id}/mark-delivered` | user | `mark_store_delivered` (backend/api/routers/negotiate.py:5304) |
-| POST | `/negotiate/store/{store_id}/mark-read` | user | `mark_store_read` (backend/api/routers/negotiate.py:5321) |
-| GET | `/negotiate/store/{store_id}/read-status` | user | `get_store_read_status` (backend/api/routers/negotiate.py:5346) |
-| GET | `/negotiate/store/{store_id}/thread-info` | user | `get_store_thread_info` (backend/api/routers/negotiate.py:5275) |
-| GET | `/negotiate/sync` | user | `sync_messages` (backend/api/routers/negotiate.py:5814) |
-| POST | `/negotiate/sync/ack` | user | `sync_ack` (backend/api/routers/negotiate.py:5951) |
-| POST | `/negotiate/zeno-action/draft-sms` | user | `zeno_draft_sms` (backend/api/routers/negotiate.py:3698) |
-| POST | `/negotiate/{listing_id}/clear` | user | `clear_conversation` (backend/api/routers/negotiate.py:5459) |
-| GET | `/negotiate/{listing_id}/history` | user | `get_history` (backend/api/routers/negotiate.py:4334) |
-| POST | `/negotiate/{listing_id}/mark-delivered` | user | `mark_thread_delivered` (backend/api/routers/negotiate.py:4866) |
-| POST | `/negotiate/{listing_id}/mark-read` | user | `mark_thread_read` (backend/api/routers/negotiate.py:4949) |
-| GET | `/negotiate/{listing_id}/read-status` | user | `get_read_status` (backend/api/routers/negotiate.py:5006) |
-| POST | `/negotiate/{listing_id}/zeno-read` | user | `mark_zeno_read` (backend/api/routers/negotiate.py:4983) |
-| GET | `/notifications/deliveries` | user | `my_deliveries` (backend/api/domains/notifications/router.py:192) |
-| GET | `/notifications/links/conversation/{code}` | user | `conversation_link` (backend/api/domains/notifications/router.py:409) |
-| GET | `/notifications/preferences` | user | `get_preferences` (backend/api/domains/notifications/router.py:138) |
-| PATCH | `/notifications/preferences` | user | `update_preferences` (backend/api/domains/notifications/router.py:144) |
-| GET | `/notifications/summary` | user | `summary` (backend/api/domains/notifications/router.py:161) |
-| GET | `/notifications/web-push/config` | public | `web_push_config` (backend/api/domains/notifications/router.py:231) |
-| POST | `/notifications/web-push/receipt` | public | `receipt` (backend/api/domains/notifications/router.py:398) |
-| POST | `/notifications/web-push/subscriptions` | user | `subscribe` (backend/api/domains/notifications/router.py:250) |
-| POST | `/notifications/web-push/sync` | user | `sync` (backend/api/domains/notifications/router.py:351) |
-| POST | `/notifications/web-push/turn-off` | user | `turn_off_everywhere` (backend/api/domains/notifications/router.py:381) |
-| POST | `/notifications/web-push/unsubscribe` | user | `unsubscribe` (backend/api/domains/notifications/router.py:336) |
+| POST | `/negotiate/start-timer` | user | `start_deal_timer` (backend/api/routers/negotiate.py:6672) |
+| POST | `/negotiate/store/{store_id}/clear` | user | `clear_store_conversation` (backend/api/routers/negotiate.py:5479) |
+| POST | `/negotiate/store/{store_id}/direct-message` | user | `store_direct_message` (backend/api/routers/negotiate.py:5169) |
+| GET | `/negotiate/store/{store_id}/history` | user | `get_store_history` (backend/api/routers/negotiate.py:5193) |
+| POST | `/negotiate/store/{store_id}/mark-delivered` | user | `mark_store_delivered` (backend/api/routers/negotiate.py:5305) |
+| POST | `/negotiate/store/{store_id}/mark-read` | user | `mark_store_read` (backend/api/routers/negotiate.py:5322) |
+| GET | `/negotiate/store/{store_id}/read-status` | user | `get_store_read_status` (backend/api/routers/negotiate.py:5347) |
+| GET | `/negotiate/store/{store_id}/thread-info` | user | `get_store_thread_info` (backend/api/routers/negotiate.py:5276) |
+| GET | `/negotiate/sync` | user | `sync_messages` (backend/api/routers/negotiate.py:5815) |
+| POST | `/negotiate/sync/ack` | user | `sync_ack` (backend/api/routers/negotiate.py:5984) |
+| POST | `/negotiate/zeno-action/draft-sms` | user | `zeno_draft_sms` (backend/api/routers/negotiate.py:3699) |
+| POST | `/negotiate/{listing_id}/clear` | user | `clear_conversation` (backend/api/routers/negotiate.py:5460) |
+| GET | `/negotiate/{listing_id}/history` | user | `get_history` (backend/api/routers/negotiate.py:4335) |
+| POST | `/negotiate/{listing_id}/mark-delivered` | user | `mark_thread_delivered` (backend/api/routers/negotiate.py:4867) |
+| POST | `/negotiate/{listing_id}/mark-read` | user | `mark_thread_read` (backend/api/routers/negotiate.py:4950) |
+| GET | `/negotiate/{listing_id}/read-status` | user | `get_read_status` (backend/api/routers/negotiate.py:5007) |
+| POST | `/negotiate/{listing_id}/zeno-read` | user | `mark_zeno_read` (backend/api/routers/negotiate.py:4984) |
+| GET | `/notifications/deliveries` | user | `my_deliveries` (backend/api/domains/notifications/router.py:194) |
+| GET | `/notifications/links/conversation/{code}` | user | `conversation_link` (backend/api/domains/notifications/router.py:552) |
+| GET | `/notifications/preferences` | user | `get_preferences` (backend/api/domains/notifications/router.py:140) |
+| PATCH | `/notifications/preferences` | user | `update_preferences` (backend/api/domains/notifications/router.py:146) |
+| GET | `/notifications/summary` | user | `summary` (backend/api/domains/notifications/router.py:163) |
+| GET | `/notifications/sync` | user | `sync_notification_events` (backend/api/domains/notifications/router.py:232) |
+| POST | `/notifications/sync/ack` | user | `acknowledge_notification_events` (backend/api/domains/notifications/router.py:313) |
+| GET | `/notifications/web-push/config` | public | `web_push_config` (backend/api/domains/notifications/router.py:374) |
+| POST | `/notifications/web-push/receipt` | public | `receipt` (backend/api/domains/notifications/router.py:541) |
+| POST | `/notifications/web-push/subscriptions` | user | `subscribe` (backend/api/domains/notifications/router.py:393) |
+| POST | `/notifications/web-push/sync` | user | `sync` (backend/api/domains/notifications/router.py:494) |
+| POST | `/notifications/web-push/turn-off` | user | `turn_off_everywhere` (backend/api/domains/notifications/router.py:524) |
+| POST | `/notifications/web-push/unsubscribe` | user | `unsubscribe` (backend/api/domains/notifications/router.py:479) |
 | GET | `/orders` | user | `my_orders` (backend/api/domains/store_orders/router.py:211) |
 | POST | `/orders` | user | `submit_order` (backend/api/domains/store_orders/router.py:171) |
 | GET | `/orders/lookup` | user | `lookup_order` (backend/api/domains/store_orders/router.py:256) |
@@ -823,6 +825,7 @@ Counts: admin 132, optional 7, public 75, token 6, user 237.
 - `cost_ledger.py` — Platform cost ledger — record what BROKA spends, honestly.
 - `deal_hub.py` — BROKA v3.0 - Deal Status WebSocket Hub
 - `deal_hub_subscribers.py` — BROKA v3.0 - Deal Hub Event Subscribers
+- `device_sync.py` — Every device catches up on its own: each phone's place in the offline sync.
 - `econfirm_client.py` — BROKA — E-Confirm API v2 Client
 - `email.py` — BROKA - Email Provider (email OTP delivery)
 - `event_catalog.py` — BROKA Platform - Event Catalog v1.0 ════════════════════════════════════════════════════════════════════════════════ The authoritative list…
@@ -895,6 +898,7 @@ Counts: admin 132, optional 7, public 75, token 6, user 237.
 - `auth.py` — RefreshToken model — re-exported from api.database (duplicate-table fix, see models/user.py).
 - `chat_file.py` — Documents shared in a direct chat (2026-11-09): a PDF, a Word or Excel file, a text file - what buyers and sellers swap as invoices, receip…
 - `deal.py` — Deal and MpesaTransaction models — re-exported from api.database.
+- `device_sync.py` — Device sync states - where each phone is in the offline sync.
 - `dispute.py` — BROKA v5.0 - Dispute Engine Models
 - `escrow_ledger.py` — LedgerEntry model — moved here for domain consistency.
 - `escrow_provider.py` — The escrow provider directory's storage (api/domains/escrow_directory).
@@ -968,6 +972,7 @@ Counts: admin 132, optional 7, public 75, token 6, user 237.
 | `chat_files` | `ChatFile` | backend/api/models/chat_file.py:29 |
 | `conversation_reminders` | `ConversationReminder` | backend/api/models/notification.py:201 |
 | `deals` | `Deal` | backend/api/database.py:1385 |
+| `device_sync_states` | `DeviceSyncState` | backend/api/models/device_sync.py:42 |
 | `dispute_cases` | `DisputeCase` | backend/api/models/dispute.py:282 |
 | `dispute_events` | `DisputeEvent` | backend/api/models/dispute.py:358 |
 | `dispute_evidence` | `DisputeEvidence` | backend/api/models/dispute.py:389 |
@@ -1083,7 +1088,7 @@ of a change.
 - **listings** — domains: auctions, categories, escrow, media, premium, pricing, reviews, scam_reports, stores, trust; core: audit, config, events, geo, nudge_templates, push_devices, rate_limit, reconciliation, sms, text_search, timeutil; database, security
 - **media** — core: config, image_processing, media_storage, rate_limit; database, security
 - **negotiation** — nothing outside itself
-- **notifications** — domains: store_orders; core: client_ip, conversation_reminders, notification_outbox, notification_preferences, rate_limit, web_push; database, security
+- **notifications** — domains: store_orders; core: client_ip, conversation_reminders, device_sync, notification_outbox, notification_preferences, rate_limit, web_push; database, security
 - **payments** — domains: premium, pricing, service_costs, stores; core: audit, client_ip, config, cost_ledger, idempotency, mpesa_stk, rate_limit, reconciliation, zetupay; database, security
 - **premium** — domains: buy_agent, payments, pricing; core: audit, config, idempotency, mpesa_stk, rate_limit, reconciliation, zetupay; database, security
 - **pricing** — domains: escrow_directory, listings, payments, stores, trust, zeno_assistant; core: audit, config, events, idempotency, mpesa_stk, nudge_templates, rate_limit, reconciliation, sms, zetupay; database, security
@@ -1106,34 +1111,34 @@ of a change.
 `task_*` functions in `backend/api/core/workers.py`: the in-process sweep
 (every 5 minutes) and ARQ workers.
 
-- `task_ai_summary` (backend/api/core/workers.py:2680)
-- `task_backfill_media` (backend/api/core/workers.py:750) — Convert a bounded batch of base64 images into image assets.
-- `task_check_call_expiry` (backend/api/core/workers.py:1061) — Backstop cleanup for stale call sessions (api/core/call_state.py).
-- `task_check_deal_timers` (backend/api/core/workers.py:1076) — Periodic sweep (see start_periodic_sweep): fires AI-announced auto-resolution timers once their deadline passes, IF the awaited party never…
-- `task_check_dispute_timers` (backend/api/core/workers.py:2311) — Sweep for DisputeTimer objects whose fires_at has passed.
-- `task_check_interest_nudges` (backend/api/core/workers.py:1657) — Periodic sweep (see start_periodic_sweep): if a buyer expressed interest in a listing and the seller hasn't replied within ~5 minutes, send…
-- `task_cleanup_admin_zeno_conversations` (backend/api/core/workers.py:733) — Delete administrative Zeno conversations past their 30-day retention.
-- `task_close_due_auctions` (backend/api/core/workers.py:2858) — Close auctions whose ends_at has passed, and hand winners to Deal.
-- `task_collect_abandoned_media` (backend/api/core/workers.py:759) — Remove uploads no listing, store or profile ever used, a week after they were made.
-- `task_expire_buy_agent_watches` (backend/api/core/workers.py:767) — End Zeno watches older than BUY_AGENT_WATCH_DAYS and tell their buyers.
-- `task_expire_featured_listings` (backend/api/core/workers.py:1043)
-- `task_fraud_sweep` (backend/api/core/workers.py:2696)
-- `task_lapse_unpaid_auction_wins` (backend/api/core/workers.py:3034) — Release listings whose winner never paid.
-- `task_notify_auctions_ending_soon` (backend/api/core/workers.py:2952) — One reminder per auction, to everyone who has bid on it.
-- `task_notify_expiry_alerts` (backend/api/core/workers.py:632) — Text sellers 2 days before a listing/store goes offline (pricing/expiry_alerts.py).
-- `task_process_service_communications` (backend/api/core/workers.py:1018) — One bounded scheduler/delivery pass.
-- `task_recompute_dcr_and_leaks` (backend/api/core/workers.py:2091) — Volume 2 §3.7: nightly leak-flagging + DCR/rank_score recompute.
-- `task_recompute_trust_score` (backend/api/core/workers.py:980)
-- `task_reconcile_econfirm_escrows` (backend/api/core/workers.py:675) — Periodic sweep (Phase 8 of the E-Confirm integration): E-Confirm's callbacks aren't exposed to BROKA (per the integration spec), so this is…
-- `task_reconcile_mpesa` (backend/api/core/workers.py:2716) — Settle pending STK prompts from provider evidence, never from age.
-- `task_reconcile_zetupay_payments` (backend/api/core/workers.py:718) — Ask ZetuPay about BROKA's own charges (listing fees, plans, boosts, badges) whose webhook never came - a lost delivery, or a prompt that ti…
-- `task_refresh_dispute_summary_cache` (backend/api/core/workers.py:2298) — Keeps the platform-wide dispute-resolution summary (Volume 2 §2.3) warm.
-- `task_refresh_store_ratings` (backend/api/core/workers.py:2057) — Recompute every store's rating, and write today's snapshot.
-- `task_retrain_ml_models` (backend/api/core/workers.py:2015) — Volume 2 §4.3's weekly retrain job, plus §4.4's "start logging collecting features from day one" (feature_extraction's queries run regardle…
-- `task_send_email_notification` (backend/api/core/workers.py:2675)
-- `task_send_fcm_notification` (backend/api/core/workers.py:1025)
-- `task_store_order_sweep` (backend/api/core/workers.py:659) — Expire store orders whose store did not answer, or whose buyer did not confirm, in time - giving back any stock they reserved - and send th…
-- `task_sync_listing_stock` (backend/api/core/workers.py:643) — Show again a listing whose deals were refunded or cancelled, and mark one sold once every unit has been paid out (listings/stock.py).
+- `task_ai_summary` (backend/api/core/workers.py:2685)
+- `task_backfill_media` (backend/api/core/workers.py:755) — Convert a bounded batch of base64 images into image assets.
+- `task_check_call_expiry` (backend/api/core/workers.py:1066) — Backstop cleanup for stale call sessions (api/core/call_state.py).
+- `task_check_deal_timers` (backend/api/core/workers.py:1081) — Periodic sweep (see start_periodic_sweep): fires AI-announced auto-resolution timers once their deadline passes, IF the awaited party never…
+- `task_check_dispute_timers` (backend/api/core/workers.py:2316) — Sweep for DisputeTimer objects whose fires_at has passed.
+- `task_check_interest_nudges` (backend/api/core/workers.py:1662) — Periodic sweep (see start_periodic_sweep): if a buyer expressed interest in a listing and the seller hasn't replied within ~5 minutes, send…
+- `task_cleanup_admin_zeno_conversations` (backend/api/core/workers.py:738) — Delete administrative Zeno conversations past their 30-day retention.
+- `task_close_due_auctions` (backend/api/core/workers.py:2863) — Close auctions whose ends_at has passed, and hand winners to Deal.
+- `task_collect_abandoned_media` (backend/api/core/workers.py:764) — Remove uploads no listing, store or profile ever used, a week after they were made.
+- `task_expire_buy_agent_watches` (backend/api/core/workers.py:772) — End Zeno watches older than BUY_AGENT_WATCH_DAYS and tell their buyers.
+- `task_expire_featured_listings` (backend/api/core/workers.py:1048)
+- `task_fraud_sweep` (backend/api/core/workers.py:2701)
+- `task_lapse_unpaid_auction_wins` (backend/api/core/workers.py:3039) — Release listings whose winner never paid.
+- `task_notify_auctions_ending_soon` (backend/api/core/workers.py:2957) — One reminder per auction, to everyone who has bid on it.
+- `task_notify_expiry_alerts` (backend/api/core/workers.py:637) — Text sellers 2 days before a listing/store goes offline (pricing/expiry_alerts.py).
+- `task_process_service_communications` (backend/api/core/workers.py:1023) — One bounded scheduler/delivery pass.
+- `task_recompute_dcr_and_leaks` (backend/api/core/workers.py:2096) — Volume 2 §3.7: nightly leak-flagging + DCR/rank_score recompute.
+- `task_recompute_trust_score` (backend/api/core/workers.py:985)
+- `task_reconcile_econfirm_escrows` (backend/api/core/workers.py:680) — Periodic sweep (Phase 8 of the E-Confirm integration): E-Confirm's callbacks aren't exposed to BROKA (per the integration spec), so this is…
+- `task_reconcile_mpesa` (backend/api/core/workers.py:2721) — Settle pending STK prompts from provider evidence, never from age.
+- `task_reconcile_zetupay_payments` (backend/api/core/workers.py:723) — Ask ZetuPay about BROKA's own charges (listing fees, plans, boosts, badges) whose webhook never came - a lost delivery, or a prompt that ti…
+- `task_refresh_dispute_summary_cache` (backend/api/core/workers.py:2303) — Keeps the platform-wide dispute-resolution summary (Volume 2 §2.3) warm.
+- `task_refresh_store_ratings` (backend/api/core/workers.py:2062) — Recompute every store's rating, and write today's snapshot.
+- `task_retrain_ml_models` (backend/api/core/workers.py:2020) — Volume 2 §4.3's weekly retrain job, plus §4.4's "start logging collecting features from day one" (feature_extraction's queries run regardle…
+- `task_send_email_notification` (backend/api/core/workers.py:2680)
+- `task_send_fcm_notification` (backend/api/core/workers.py:1030)
+- `task_store_order_sweep` (backend/api/core/workers.py:664) — Expire store orders whose store did not answer, or whose buyer did not confirm, in time - giving back any stock they reserved - and send th…
+- `task_sync_listing_stock` (backend/api/core/workers.py:648) — Show again a listing whose deals were refunded or cancelled, and mark one sold once every unit has been paid out (listings/stock.py).
 
 ## Configuration (environment variables)
 
@@ -1144,7 +1149,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ## Backend tests
 
-202 files in `backend/tests/`.
+203 files in `backend/tests/`.
 
 - `test_account_moderation.py` — Restriction, suspension and reinstatement, enforced by the backend.
 - `test_admin_additions.py` — Admin additions: SMS cost hook, timeseries, detail reads, users search.
@@ -1214,6 +1219,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_deal_ws.py` — BROKA - Deal Status WebSocket Tests (v3.0) Tests hub broadcast, reconnection-safe message format, and auth rejection.
 - `test_deepgram_token.py` — BROKA - /stt/deepgram-token tests Run: pytest backend/tests/test_deepgram_token.py -v
 - `test_deployment_config.py` — The production start path must reach uvicorn without Alembic.
+- `test_device_sync.py` — Every device catches up on its own (api/core/device_sync.py, 2026-12-16).
 - `test_dispute_fund_safety.py` — Regression tests for the dispute-engine audit (2026-09-14).
 - `test_dispute_summary.py` — GET /disputes/v2/stats/summary is public, so its aggregate must never run per request - with Redis or without it.
 - `test_email_otp.py` — Email OTP: request, verify, and the handoff into /auth/register.
@@ -1695,6 +1701,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `ai_covers_enabled.dart` — Whether this build makes AI covers (2026-11-19: off for now).
 - `api_service.dart` — BROKA - API Service
 - `assemblyai_stt_service.dart` — lib/services/assemblyai_stt_service.dart
+- `background_sync.dart` — BROKA - Background Sync
 - `broka_tts.dart` — BROKA TTS Service
 - `call_diagnostics.dart` — BROKA - one call's diagnostics, for Render's logs (CALLING.md, 2026-11-13).
 - `call_dock.dart` — A call kept going while its screen is out of the way - WhatsApp's "minimise" (the arrows at the top left of its call screen).
@@ -1710,6 +1717,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `deep_link_service.dart` — Store links opening in the app.
 - `deepgram_stt_service.dart` — lib/services/deepgram_stt_service.dart
 - `delivery_access.dart` — Can BROKA reach this phone while the app is closed? (2026-10-09)
+- `device_identity.dart` — BROKA - Device Identity
 - `global_poller_service.dart` — BROKA - Global Poller Service
 - `image_upload_service.dart` — Image uploads: one image in, an asset id and its URLs out.
 - `keep_screen_on.dart` — BROKA - keep the screen on (2026-12-05).
@@ -1718,6 +1726,8 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `local_chat_store.dart` — BROKA - Local Chat Store
 - `message_sync_service.dart` — BROKA - Message Sync Service
 - `notification_avatar.dart` — BROKA - the face on a notification.
+- `notification_event_store.dart` — BROKA - Notification Event Store
+- `notification_event_sync_service.dart` — BROKA - Notification Event Sync Service
 - `notification_service.dart` — BROKA - Notification Service (local notifications + FCM foreground/tap handling)
 - `photo_capture.dart` — Taking or picking a photo, the same way everywhere BROKA asks for one.
 - `photo_upload_tracker.dart` — Background uploads for the photos a user picks, one per file.
@@ -1731,6 +1741,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `sell_wizard_data.dart` — BROKA - Sell Wizard Data
 - `showcase_generator.dart` — The AI cover image, from the sell wizard's Cover image step.
 - `sms_autofill_service.dart` — BROKA — Automatic OTP capture (Android SMS Retriever API).
+- `sync_coordinator.dart` — BROKA - Sync Coordinator
 - `upload_shrink.dart` — Photos are made no bigger than the server keeps before they are uploaded.
 - `webrtc_service.dart` — BROKA - WebRTC Service Manages one P2P audio or video call via WebSocket signaling on the BROKA backend.
 - `zeno_chat_store.dart` — Zeno conversations, kept on the phone.
@@ -1849,6 +1860,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `delivery_nudge_test.dart` — Getting people to let BROKA reach them (2026-10-09).
 - `delivery_receipt_ladder_test.dart` — Sent, then Delivered, then Seen - on the sender's own screen (2026-11-15).
 - `delivery_receipt_retry_test.dart` — How a push's delivery receipt tries again, and when it stops (2026-11-12).
+- `device_sync_recovery_test.dart` — Automatic recovery when the network comes back (2026-12-16).
 - `direct_chat_call_cards_test.dart` — The direct chat's call cards and header, as reported from a seller's phone (2026-10-06):
 - `direct_chat_delivery_test.dart` — The one-on-one chat, as reported from a phone (2026-10-02): the last two messages showed twice until the chat was reopened, a message the o…
 - `direct_chat_improvements_test.dart` — Direct-chat and Zeno reliability: replies, cached identity, merge.
