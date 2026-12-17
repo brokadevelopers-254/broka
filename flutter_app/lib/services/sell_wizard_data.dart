@@ -261,7 +261,7 @@ class SellWizardData {
       ..description = draft['description'] as String? ?? ''
       ..autoDescription = draft['autoDescription'] as String? ?? ''
       ..reserve     = draft['reserve']     as String? ?? ''
-      // "Vehicles" in a draft from before the rename is the same category.
+      // A draft saved before a rename names the category it had then.
       ..category    = _currentCategoryName(draft['category'] as String? ?? '')
       ..categoryId       = draft['categoryId']       as String?
       ..subcategoryId    = draft['subcategoryId']    as String?
@@ -297,8 +297,15 @@ class SellWizardData {
     return data.hasContent ? data : null;
   }
 
+  /// Categories renamed since a draft could have been saved, keyed by their
+  /// lower-cased old name.
+  static const Map<String, String> _renamedCategories = <String, String>{
+    'vehicles': 'Automobiles',
+    'food & beverages': 'Food and food stuffs',
+  };
+
   static String _currentCategoryName(String name) =>
-      name.trim().toLowerCase() == 'vehicles' ? 'Automobiles' : name;
+      _renamedCategories[name.trim().toLowerCase()] ?? name;
 
   /// A JSON map with only its string values - a corrupted or hand-edited
   /// draft must not crash the restore that exists to rescue it.

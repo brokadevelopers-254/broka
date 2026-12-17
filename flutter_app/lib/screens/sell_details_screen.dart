@@ -37,7 +37,7 @@ class _SellDetailsScreenState extends State<SellDetailsScreen> {
   static const _conditions = ['new', 'used', 'refurbished'];
 
   // Categories where "new or used" isn't a question the item answers.
-  static const _noCondition = {'land', 'property', 'services', 'food & beverages'};
+  static const _noCondition = {'land', 'property', 'services', 'food and food stuffs'};
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _landSizeCtrl;

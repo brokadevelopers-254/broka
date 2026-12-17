@@ -430,7 +430,7 @@ typical price" is the monthly fee with payments paused (no discounts).
 | Health & Medical | 68% | 0.73 | 7.64 | 3,000 | 87 |  |
 | Other | 65% | 0.77 | 8.03 | 3,000 | 87 | Middle of the range |
 | Home & Furniture | 62% | 0.81 | 8.43 | 15,000 | 180 | Bulky; buyers inspect and pay on delivery |
-| Food & Beverages | 55% | 0.89 | 8.03 | 1,000 | 47 | Perishable, local, cash |
+| Food and food stuffs | 55% | 0.89 | 8.03 | 1,000 | 47 | Perishable, local, cash |
 | Construction | 55% | 0.89 | 8.43 | 20,000 | 200 | Site deliveries, paid on arrival |
 | Business & Industrial | 55% | 0.89 | 8.43 | 100,000 | 370 | Invoices and bank transfers |
 | Pets & Animals | 55% | 0.89 | 8.43 | 10,000 | 150 | Seen and paid in person |

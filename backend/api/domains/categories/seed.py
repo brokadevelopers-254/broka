@@ -45,7 +45,7 @@ from api.database import AsyncSessionLocal, Category, CategoryFilter
 # category of its own now (see MOVED_SUBCATEGORIES).
 CANONICAL_CATEGORIES = [
     "Automobiles", "Property", "Land", "Electronics", "Fashion", "Agriculture",
-    "Home & Furniture", "Food & Beverages", "Construction",
+    "Home & Furniture", "Food and food stuffs", "Construction",
     "Beauty & Personal Care", "Health & Medical", "Baby & Kids", "Gaming",
     "Sports & Fitness", "Books & Education", "Music & Instruments",
     "Arts & Crafts", "Business & Industrial", "Pets & Animals", "Services",
@@ -56,8 +56,12 @@ CANONICAL_CATEGORIES = [
 # listing, subcategory, filter and store that points at it keeps pointing
 # at it. The seed is otherwise skip-if-exists by name, so without this a
 # new name would create a second, empty category next to the old one.
+#
+# "Food & Beverages" (2026-12-17): the category is food and foodstuffs only,
+# so it is named for that. Its "Beverages" type is retired below.
 RENAMED_CATEGORIES: dict[str, str] = {
     "Vehicles": "Automobiles",
+    "Food & Beverages": "Food and food stuffs",
 }
 
 # Subcategories renamed in place, keyed by (parent's current name, old
@@ -91,11 +95,13 @@ RETIRED_SUBCATEGORY_FILTERS: dict[tuple[str, str], tuple[str, ...]] = {
 # Leaf types only: a row with children is left alone rather than orphaning
 # them under a parent that vanished.
 #
-# "Beverages" (2026-10-28): Food & Beverages lists food and foodstuffs
-# only. A drinks aisle is a business of its own, and offering it here put a
-# type in the category that its own name no longer describes.
+# "Beverages" (2026-10-28): Food and food stuffs (then "Food & Beverages")
+# lists food and foodstuffs only. A drinks aisle is a business of its own,
+# and offering it here put a type in the category that its own name no
+# longer describes. The key uses the category's current name: Pass 0 renames
+# the row before this pass looks it up.
 RETIRED_SUBCATEGORIES: set[tuple[str, str]] = {
-    ("Food & Beverages", "Beverages"),
+    ("Food and food stuffs", "Beverages"),
 }
 
 # Subcategories per top-level category (spec §3), in display order - the
@@ -144,7 +150,7 @@ SUBCATEGORIES: dict[str, list[str]] = {
         "Bedding & Curtains", "Lighting", "Office Furniture", "Outdoor & Garden",
         "Storage & Organization",
     ],
-    "Food & Beverages": [
+    "Food and food stuffs": [
         "Packaged Foods & Groceries", "Bakery & Snacks",
         "Meat & Fish", "Spices, Oils & Condiments", "Ready Meals & Catering",
     ],
@@ -305,7 +311,7 @@ CATEGORY_FILTERS: dict[str, list[tuple[str, str, list[str] | None]]] = {
     "Services": [
         ("service_type", "text", None),
     ],
-    "Food & Beverages": [
+    "Food and food stuffs": [
         ("brand", "text", None),
         ("packaging", "select", ["Single", "Pack", "Carton", "Bulk"]),
     ],
@@ -779,8 +785,8 @@ SUBCATEGORY_FILTERS: dict[tuple[str, str], list[tuple[str, str, list[str] | None
     ("Home & Furniture", "Bedding & Curtains"): [("type", "text", None), ("size", "text", None)],
     ("Home & Furniture", "Lighting"): [("type", "text", None)],
 
-    ("Food & Beverages", "Packaged Foods & Groceries"): [("brand", "text", None)],
-    ("Food & Beverages", "Meat & Fish"): [
+    ("Food and food stuffs", "Packaged Foods & Groceries"): [("brand", "text", None)],
+    ("Food and food stuffs", "Meat & Fish"): [
         ("type", "select", ["Beef", "Goat", "Chicken", "Pork", "Fish", "Other"]),
     ],
 
@@ -1051,14 +1057,16 @@ async def seed_categories() -> dict:
     for filters). The one deletion is Pass 2b: a subcategory named in
     RETIRED_SUBCATEGORIES is removed along with every row that points at
     it, so the delete cannot fail on a foreign key (Postgres enforces
-    them; SQLite in tests does not). Never touches User data otherwise.
+    them; SQLite in tests does not). Apart from the renamed category text
+    in Pass 5, it never touches User data.
     Returns counts of what was newly created or changed (all zeros on a
     re-run against an already-seeded database).
 
     The only rows it changes are the ones the tables above say changed: a
     renamed or moved category keeps its id (so everything pointing at it
-    follows), and the free-text category name stored on listings, stores
-    and buy-agent requests is brought in line with it - on every start, so
+    follows), and the free-text category name stored on listings, stores,
+    store category links, buy-agent requests and sellers' business
+    categories is brought in line with it - on every start, so
     a start that died between the two steps is finished by the next one.
     A brand/make field's suggestions follow BRAND_SUGGESTIONS the same way
     (Pass 4b).
@@ -1326,15 +1334,19 @@ async def _child(db, parent_id: str, name: str):
 
 
 async def _sync_stored_category_names(db, by_name: dict) -> None:
-    """Listings, stores and buy-agent requests store their top-level
-    category by NAME (free text, from before the taxonomy had ids), and the
-    feed, the category filter and a store's category rail all match on it.
-    After "Vehicles" became "Automobiles", a listing still saying "Vehicles"
-    would drop out of the Automobiles zone's name filter and render with the
-    catch-all icon. Matches nothing once done, so repeating it is one scan.
+    """Listings, stores, store category links and buy-agent requests store
+    their top-level category by NAME (free text, from before the taxonomy
+    had ids), and the feed, the category filter and a store's category rail
+    all match on it. After "Vehicles" became "Automobiles", a listing still
+    saying "Vehicles" would drop out of the Automobiles zone's name filter
+    and render with the catch-all icon. A seller's business category, and
+    the display name built from it, follow the rename too. Matches nothing
+    once done, so repeating it is one scan per table.
     """
-    from api.database import BuyAgentRequest, Listing
-    from api.models.store import Store
+    from sqlalchemy.orm import aliased
+
+    from api.database import BuyAgentRequest, Listing, User
+    from api.models.store import Store, StoreCategoryLink
 
     for old_name, new_name in RENAMED_CATEGORIES.items():
         for model in (Listing, Store, BuyAgentRequest):
@@ -1342,6 +1354,37 @@ async def _sync_stored_category_names(db, by_name: dict) -> None:
                 update(model).where(func.lower(model.category) == old_name.lower())
                 .values(category=new_name)
             )
+        # A store has one link per category it sells in, unique on
+        # (store_id, category). A store that already links the new name
+        # (written by a build from during a rolling deploy) keeps that link,
+        # and its old-name duplicate is deleted rather than renamed into a
+        # unique-constraint error at startup.
+        linked = aliased(StoreCategoryLink)
+        await db.execute(
+            delete(StoreCategoryLink).where(
+                func.lower(StoreCategoryLink.category) == old_name.lower(),
+                StoreCategoryLink.store_id.in_(
+                    select(linked.store_id).where(linked.category == new_name)
+                ),
+            )
+        )
+        await db.execute(
+            update(StoreCategoryLink)
+            .where(func.lower(StoreCategoryLink.category) == old_name.lower())
+            .values(category=new_name)
+        )
+        # The display name is built as "Name · Category · Location"
+        # (auth/service.py generate_business_display_name), so the category
+        # text inside it becomes the new name. Both SET values read the row
+        # as it was before this statement, so the replace matches the old text.
+        await db.execute(
+            update(User).where(func.lower(User.business_category) == old_name.lower())
+            .values(
+                business_display_name=func.replace(
+                    User.business_display_name, User.business_category, new_name),
+                business_category=new_name,
+            )
+        )
     # A listing filed under a subcategory that moved (Property -> Land)
     # says the old parent's name; it now belongs to the new parent.
     for _old, (new_parent, new_name) in MOVED_SUBCATEGORIES.items():

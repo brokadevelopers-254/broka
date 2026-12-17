@@ -350,7 +350,7 @@ class ZenoBeforeAfter extends StatelessWidget {
         return ('Sofa for sale, still good.',
             ['Type: 3-seater sofa', 'Material: Fabric, grey', 'Size: 2.1 m wide', 'Condition: No tears or stains']);
       case 'Agriculture':
-      case 'Food & Beverages':
+      case 'Food and food stuffs':
         return ('Maize available.',
             ['Type: Dry white maize', 'Harvested: August 2026', 'Moisture: Dry, ready to store', 'Packed: 90 kg bags']);
     }

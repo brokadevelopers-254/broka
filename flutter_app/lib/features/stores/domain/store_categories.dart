@@ -35,7 +35,7 @@ class StoreCategories {
     'Home & Furniture',
     wholesale,
     'Agriculture',
-    'Food & Beverages',
+    'Food and food stuffs',
     'Beauty & Personal Care',
     'Property',
     'Automobiles',
@@ -116,6 +116,8 @@ class StoreCategories {
     'automotive': 'Automobiles',
     // Renamed 2026-09-25 (see CategoryVisuals._aliases).
     'vehicles': 'Automobiles',
+    // Renamed 2026-12-17 (see CategoryVisuals._aliases).
+    'food & beverages': 'Food and food stuffs',
     'building materials': 'Construction',
     'phones & accessories': 'Electronics',
     'general merchandise': 'Other',

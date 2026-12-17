@@ -13,7 +13,7 @@ import '../main.dart' show BrokaColors;
 /// and Start selling must offer the same list.
 const List<String> kBusinessCategories = [
   'Electronics', 'Wholesale', 'Clothing & Fashion', 'Supermarket',
-  'Property', 'Automotive', 'Food & Beverages', 'Services', 'Other',
+  'Property', 'Automotive', 'Food and food stuffs', 'Services', 'Other',
 ];
 
 /// Mirrors the server's own composition (generate_business_display_name) so

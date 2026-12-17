@@ -53,7 +53,7 @@ _TABLE = [
     CategoryPricing("Fashion",              0.70,  0.8,   10,      1_500),
     CategoryPricing("Agriculture",          0.50,  1.2,   21,     10_000),
     CategoryPricing("Home & Furniture",     0.62,  1.0,   30,     15_000),
-    CategoryPricing("Food & Beverages",     0.55,  0.8,    5,      1_000),
+    CategoryPricing("Food and food stuffs", 0.55,  0.8,    5,      1_000),
     CategoryPricing("Construction",         0.55,  1.0,   30,     20_000),
     CategoryPricing("Beauty & Personal Care", 0.70, 0.6,   10,      1_500),
     CategoryPricing("Health & Medical",     0.68,  0.6,   14,      3_000),
@@ -72,9 +72,12 @@ _TABLE = [
 CATEGORIES: dict[str, CategoryPricing] = {c.name: c for c in _TABLE}
 FALLBACK = CATEGORIES["Other"]
 
-# Names listings may still carry from before the 2026-09-25 taxonomy
+# Names listings may still carry from before a rename
 # (categories/seed.py RENAMED_CATEGORIES).
-_ALIASES = {"vehicles": "Automobiles"}
+_ALIASES = {
+    "vehicles": "Automobiles",
+    "food & beverages": "Food and food stuffs",
+}
 _BY_KEY = {c.name.casefold(): c for c in _TABLE}
 
 

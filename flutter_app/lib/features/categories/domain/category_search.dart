@@ -117,7 +117,7 @@ class CategorySearch {
     'Bedding & Curtains': ['curtain', 'duvet', 'bedsheet', 'blanket', 'pillow'],
     'Lighting': ['bulb', 'lamp', 'chandelier'],
     'Office Furniture': ['office chair', 'office desk'],
-    // Food & Beverages
+    // Food and food stuffs
     'Packaged Foods & Groceries': ['flour', 'unga', 'sugar', 'groceries'],
     'Bakery & Snacks': ['cake', 'bread', 'snacks', 'crisps', 'cookies'],
     'Meat & Fish': ['meat', 'nyama', 'samaki', 'beef'],

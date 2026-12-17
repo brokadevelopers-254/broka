@@ -29,7 +29,7 @@ export const CATEGORIES: CategoryVisual[] = [
   { name: 'Fashion', emoji: '👗', gradient: [C.neonPink, C.gold] },
   { name: 'Agriculture', emoji: '🌾', gradient: [C.neonGreen, C.zoneAmber] },
   { name: 'Home & Furniture', emoji: '🛋️', gradient: [C.zoneAmber, C.gold] },
-  { name: 'Food & Beverages', emoji: '🍽️', gradient: [C.zoneOrange, C.zoneAmber] },
+  { name: 'Food and food stuffs', emoji: '🍽️', gradient: [C.zoneOrange, C.zoneAmber] },
   { name: 'Construction', emoji: '🏗️', gradient: [C.zoneOrange, C.warning] },
   { name: 'Beauty & Personal Care', emoji: '💄', gradient: [C.neonPink, C.zoneAmber] },
   { name: 'Health & Medical', emoji: '🏥', gradient: [C.neonCyan, C.neonGreen] },

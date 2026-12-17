@@ -659,7 +659,10 @@ class AuthService:
         biz = {}
         if resolved_seller_tier == SellerTier.long_term:
             b_name = (business_name or "").strip()
-            b_cat = (business_category or "").strip()
+            # A category renamed since the app was built ("Food & Beverages")
+            # is stored under its current name.
+            from api.domains.categories.seed import canonical_category_name
+            b_cat = canonical_category_name((business_category or "").strip())
             b_loc = (business_location or "").strip()
             if b_name and b_cat and b_loc:
                 biz = {
@@ -890,7 +893,8 @@ class AuthService:
             return await self._own_user_dict(user)
 
         b_name = (business_name or "").strip()
-        b_cat = (business_category or "").strip()
+        from api.domains.categories.seed import canonical_category_name
+        b_cat = canonical_category_name((business_category or "").strip())
         b_loc = (business_location or "").strip()
         # All three or nothing, as at signup: a half-filled business becomes a
         # display name like "· Electronics ·" in search, and the old endpoint

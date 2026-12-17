@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 # Kinds of item whose condition isn't a question - the sell wizard's
 # Details step asks none for them either.
-NO_CONDITION = {"land", "property", "services", "food & beverages"}
+NO_CONDITION = {"land", "property", "services", "food and food stuffs"}
 
 _ATTR_VALUE_MAX = 60
 _MAX_ATTRIBUTES = 12

@@ -225,7 +225,7 @@ class TestStartSellingLater:
         auth = await self._buyer(client, "+254700222102")
         for body in (
             {"seller_tier": "long_term"},
-            {"business_name": "Mama Mboga", "business_category": "Food & Beverages"},
+            {"business_name": "Mama Mboga", "business_category": "Food and food stuffs"},
             # Blank strings used to be stored, giving the display name " · ".
             {"business_name": "  ", "business_category": " ", "business_location": ""},
         ):
