@@ -2161,7 +2161,7 @@ Modules:
 - `AZURE_MIGRATION_AUDIT.md` — Azure Container Apps migration audit
 - `BUSINESS_MODEL_REVIEW.md` — BROKA's business model without the commission
 - `CALLING.md` — BROKA Calling — Architecture & Status
-- `CHANGES.md` — Zeno guides escrow inside the negotiation room, and buyers the seller answered can review them (2026-12-14)
+- `CHANGES.md` — Escrow screen asks before guiding, voice is English only, a calmer listing, a new campaign builder, and the chat's profile (2026-12-14)
 - `CLAUDE.md` — BROKA
 - `COMMUNICATIONS_AUDIT.md` — Communications audit — 1:1 chat, receipts, notifications, leak filter (2026-09-14)
 - `DISPUTE_AUDIT.md` — Dispute engine audit (2026-09-14)
