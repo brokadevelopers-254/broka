@@ -546,11 +546,13 @@ class Store {
 
   /// The category a listing counts under, as the server files it
   /// (stores/categories.for_listing): a canonical name in its own spelling,
-  /// "Vehicles" as the Automobiles it was renamed to, and anything else -
-  /// free text from older builds - as Other.
+  /// "Vehicles" as the Automobiles it was renamed to, "Food & Beverages" as
+  /// Food and food stuffs, and anything else - free text from older builds -
+  /// as Other.
   static String _filedUnder(String listingCategory) {
     final name = listingCategory.trim().toLowerCase();
     if (name == 'vehicles') return 'Automobiles';
+    if (name == 'food & beverages') return 'Food and food stuffs';
     for (final canonical in StoreCategories.all) {
       if (canonical.toLowerCase() == name) return canonical;
     }

@@ -142,7 +142,7 @@ class SubcategoryVisuals {
       'outdoor & garden': 'assets/category_art/home-and-furniture/outdoor-garden.webp',
       'storage & organization': 'assets/category_art/home-and-furniture/storage-organization.webp',
     },
-    'food & beverages': {
+    'food and food stuffs': {
       'packaged foods & groceries': 'assets/category_art/food-and-beverages/packaged-foods-groceries.webp',
       'bakery & snacks': 'assets/category_art/food-and-beverages/bakery-snacks.webp',
       'meat & fish': 'assets/category_art/food-and-beverages/meat-fish.webp',

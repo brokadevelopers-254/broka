@@ -48,7 +48,7 @@ class PriceUnits {
   static const Map<String, List<String>> _byCategory = {
     'Land': ['plot', 'acre', 'hectare'],
     'Agriculture': ['kg', 'bag', 'piece'],
-    'Food & Beverages': ['kg', 'packet', 'piece', 'litre', 'carton'],
+    'Food and food stuffs': ['kg', 'packet', 'piece', 'litre', 'carton'],
     'Construction': ['piece', 'bag'],
     'Services': ['hour', 'day', 'job', 'session'],
     'Fashion': ['piece', 'pair'],

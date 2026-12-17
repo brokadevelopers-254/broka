@@ -199,17 +199,17 @@ class TestSeedCategories:
             self, client, seller_token):
         # A database seeded before "Beverages" was retired still holds the
         # row, and the seed only ever adds - so without Pass 2b it would keep
-        # being returned under Food & Beverages forever. Retiring it must
+        # being returned under Food and food stuffs forever. Retiring it must
         # delete the row and its filter fields, and leave a listing filed
         # under it in the category (with no type) rather than losing the
         # listing along with the type.
         top = {c["name"]: c["id"] for c in (await client.get("/categories")).json()}
-        food_id = top["Food & Beverages"]
+        food_id = top["Food and food stuffs"]
 
         created = await client.post("/listings/", json={
             "description": "Fresh stock delivered weekly, sold by the crate.",
             "name": "Maize flour, 2kg",
-            "category": "Food & Beverages", "price": 220,
+            "category": "Food and food stuffs", "price": 220,
             "lat": -1.286, "lng": 36.817,
         }, headers={"Authorization": f"Bearer {seller_token}"})
         assert created.status_code == 201, created.text
@@ -242,7 +242,7 @@ class TestSeedCategories:
             # while passing unnoticed on SQLite.
             db.add(BuyAgentRequest(
                 id="buy-beverages", buyer_id=seller_id,
-                category="Food & Beverages",
+                category="Food and food stuffs",
                 subcategory_id="cat-food-beverages", max_price=500,
             ))
             db.add(UserSpecialization(
@@ -268,7 +268,7 @@ class TestSeedCategories:
             listing = (await db.execute(
                 select(Listing).where(Listing.id == listing_id))).scalar_one()
             assert listing.subcategory_id is None
-            assert listing.category == "Food & Beverages"
+            assert listing.category == "Food and food stuffs"
             buy = (await db.execute(
                 select(BuyAgentRequest).where(BuyAgentRequest.id == "buy-beverages")
             )).scalar_one()
@@ -288,7 +288,7 @@ class TestSeedCategories:
         from sqlalchemy import select
 
         top = {c["name"]: c["id"] for c in (await client.get("/categories")).json()}
-        food_id = top["Food & Beverages"]
+        food_id = top["Food and food stuffs"]
         async with AsyncSessionLocal() as db:
             db.add(Category(id="cat-food-beverages-parent", name="Beverages",
                             icon=None, parent_id=food_id))

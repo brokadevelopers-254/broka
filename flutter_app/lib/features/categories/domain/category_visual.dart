@@ -148,7 +148,7 @@ class CategoryVisuals {
       assetPath: 'assets/category_art/home-and-furniture.webp',
     ),
     CategoryVisual(
-      categoryName: 'Food & Beverages',
+      categoryName: 'Food and food stuffs',
       zoneTitle: 'Kitchen',
       emoji: '🍽️',
       icon: Icons.restaurant_rounded,
@@ -280,6 +280,8 @@ class CategoryVisuals {
   static const Map<String, String> _aliases = <String, String>{
     // Renamed in place on 2026-09-25; drafts and older listings still say it.
     'vehicles': 'Automobiles',
+    // Renamed in place on 2026-12-17; drafts and older listings still say it.
+    'food & beverages': 'Food and food stuffs',
     'cars': 'Automobiles',
     'phones': 'Electronics',
     'computers': 'Electronics',
@@ -290,7 +292,7 @@ class CategoryVisuals {
     'mtumba': 'Fashion',
     'livestock': 'Agriculture',
     'farm equipment': 'Agriculture',
-    'food': 'Food & Beverages',
+    'food': 'Food and food stuffs',
     'beauty': 'Beauty & Personal Care',
     'health': 'Health & Medical',
     'baby': 'Baby & Kids',

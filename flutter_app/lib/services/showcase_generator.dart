@@ -61,7 +61,7 @@ class ShowcaseGenerator {
       case 'Pets & Animals':
         return 'nature';
       case 'Home & Furniture':
-      case 'Food & Beverages':
+      case 'Food and food stuffs':
       case 'Arts & Crafts':
         return 'wood';
     }

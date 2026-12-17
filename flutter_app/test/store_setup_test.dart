@@ -316,7 +316,7 @@ void main() {
       expect(StoreCategories.fromAny('electronics'), 'Electronics');
       expect(StoreCategories.fromAny('Automotive'), 'Automobiles');
       expect(StoreCategories.fromAny('Vehicles'), 'Automobiles');
-      expect(StoreCategories.fromAny('Food & Beverages'), 'Food & Beverages');
+      expect(StoreCategories.fromAny('Food & Beverages'), 'Food and food stuffs');
       expect(StoreCategories.fromAny('Clothing & Fashion'), 'Fashion');
       expect(StoreCategories.fromAny('Wholesale'), 'Business & Industrial');
       expect(StoreCategories.fromAny('Supermarket'), 'Other');
