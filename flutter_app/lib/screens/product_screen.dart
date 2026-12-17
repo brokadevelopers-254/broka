@@ -76,6 +76,15 @@ import 'zeno_screen.dart';
 class ProductScreen extends StatefulWidget {
   const ProductScreen({super.key, this.animateBackground = true});
 
+  /// Whether a buyer is offered "Mark as unavailable" (_buildAvailabilityStrip).
+  /// Off since 2026-12-14, asked from a phone: a buyer who has not talked to
+  /// the seller has no way to know the item is gone, so the button invites
+  /// guesses about other people's listings. Kept, not deleted, while the
+  /// owner decides what should replace it; the server's
+  /// POST /listings/{id}/sold-out is unchanged.
+  @visibleForTesting
+  static bool reportUnavailableShown = false;
+
   /// False renders the constellation as one still frame - for tests.
   final bool animateBackground;
 
@@ -847,8 +856,9 @@ class _ProductScreenState extends State<ProductScreen> {
 
   /// "Mark as unavailable" for a buyer, while it is on sale. Sold out or
   /// removed, the bar at the foot of the screen says so instead; an auction
-  /// ends by itself.
-  bool get _canReportUnavailable => !_isMine && !_unavailable && !_isAuction;
+  /// ends by itself. Off ([reportUnavailableShown]) since 2026-12-14.
+  bool get _canReportUnavailable =>
+      ProductScreen.reportUnavailableShown && !_isMine && !_unavailable && !_isAuction;
 
   /// Where a buyer who has just heard "it's gone" looks: by the stock line.
   /// It was 11.5px grey text under the buy button that few found. It says

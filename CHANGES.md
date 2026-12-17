@@ -1,3 +1,29 @@
+# Escrow screen asks before guiding, voice is English only, a calmer listing, a new campaign builder, and the chat's profile (2026-12-14)
+
+Asked for from a phone.
+
+- **Escrow Services opener** (`zeno_screen_help.dart`, `escrow_walkthrough.py`): Zeno
+  used to open with "Let's keep this deal safe. Are you buying or selling?", which
+  assumed a payment was under way. It now asks "Shall I explain what escrow is, or
+  take you through the whole process?" with "What's escrow?" and "Take me through
+  it" to tap. The explanation is written, not generated, and ends with the offer
+  to go through it. "Take me through it" starts the steps; "both" does both. A
+  plain "what is escrow?" anywhere gets the explanation too.
+- **Voice mode is English only** (`zenoVoiceLanguage`): no Swahili voice or speech
+  recognition is good enough yet. Voice mode's greeting, opener, check-ins, the
+  language its turns ask for and its voice are English for every user. Text Mode
+  and the chats keep the user's language. "Karibu" and "Niaje" greetings are typed
+  only.
+- **"Mark as unavailable" is hidden** on a listing
+  (`ProductScreen.reportUnavailableShown`): a buyer who hasn't talked to the seller
+  can't know it's gone. The code and the server endpoint stay, for later.
+- **New campaign** (`marketing_campaign_builder.dart`): on the app's constellation
+  background with Home's header and Zeno, each step in a numbered card, goals as
+  icon tiles, and "Your brief" read back before Generate. What is asked and sent
+  is unchanged. Pictures: `docs/screenshots/new-campaign/`.
+- **Direct chat**: tapping the person's photo or name opens their profile.
+- **Not verified**: on a phone, or with a real model.
+
 # Zeno guides escrow inside the negotiation room, and buyers the seller answered can review them (2026-12-14)
 
 Asked for from a phone. First, Zeno in the negotiation room should guide escrow

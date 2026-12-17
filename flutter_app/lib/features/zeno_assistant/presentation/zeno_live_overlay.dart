@@ -74,6 +74,7 @@ import '../../../theme/motion.dart';
 import '../../../widgets/collapsing_screen_header.dart' show BrokaHeaderButton;
 import '../../../widgets/constellation_background.dart';
 import '../zeno_greetings.dart';
+import '../zeno_voice_sound.dart' show zenoVoiceLanguage;
 import 'zeno_orb.dart';
 
 class ZenoLiveOverlay extends StatefulWidget {
@@ -390,7 +391,8 @@ class _LiveViewState extends State<_LiveView> with SingleTickerProviderStateMixi
   late final ZenoGreeting _greeting = ZenoGreetings.next(
     voice: true,
     firstName: _firstName,
-    language: ApiService.currentUserLanguage,
+    // Voice mode is English only (zenoVoiceLanguage).
+    language: zenoVoiceLanguage,
   );
 
   /// The one example of what to say, shown under the sphere the first

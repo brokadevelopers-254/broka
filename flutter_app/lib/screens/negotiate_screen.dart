@@ -41,6 +41,7 @@ import '../features/safe_payment/payments_shown.dart';
 import '../features/safe_payment/safe_payment.dart' show openEscrowServices, zenoEscrowPrompt;
 import '../features/safe_payment/transaction_preparation.dart' show PreparationServices, openProviderFromLink;
 import '../features/zeno_assistant/domain/zeno_action.dart' show ZenoLink;
+import '../features/zeno_assistant/zeno_voice_sound.dart' show zenoVoiceLanguage;
 import '../core/errors/user_facing_error.dart';
 
 /// Merge the server's Zeno AI thread over the local cache without
@@ -325,7 +326,8 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
   void _initVoice() {
     _voice = ZenoVoiceController(
       onSubmit: (text) => _send(text),
-      languageKey: () => ApiService.currentUserLanguage,
+      // Voice listens in English only (zenoVoiceLanguage).
+      languageKey: () => zenoVoiceLanguage,
     );
   }
 

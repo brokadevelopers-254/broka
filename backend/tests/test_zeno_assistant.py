@@ -565,6 +565,35 @@ class TestTheUsersOwnData:
         assert "Zeno: Hi! What are you shopping for today?" in prompts[0]
 
     @pytest.mark.asyncio
+    async def test_the_escrow_screens_opener_asks_explain_or_guide_and_reads_each_answer(self, client, monkeypatch):
+        """2026-12-14, from a phone: the Escrow Services opener asked "are you
+        buying or selling?" of someone who may only want to know what escrow
+        is. It asks which they want; every answer is the written guide."""
+        from api.domains.zeno_assistant.escrow_walkthrough import ASK_HOW
+        me = await _user("Explain Or Guide")
+        _no_model(monkeypatch)
+        opener = [{"role": "assistant", "content": f"Hi Xavier! Shall I {ASK_HOW}"}]
+
+        out = await _turn(client, me, "What's escrow?", history=opener, screen_context="escrow_services")
+        assert "pays an independent escrow service, not the seller" in out["reply"]
+        assert out["reply"].endswith("Want me to take you through the whole process?")
+        assert out["suggestions"] == ["Take me through it", "Not now"]
+        explained = opener + [{"role": "user", "content": "What's escrow?"},
+                              {"role": "assistant", "content": out["reply"]}]
+        out = await _turn(client, me, "yes", history=explained, screen_context="escrow_services")
+        assert "are you buying or selling?" in out["reply"]
+        out = await _turn(client, me, "not now", history=explained, screen_context="escrow_services")
+        assert out["source"] == "rules" and "Ask me any time" in out["reply"]
+
+        for said in ("Take me through it", "walk me through the whole process", "the second one"):
+            out = await _turn(client, me, said, history=opener, screen_context="escrow_services")
+            assert "are you buying or selling?" in out["reply"], said
+        out = await _turn(client, me, "both", history=opener, screen_context="escrow_services")
+        assert "independent escrow service" in out["reply"] and "are you buying or selling?" in out["reply"]
+        out = await _turn(client, me, "I'm selling", history=opener, screen_context="escrow_services")
+        assert "Which escrow service will you and the buyer use?" in out["reply"]
+
+    @pytest.mark.asyncio
     async def test_buying_after_the_escrow_opener_is_the_written_walkthrough(self, client, monkeypatch):
         # The app's escrow opener ends with the walkthrough's own question.
         me = await _user("Escrow Answer")
@@ -996,9 +1025,12 @@ class TestTheScreenTheUserIsOn:
     async def test_escrow_openers_are_the_written_walkthrough_for_buyer_and_seller(self, client, monkeypatch):
         me = await _user("Escrow Opener")
         _no_model(monkeypatch)
+        # Asked what escrow is: what it is, then the offer to go through it
+        # (2026-12-14) - not "are you buying or selling?".
         out = await _turn(client, me, "Explain escrow", screen_context="escrow_services")
-        assert "independent service, not to the seller" in out["reply"]
-        assert out["suggestions"] == ["I'm buying", "I'm selling"]
+        assert "pays an independent escrow service, not the seller" in out["reply"]
+        assert "buying or selling" not in out["reply"]
+        assert out["suggestions"] == ["Take me through it", "Not now"]
         out = await _turn(client, me, "Guide me through paying with escrow", screen_context="escrow_services")
         assert "Which escrow service will you and the seller use?" in out["reply"]
         out = await _turn(client, me, "I'm selling. How do I receive money through escrow?",

@@ -254,6 +254,20 @@ void main() {
       await tester.tap(find.text('Marketing'));
       await _shot(tester, d, '14-marketing');
 
+      // A new campaign, top to bottom (2026-12-14).
+      final convo = find.byKey(const Key('zeno-conversation'));
+      await _scrollTo(tester, convo, find.byKey(const Key('marketing-plan-start')), alignment: 0.5);
+      await tester.tap(find.byKey(const Key('marketing-plan-start')));
+      await tester.pumpAndSettle();
+      final builder = find.byKey(const Key('campaign-builder-list'));
+      await _shot(tester, d, '14a-campaign-top');
+      await _scrollTo(tester, builder, find.byKey(const Key('platform-whatsapp')), alignment: 0.2);
+      await _shot(tester, d, '14b-campaign-middle');
+      await _scrollTo(tester, builder, find.byKey(const Key('campaign-brief')), alignment: 0.5);
+      await _shot(tester, d, '14c-campaign-brief');
+      Navigator.of(tester.element(builder)).pop();
+      await tester.pumpAndSettle();
+
       // Orders, and one order.
       await tester.tap(find.text('Orders'));
       await _shot(tester, d, '15-orders');

@@ -567,6 +567,33 @@ void main() {
       expect(find.textContaining('Pay securely'), findsNothing);
     });
 
+    // 2026-12-14, asked from a phone: the person at the top of the chat could
+    // not be tapped; their profile (reviews, listings) was two screens away.
+    testWidgets("tapping the person's photo or name opens their profile", (tester) async {
+      Object? opened;
+      await tester.pumpWidget(MaterialApp(
+        onGenerateRoute: (s) => MaterialPageRoute(
+          settings: s.name == '/user-profile'
+              ? s
+              : RouteSettings(name: s.name, arguments: {
+                  'listing': Listing.fromJson({...fakeListingJson(1), 'listing_type': 'fixed', 'status': 'active'}),
+                  'role': 'buyer',
+                }),
+          builder: (_) {
+            if (s.name != '/user-profile') return const NegotiationScreen(animateBackground: false);
+            opened = s.arguments;
+            return const Scaffold(body: Text('profile screen'));
+          },
+        ),
+      ));
+      await _settle(tester);
+      await tester.tap(find.descendant(
+          of: find.byKey(const Key('direct-chat-profile')), matching: find.text('Xavier Bravin')));
+      await _settle(tester);
+      expect(find.text('profile screen'), findsOneWidget);
+      expect(opened, 'seller-1');
+    });
+
     testWidgets('a long message is folded, with Read more to open it', (tester) async {
       // A report pasted into the chat drew a bubble several screens tall.
       final report = List.generate(60, (i) => 'Line ${i + 1} of the latency report.').join('\n');

@@ -47,6 +47,28 @@ _STEP = re.compile(r"^Step (\d+) of (\d+) [·\-] (Buying|Selling) with (.+?)\s*$
 _ASK_ROLE = "are you buying or selling?"
 _ASK_PROVIDER = re.compile(r"Which escrow service will you and the (seller|buyer) use\?")
 
+# Before them, on the Escrow Services screen (2026-12-14): whether to explain
+# escrow or go through it. Asked from a phone: opening on "are you buying or
+# selling?" assumed a payment was under way, for someone who may only want
+# to know what escrow is. The app's opener asks this (zeno_screen_help.dart,
+# ZenoScreenHelp.escrowChoice), word for word.
+ASK_HOW = "explain what escrow is, or take you through the whole process?"
+# What the explanation ends with: an offer to go on.
+_OFFER_STEPS = "want me to take you through the whole process?"
+
+_EXPLAIN = re.compile(
+    r"^(?:(?:yes,? |ok(?:ay)?,? |please |just )?(?:explain(?: it| escrow| what (?:it|escrow) is)?|"
+    r"what(?:'s| is) escrow|what(?:'s| is) it|tell me what (?:it|escrow) is|the first(?: one)?|first(?: one)?|"
+    r"eleza|nieleze|escrow ni nini)(?: (?:please|first))?)$")
+_GUIDE = re.compile(
+    r"^(?:(?:yes,? |ok(?:ay)?,? |please |sure,? )?(?:take me through(?: it| the (?:whole )?process)?|"
+    r"walk me through(?: it| the (?:whole )?process)?(?: step by step)?|guide me(?: through it)?|"
+    r"the (?:whole )?process|whole process|step by step|the second(?: one)?|second(?: one)?|show me how|"
+    r"nipitishe|niongoze)(?: please)?)$")
+_BOTH = re.compile(r"^(?:both|both please|both of them|zote|vyote)$")
+_YES = re.compile(r"^(?:yes|yeah|yep|sure|ok(?:ay)?|please|go ahead|let'?s go|ndio|sawa|yes please)$")
+_NO = re.compile(r"^(?:no|nope|not now|later|maybe later|no thanks|no thank you|hapana)$")
+
 # "Done - what's next?" is the chip under every step; the rest is how
 # people say it, typed or spoken.
 _NEXT = re.compile(
@@ -104,6 +126,8 @@ _PLAIN_START = re.compile(
     r"(?:i'?m (?:selling|the seller)[.,]? )?how (?:do|can|will) i (?:receive|get) (?:the )?(?:money|paid|payment) "
     r"(?:through|with|via|using) escrow)$")
 _SELLER_HINT = re.compile(r"\bsell(?:ing|er)?\b|get(?:ting)? paid|receive (?:the )?(?:money|payment)")
+# The plain starts that ask what escrow is, rather than how to pay with it.
+_WHAT_IS = re.compile(r"^(?:escrow|what is escrow|what'?s escrow|how does escrow work|explain escrow)$")
 
 
 def _records() -> list[dict]:
@@ -249,6 +273,32 @@ def _step_reply(p: dict, role: str, index: int) -> dict:
     return out
 
 
+_WHAT_ESCROW_IS = (
+    "Escrow is a safe way to pay someone you haven't met. 🛡️ The buyer pays an independent escrow "
+    "service, not the seller. The service holds the money while the seller delivers. The buyer checks "
+    "the item and confirms, and only then is the seller paid. If something is wrong, the buyer doesn't "
+    "confirm, and the service helps sort it out.\n\n"
+    "BROKA doesn't hold the money: you pick one of the independent services on Broka's list. Never pay "
+    "through an escrow link, paybill or phone number someone sends you in a chat - fake escrow sites "
+    "are a common scam."
+)
+
+
+def explain() -> dict:
+    """What escrow is, in a few plain sentences, then the offer to go
+    through it. Written, like the steps: the same true answer every time."""
+    return {
+        "reply": f"{_WHAT_ESCROW_IS}\n\n{_OFFER_STEPS[0].upper()}{_OFFER_STEPS[1:]}",
+        "suggestions": ["Take me through it", "Not now"],
+    }
+
+
+def _explain_then_ask_role() -> dict:
+    """"Both": what escrow is, and straight on to the first question."""
+    return {"reply": f"{_WHAT_ESCROW_IS}\n\nLet's go through it. First - {_ASK_ROLE}",
+            "suggestions": ["I'm buying", "I'm selling"]}
+
+
 def _ask_role() -> dict:
     return {
         "reply": ("I'll walk you through it, one step at a time. 🛡️ With escrow, the money goes to an "
@@ -319,8 +369,13 @@ def _where(history: list[dict]) -> Optional[dict]:
         m = _ASK_PROVIDER.search(text)
         if m:
             return {"kind": "provider", "role": BUYING if m.group(1) == "seller" else SELLING}
-        if _ASK_ROLE in text.lower():
+        lower = text.lower()
+        if _ASK_ROLE in lower:
             return {"kind": "role"}
+        if ASK_HOW in lower:
+            return {"kind": "how"}
+        if _OFFER_STEPS in lower:
+            return {"kind": "offer"}
     return None
 
 
@@ -423,6 +478,30 @@ def turn(text: str, history: list[dict], role: Optional[str] = None) -> Optional
         if _RESTART.match(text):
             return start(role)
         kind = where["kind"]
+        if kind in ("how", "offer"):
+            # "Explain it, or take you through it?" - and, after explaining,
+            # "want me to take you through it?". Telling Zeno which side they
+            # are on, or naming a service, answers it too.
+            said = SELLING if _I_SELL.match(text) else BUYING if _I_BUY.match(text) else None
+            if said:
+                return _ask_provider(said)
+            chosen = _provider_in(text)
+            if chosen is not None and len(text.split()) <= 6:
+                return _step_reply(chosen, role or BUYING, 0)
+            if kind == "how":
+                if _BOTH.match(text):
+                    return _explain_then_ask_role() if role is None else {
+                        **_ask_provider(role), "reply": f"{_WHAT_ESCROW_IS}\n\n{_ask_provider(role)['reply']}"}
+                if _EXPLAIN.match(text):
+                    return explain()
+                if _GUIDE.match(text):
+                    return start(role)
+            else:
+                if _GUIDE.match(text) or _YES.match(text):
+                    return start(role)
+                if _NO.match(text):
+                    return {"reply": "No problem. Ask me any time - \"take me through escrow\" starts it.",
+                            "suggestions": []}
         if kind == "role":
             role = SELLING if _I_SELL.match(text) else BUYING if _I_BUY.match(text) else None
             if role:
@@ -456,8 +535,12 @@ def turn(text: str, history: list[dict], role: Optional[str] = None) -> Optional
                 return _step_reply(p, role, i)
 
     # Not mid-walkthrough (or the answer didn't fit it): is this a request
-    # to start one?
+    # to start one? "What's escrow?" asks what it is, not for the steps: the
+    # explanation, with the offer to go through it (2026-12-14). It used to
+    # start the walkthrough at "are you buying or selling?".
     if _PLAIN_START.match(text):
+        if _WHAT_IS.match(text):
+            return explain()
         return start(role or (SELLING if _SELLER_HINT.search(text) else None))
     m = _START.match(text)
     if m and _ESCROW_WORDS.search(m.group("what")):

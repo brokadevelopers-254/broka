@@ -453,6 +453,11 @@ class _ZenoScreenState extends State<ZenoScreen>
 
   String get _langKey => ApiService.currentUserLanguage;
 
+  /// The language of a turn: English while voice mode is open, whatever the
+  /// app's language (zenoVoiceLanguage) - its reply is read out by the
+  /// English voice.
+  String get _turnLanguage => _voice.isOpen ? zenoVoiceLanguage : _langKey;
+
   late final BrokaTts _tts = widget.tts ?? BrokaTts.instance;
   // Off by default (2026-10-25): Zeno answers in words, and the header's
   // speaker turns its voice on. Starting audible meant every reply was read
@@ -785,7 +790,8 @@ class _ZenoScreenState extends State<ZenoScreen>
   void _initVoice() {
     _voice = ZenoVoiceController(
       onSubmit: _submitVoice,
-      languageKey: () => _langKey,
+      // Voice listens in English only (zenoVoiceLanguage).
+      languageKey: () => zenoVoiceLanguage,
       service: widget.voiceService,
     );
   }
@@ -893,7 +899,7 @@ class _ZenoScreenState extends State<ZenoScreen>
       // photos refuses an empty message.
       message: text.isEmpty && photo != null ? 'What can you tell me about this?' : text,
       history: context20,
-      language: _langKey,
+      language: _turnLanguage,
       voice: _voice.isOpen,
       listingId: _about?.id,
       imageBase64: photo != null ? base64Encode(photo) : null,
@@ -1295,7 +1301,7 @@ class _ZenoScreenState extends State<ZenoScreen>
       _tts.playing.addListener(started);
       unawaited(done.future.whenComplete(() => _tts.playing.removeListener(started)));
     }
-    unawaited(_tts.speakToEnd(text, language: _langKey).whenComplete(() {
+    unawaited(_tts.speakToEnd(text, language: _turnLanguage).whenComplete(() {
       _releaseVoiceSaid();
       finish();
     }));

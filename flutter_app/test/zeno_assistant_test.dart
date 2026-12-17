@@ -38,6 +38,7 @@ import 'package:broka/features/zeno_assistant/zeno_session.dart';
 import 'package:broka/features/zeno_assistant/zeno_voice_sound.dart';
 import 'package:broka/screens/listing_search_screen.dart';
 import 'package:broka/screens/zeno_screen.dart';
+import 'package:broka/services/api_service.dart';
 import 'package:broka/services/broka_tts.dart';
 import 'package:broka/services/deepgram_stt_service.dart';
 import 'package:broka/services/realtime_stt.dart';
@@ -1584,6 +1585,59 @@ void main() {
       expect(session.reply, isNot(first), reason: 'not the same opener twice running');
       session.end();
       await letTeardownFinish(tester);
+    });
+
+    // 2026-12-14, from a phone: voice mode greeted a Swahili user with
+    // "Karibu tena, Xavier! Unatafuta nini leo?", read out by the English
+    // voice. No Swahili voice or speech recognition is good enough yet:
+    // voice mode is English only; Text Mode keeps the user's language.
+    testWidgets('voice mode is English for a Swahili user: what it says, hears and asks in', (tester) async {
+      ApiService.currentUserLanguage = 'swahili';
+      addTearDown(() => ApiService.currentUserLanguage = 'english');
+      answer('Sure - what are you looking for?');
+      final tts = HandPlayedTts();
+      final heardIn = <Uri>[];
+      socket = FakeSocket();
+      mic = FakeRecorder();
+      await tester.pumpWidget(app(home: plain, tts: tts));
+      await session.start(
+        service: DeepgramSttService(
+          microphone: MicrophoneSource(recorder: mic),
+          fetchToken: () async => 't',
+          connect: (uri, __) {
+            heardIn.add(uri);
+            return socket;
+          },
+        ),
+        muted: false,
+      );
+      await run(tester, const Duration(milliseconds: 600));
+      final opener = tts.said.single;
+      for (final word in ['Karibu', 'Habari', 'Sasa', 'Mambo', 'Niaje', 'Unatafuta', 'Nikutafutie']) {
+        expect(opener, isNot(contains(word)), reason: opener);
+      }
+      expect(heardIn.last.queryParameters['language'], startsWith('en'), reason: 'listened to in English');
+      tts.start();
+      await run(tester, const Duration(milliseconds: 200));
+      tts.finish();
+      await run(tester, const Duration(seconds: 1));
+      await say(tester, 'find me a phone');
+      expect((sent('/zeno/assistant/turn').last.json as Map)['language'], 'english');
+      session.end();
+      await letTeardownFinish(tester);
+
+      // Typed, the user's language.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(app(home: plain));
+      session.startText();
+      await run(tester, const Duration(milliseconds: 600));
+      await tester.enterText(find.byKey(const Key('zeno-text-field')), 'nataka simu');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('zeno-text-send')));
+      await run(tester, const Duration(seconds: 3));
+      expect((sent('/zeno/assistant/turn').last.json as Map)['language'], 'swahili');
+      session.end();
+      await run(tester, const Duration(milliseconds: 600));
     });
 
     // 2026-12-14, from a phone: "First the actual AI response is displayed
