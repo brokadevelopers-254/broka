@@ -49,7 +49,7 @@ export function SignInPanel({
   title = 'Sign in to continue',
   lead = "We'll text you a code. No app or password needed.",
   onSignedIn,
-  codeInputVariant = 'standard',
+  codeInputVariant = 'segmented',
 }: {
   title?: string
   lead?: string

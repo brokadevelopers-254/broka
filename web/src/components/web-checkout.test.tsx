@@ -54,24 +54,25 @@ describe('SignInPanel', () => {
     type('Phone number', '0712345678')
     click('Send me a code')
     expect(await screen.findByLabelText('Code')).toBeTruthy()
+    expect(screen.getAllByTestId('otp-cell')).toHaveLength(6)
     expect(stub.to('/api/stores/session/code')[0]!.body).toEqual({ phone: '0712345678' })
     expect(stub.to('/api/stores/session/code')[0]!.headers['x-broka-web']).toBe('1')
     // Not a test environment: no code on the screen.
     expect(screen.queryByTestId('dev-code')).toBeNull()
 
     type('Code', '123456')
-    click('Continue')
+    click('Verify')
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(SIGNED_IN.user))
     expect(stub.to('/api/stores/session/verify')[0]!.body).toEqual({ phone: '0712345678', code: '123456' })
   })
 
-  it('renders six accessible-entry OTP cells for messaging and verifies a pasted code', async () => {
+  it('renders six accessible-entry OTP cells by default and verifies a pasted code', async () => {
     const stub = stubFetch({
       '/api/stores/session/code': json({ account_exists: true }),
       '/api/stores/session/verify': json(SIGNED_IN),
     })
     const onSignedIn = vi.fn()
-    render(<SignInPanel codeInputVariant="segmented" onSignedIn={onSignedIn} />)
+    render(<SignInPanel onSignedIn={onSignedIn} />)
     type('Phone number', '0712345678')
     click('Send me a code')
 
@@ -108,7 +109,7 @@ describe('SignInPanel', () => {
     click('Send me a code')
     await screen.findByLabelText('Code')
     type('Code', '000000')
-    click('Continue')
+    click('Verify')
     expect((await screen.findByRole('alert')).textContent).toBe('Invalid or expired code')
     expect(onSignedIn).not.toHaveBeenCalled()
   })
@@ -150,7 +151,7 @@ describe('SignInPanel', () => {
     click('Send me a code')
     await screen.findByLabelText('Code')
     type('Code', '123456')
-    click('Continue')
+    click('Verify')
     expect(await screen.findByRole('heading', { name: 'Continue as a guest' })).toBeTruthy()
     // No password, no registration: a name and the declarations.
     expect(screen.queryByLabelText(/password/i)).toBeNull()
@@ -196,7 +197,7 @@ describe('SignInPanel', () => {
     click('Send me a code')
     await screen.findByLabelText('Code')
     type('Code', '123456')
-    click('Continue')
+    click('Verify')
     await screen.findByLabelText('Your name')
     type('Your name', 'Amina Wanjiru')
     fireEvent.click(screen.getByLabelText('I am at least 18 years old.'))
