@@ -483,11 +483,13 @@ export function EnquiryThread({
               <SignInPanel
                 title="Sign in to answer your customers"
                 lead="Use the phone number your store is registered with. We'll text you a code - no app needed."
+                codeInputVariant="segmented"
               />
             ) : (
               <SignInPanel
                 title={`Sign in to message ${storeName}`}
                 lead="We'll text you a code - no app needed. The store replies here and in the BROKA app."
+                codeInputVariant="segmented"
               />
             )}
           </div>

@@ -49,10 +49,12 @@ export function SignInPanel({
   title = 'Sign in to continue',
   lead = "We'll text you a code. No app or password needed.",
   onSignedIn,
+  codeInputVariant = 'standard',
 }: {
   title?: string
   lead?: string
   onSignedIn?: (user: SessionUser) => void
+  codeInputVariant?: 'standard' | 'segmented'
 }) {
   const [step, setStep] = useState<Step>('phone')
   const [phone, setPhone] = useState('')
@@ -148,7 +150,7 @@ export function SignInPanel({
   return (
     <section className={styles.panel} aria-labelledby="sign-in-title" data-testid="sign-in">
       <h2 id="sign-in-title" className={styles.panelTitle}>
-        {step === 'account' ? 'Continue as a guest' : title}
+        {step === 'account' ? 'Continue as a guest' : step === 'code' && codeInputVariant === 'segmented' ? 'Enter the code' : title}
       </h2>
       {step === 'phone' && (
         <form onSubmit={sendCode} className={styles.field} noValidate>
@@ -180,26 +182,68 @@ export function SignInPanel({
               Test environment - your code is {devCode}
             </p>
           )}
-          <label htmlFor="sign-in-code">Code</label>
-          <input
-            id="sign-in-code"
-            className={styles.input}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={8}
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-            required
-          />
-          <button type="submit" className={styles.primary} disabled={busy || code.length < 4}>
-            {busy ? 'Checking…' : 'Continue'}
-          </button>
+          {codeInputVariant === 'segmented' ? (
+            <>
+              <label htmlFor="sign-in-code" className="visually-hidden">Code</label>
+              <div className={styles.otpCells}>
+                <div className={styles.otpCellRow} aria-hidden="true">
+                  {Array.from({ length: 6 }, (_, index) => (
+                    <span
+                      key={index}
+                      data-testid="otp-cell"
+                      className={`${styles.otpCell} ${code[index] ? '' : styles.otpCellEmpty} ${Math.min(code.length, 5) === index ? styles.otpCellActive : ''}`}
+                    >
+                      {code[index] ?? '–'}
+                    </span>
+                  ))}
+                </div>
+                <input
+                  id="sign-in-code"
+                  className={styles.otpInput}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  aria-label="Code"
+                  required
+                />
+              </div>
+              <div className={styles.otpActions}>
+                <button type="button" className={styles.secondary} onClick={() => setStep('phone')}>
+                  Back
+                </button>
+                <button type="submit" className={styles.primary} disabled={busy || code.length !== 6}>
+                  {busy ? 'Checking…' : 'Verify'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <label htmlFor="sign-in-code">Code</label>
+              <input
+                id="sign-in-code"
+                className={styles.input}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                required
+              />
+              <button type="submit" className={styles.primary} disabled={busy || code.length < 4}>
+                {busy ? 'Checking…' : 'Continue'}
+              </button>
+            </>
+          )}
           <p className={styles.hint}>
-            Wrong number or no code?{' '}
-            <button type="button" className={styles.linkish} onClick={() => setStep('phone')}>
-              Change number
-            </button>{' '}
-            or{' '}
+            {codeInputVariant === 'segmented' ? 'Didn’t get a code? ' : 'Wrong number or no code? '}
+            {codeInputVariant !== 'segmented' && <>
+              <button type="button" className={styles.linkish} onClick={() => setStep('phone')}>
+                Change number
+              </button>{' '}
+              or{' '}
+            </>}
             <button type="button" className={styles.linkish} onClick={() => void sendCode()} disabled={busy}>
               send it again
             </button>

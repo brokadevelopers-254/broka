@@ -65,6 +65,30 @@ describe('SignInPanel', () => {
     expect(stub.to('/api/stores/session/verify')[0]!.body).toEqual({ phone: '0712345678', code: '123456' })
   })
 
+  it('renders six accessible-entry OTP cells for messaging and verifies a pasted code', async () => {
+    const stub = stubFetch({
+      '/api/stores/session/code': json({ account_exists: true }),
+      '/api/stores/session/verify': json(SIGNED_IN),
+    })
+    const onSignedIn = vi.fn()
+    render(<SignInPanel codeInputVariant="segmented" onSignedIn={onSignedIn} />)
+    type('Phone number', '0712345678')
+    click('Send me a code')
+
+    const field = (await screen.findByLabelText('Code')) as HTMLInputElement
+    expect(field.getAttribute('autocomplete')).toBe('one-time-code')
+    expect(field.getAttribute('maxlength')).toBe('6')
+    expect(screen.getByRole('heading', { name: 'Enter the code' })).toBeTruthy()
+    expect(screen.getAllByTestId('otp-cell')).toHaveLength(6)
+    expect((screen.getByRole('button', { name: 'Verify' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(field, { target: { value: '12a34567' } })
+    expect(screen.getAllByTestId('otp-cell').map((cell) => cell.textContent)).toEqual(['1', '2', '3', '4', '5', '6'])
+    click('Verify')
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(SIGNED_IN.user))
+    expect(stub.to('/api/stores/session/verify')[0]!.body).toEqual({ phone: '0712345678', code: '123456' })
+  })
+
   it('shows the code only when the API sends one - a test environment', async () => {
     stubFetch({ '/api/stores/session/code': json({ account_exists: false, debug_code: '482913' }) })
     render(<SignInPanel />)
