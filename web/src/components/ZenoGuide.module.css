@@ -66,6 +66,7 @@
 .scrim {
   position: fixed;
   inset: 0;
+  height: 100dvh;
   z-index: 70;
   background: rgb(2 3 8 / 0.7);
   -webkit-backdrop-filter: blur(8px) saturate(1.2);
@@ -82,6 +83,8 @@
   flex-direction: column;
   width: min(460px, calc(100% - 20px));
   overflow: hidden;
+  /* Keeps the composer above a mobile keyboard where dvh tracks the visible area. */
+  max-height: calc(100dvh - 20px);
   border: 1px solid transparent;
   border-radius: 28px;
   background:
@@ -158,9 +161,12 @@
   margin: 3px 0 0;
   color: var(--text-low);
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  line-height: 1.35;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .headButton {
@@ -241,13 +247,60 @@
 
 .log {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 12px;
   min-height: 0;
   padding: 18px 16px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-bottom: 12px;
+}
+
+/* Signing in for the conversational assistant, with the basic guide offered
+   separately below it. */
+.gate {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gateNote {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgb(239 68 68 / 0.42);
+  border-radius: 14px;
+  background: rgb(239 68 68 / 0.08);
+  color: var(--text-high);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.guestOffer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.guestOffer p {
+  margin: 0;
+  color: var(--text-mid);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.loadingText {
+  margin: auto;
+  color: var(--text-mid);
+  font-size: 13px;
 }
 
 .zenoRow {
@@ -515,14 +568,68 @@
   line-height: 1.45;
 }
 
+.guestFoot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 18px calc(12px + env(safe-area-inset-bottom));
+  background: rgb(6 8 18 / 0.9);
+}
+
+.guestFoot .foot {
+  padding: 0;
+}
+
+.guestSwitch {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--violet-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 @media (max-width: 520px) {
+  .scrim {
+    height: 100dvh;
+  }
+
   .panel {
     top: 8px;
     right: 8px;
     bottom: 8px;
     left: 8px;
     width: auto;
+    max-height: none;
     border-radius: 24px;
+  }
+
+  .head {
+    gap: 8px;
+    padding: 12px 10px 12px 14px;
+  }
+
+  .orb {
+    width: 38px;
+    height: 38px;
+  }
+
+  .headText h2 {
+    font-size: 19px;
+  }
+
+  .headText p {
+    letter-spacing: 0.05em;
+  }
+
+  .headButton {
+    width: 38px;
+    height: 38px;
   }
 }
 

@@ -25,6 +25,7 @@ import { POST as createAccount } from './session/account/route'
 import { POST as sendCode } from './session/code/route'
 import { DELETE as signOut, GET as readSession } from './session/route'
 import { POST as verifyCode } from './session/verify/route'
+import { POST as zenoAssistant } from './zeno/assistant/route'
 
 const api = (path: string) => `${API_URL}${path}`
 
@@ -781,5 +782,104 @@ describe('the escrow provider list, for a page that has none of its own', () => 
 
   it('is asked for each time it is needed, never served from a copy', () => {
     expect(providersDynamic).toBe('force-dynamic')
+  })
+})
+
+describe('Zeno as the conversational assistant, through the web proxy', () => {
+  const ASSISTANT = api('/zeno/assistant/turn')
+  const PATH = '/api/stores/zeno/assistant'
+
+  const ask = (body: unknown, cookies: Record<string, string> = { broka_at: 'tok' }, headers: Record<string, string> = FROM_PAGE) =>
+    zenoAssistant(request(PATH, { body, headers, cookies }))
+
+  it('sends a signed-in visitor to /zeno/assistant/turn with the session and only the fields this site uses', async () => {
+    const { to } = stubFetch({
+      [ASSISTANT]: json({
+        reply: 'A seller usually releases the item after you confirm delivery.',
+        suggestions: ["Done - what's next?", 'Repeat this step'],
+        action: { type: 'CALL', contact: 'x' },
+        source: 'model',
+        facts: ['profile'],
+        model_calls: 1,
+        link: null,
+      }),
+    })
+    const res = await ask({
+      message: 'What if the seller refuses to release the item?',
+      history: [
+        { role: 'user', content: 'Help me pay with escrow' },
+        { role: 'assistant', content: 'Step 1 of 7 · Buying with Kenya Escrow' },
+      ],
+      user_id: 'u-evil',
+      listing_id: 'l-evil',
+      transaction: { amount: 1 },
+      language: 'swahili',
+      mode: 'voice',
+      screen_context: 'home',
+    })
+    expect(res.status).toBe(200)
+    const [call] = to(ASSISTANT, 'POST')
+    expect(call!.headers.authorization).toBe('Bearer tok')
+    expect(call!.body).toEqual({
+      message: 'What if the seller refuses to release the item?',
+      history: [
+        { role: 'user', content: 'Help me pay with escrow' },
+        { role: 'assistant', content: 'Step 1 of 7 · Buying with Kenya Escrow' },
+      ],
+      language: 'english',
+      mode: 'text',
+      screen_context: 'escrow_services',
+    })
+    expect(JSON.stringify(call!.body)).not.toContain('evil')
+    expect(await res.json()).toEqual({
+      reply: 'A seller usually releases the item after you confirm delivery.',
+      suggestions: ["Done - what's next?", 'Repeat this step'],
+      link: null,
+    })
+  })
+
+  it('renews an expired access token once with the refresh cookie and still reaches the assistant', async () => {
+    const { to } = stubFetch({
+      [ASSISTANT]: (c) =>
+        c.headers.authorization === 'Bearer old'
+          ? json({ detail: 'Could not validate credentials' }, 401)
+          : json({ reply: "Sure - here's how it works.", suggestions: [] }),
+      [api('/auth/token/refresh')]: json({ access_token: 'new', refresh_token: 'r2' }),
+    })
+    const res = await ask({ message: "I didn't understand" }, { broka_at: 'old', broka_rt: 'r1' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ reply: "Sure - here's how it works.", suggestions: [], link: null })
+    expect(to(ASSISTANT).map((c) => c.headers.authorization)).toEqual(['Bearer old', 'Bearer new'])
+    expect(cookie(res, 'broka_at')).toContain('broka_at=new')
+  })
+
+  it('tells an anonymous visitor to sign in, and never calls the assistant for them', async () => {
+    const { fn } = stubFetch({})
+    const res = await ask({ message: 'Help me pay with escrow' }, {})
+    expect(res.status).toBe(401)
+    expect(await res.json()).toMatchObject({ error: { code: 'SIGNED_OUT' } })
+    expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('refuses a cross-site request without calling the API', async () => {
+    const { fn } = stubFetch({})
+    const res = await ask({ message: 'Hello' }, { broka_at: 'tok' }, {})
+    expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({ error: { code: 'CROSS_SITE' } })
+    expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('rejects an empty message or a history that is not a list before any API call', async () => {
+    const { fn } = stubFetch({})
+    for (const body of [
+      { message: '   ' },
+      { message: 'Hello', history: 'not a list' },
+      { message: 'Hello', history: { role: 'user', content: 'x' } },
+    ]) {
+      const res = await ask(body)
+      expect(res.status).toBe(400)
+      expect(await res.json()).toMatchObject({ error: { code: 'INVALID' } })
+    }
+    expect(fn).not.toHaveBeenCalled()
   })
 })

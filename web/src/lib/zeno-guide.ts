@@ -1,23 +1,37 @@
-// Zeno walking a visitor through paying with an escrow service, one step at
-// a time, on the website (ZenoGuide.tsx) - the walkthrough the app's Zeno
-// gives, word for word: the API writes every turn (backend
-// zeno_assistant/escrow_walkthrough.py, through POST /zeno/escrow-guide/turn,
-// which this site's /api/stores/zeno/escrow passes on). No account is needed
-// and no model is asked: the steps are BROKA's own text, built from what
-// each service publishes about itself.
+// Zeno on the website (ZenoGuide.tsx), in two modes:
+//
+//  - Signed in: BROKA's full conversational assistant, POST
+//    /zeno/assistant/turn through this site's authenticated proxy
+//    (/api/stores/zeno/assistant). It runs the escrow walkthrough on verified
+//    rules, answers anything else with the model, and keeps the step context
+//    in the history the page sends each turn.
+//  - Anonymous: the fixed-step guest guide only, POST /zeno/escrow-guide/turn
+//    through /api/stores/zeno/escrow. No account and no model; it says so to
+//    the visitor and is offered only as an explicit alternative to signing in.
 //
 // STATELESS, LIKE THE APP. The page keeps the conversation and sends it with
 // every turn; where the visitor is comes from Zeno's own last step in it,
 // whose first line is a marker the server wrote ("Step 3 of 7 · Buying with
-// ..."). The page reads the same marker to show their progress.
+// ..."). The page reads the same marker to show their progress, and keeps
+// the last one while a free-form answer carries no marker.
 //
-// This file has no server-only imports: the route and the component both use
-// it, and it can be tested directly.
+// This file has no server-only imports: the routes and the component both
+// use it, and it can be tested directly.
 import { type EscrowProvider, isOfficialUrl } from './escrow-providers'
 import { parseRole, type TransactionRole } from './transaction-prep'
 
-/** This site's route for one turn (app/api/stores/zeno/escrow/route.ts). */
+/** The signed-in conversational assistant's route (app/api/stores/zeno/assistant/route.ts). */
+export const ASSISTANT_PATH = '/api/stores/zeno/assistant'
+
+/** The basic guest guide's route (app/api/stores/zeno/escrow/route.ts): fixed steps, no model. */
 export const GUIDE_PATH = '/api/stores/zeno/escrow'
+
+/** What the website tells the assistant about where it is. */
+export const ASSISTANT_CONTEXT = {
+  language: 'english',
+  mode: 'text',
+  screen_context: 'escrow_services',
+} as const
 
 /** What the visitor says to start - the app's own openers, each of which the
  *  server answers with the walkthrough itself. */
@@ -75,19 +89,38 @@ function clean(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, limit) : ''
 }
 
-/** The body the route sends the API, or null when there is nothing to say. */
+/** The body a route sends the API, or null when there is nothing to say.
+ *  [body.history] must be a list when present; malformed entries and roles are
+ *  dropped rather than forwarded. Nothing else from the page is passed on -
+ *  never a user id, listing id or transaction detail. */
 export function guideRequest(body: Record<string, unknown>): { message: string; history: GuideEntry[] } | null {
   const message = clean(body.message, MESSAGE_MAX)
   if (!message) return null
+  if (body.history !== undefined && !Array.isArray(body.history)) return null
   const raw = Array.isArray(body.history) ? body.history.slice(-HISTORY_KEEP) : []
   const history: GuideEntry[] = []
   for (const h of raw) {
-    if (!h || typeof h !== 'object') continue
+    if (!h || typeof h !== 'object' || Array.isArray(h)) continue
     const entry = h as Record<string, unknown>
+    if (entry.role !== 'user' && entry.role !== 'assistant') continue
+    if (typeof entry.content !== 'string') continue
     const content = clean(entry.content, ENTRY_MAX)
-    if (content) history.push({ role: entry.role === 'user' ? 'user' : 'assistant', content })
+    if (content) history.push({ role: entry.role, content })
   }
   return { message, history }
+}
+
+/** The signed-in assistant route's body: the conversation plus the fixed web
+ *  fields (English, typed text, the escrow context). */
+export function assistantRequest(body: Record<string, unknown>): {
+  message: string
+  history: GuideEntry[]
+  language: 'english'
+  mode: 'text'
+  screen_context: 'escrow_services'
+} | null {
+  const sent = guideRequest(body)
+  return sent ? { ...sent, ...ASSISTANT_CONTEXT } : null
 }
 
 // A provider's id as the directory spells it. Anything else is "no provider
@@ -161,7 +194,9 @@ export const CANNOT_CONFIRM =
   "Couldn't confirm that provider's official website just now, so it was not opened. Check your connection and try again."
 
 /** The API's turn, as far as the page shows it. Anything else in it - an
- *  action meant for the app, a field this site doesn't know - is dropped. */
+ *  action meant for the app, model metadata (source, facts, model_calls,
+ *  guarded), a field this site doesn't know - is dropped, so the page can
+ *  never execute a mobile action or show backend internals. */
 export function guideTurn(data: unknown): GuideTurn {
   const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
   const suggestions = (Array.isArray(d.suggestions) ? d.suggestions : [])

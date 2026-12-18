@@ -1,37 +1,35 @@
 'use client'
 
-// "Let Zeno guide me, step by step" on the website: Zeno walking a buyer - or
-// a store - through paying with an escrow service, one step at a time, in a
-// panel over the page. It is the app's walkthrough, word for word: every
-// reply is the API's (lib/zeno-guide.ts), with the replies to tap under the
-// newest one and, on the step that opens the service, a link to its own site.
+// "Let Zeno guide me, step by step" on the website: Zeno helping a visitor pay
+// through an escrow service, in a panel over the page.
 //
-// It is offered wherever the website talks about paying with escrow: the
-// escrow box (the cart, a product page, the store's details), a store's home
-// page, and the order pages where the buyer chooses how to pay and the store
-// is paid. No account and no app needed.
+// SIGNED IN: BROKA's full conversational assistant (POST
+// /zeno/assistant/turn through the authenticated /api/stores/zeno/assistant
+// proxy). It walks the escrow steps on verified rules, passes every other
+// question to the model with the step and provider context, and answers in its
+// own words. Every user message carries the conversation history.
 //
-// The conversation belongs to the button that opened it, for as long as the
-// page is open: closing the panel and opening it again keeps the visitor's
-// place - between two steps they will often be on the service's own site, in
-// another tab. "Start over" begins again from the button's own opener.
+// ANONYMOUS: the basic guest guide only (POST /zeno/escrow-guide/turn through
+// /api/stores/zeno/escrow) - fixed steps, no model - and it is labelled as
+// such. It is offered only as an explicit alternative to signing in; the
+// panel never pretends the guest guide is the AI assistant.
 //
 // ZENO'S LINK IS NOT A LINK (2026-12-09). On the step that opens a service, the
-// chip under Zeno's reply opens "Prepare your deal" (TransactionPrep.tsx), not
-// the service's own site: the visitor first says which side they are on and
-// gets the other person's details, and the site opens from that step's
-// "Continue to provider". The chip carries the provider, the side and the
-// domain the server named; none is trusted alone. The HOST passes
-// onOpenProvider when it has the provider list (the escrow box, the order
-// page); without one, this fetches the list when the chip is pressed. Either
-// way the link opens nothing unless its id, its address and its domain agree
-// with the list, and says why when it does not.
+// chip under Zeno's reply opens "Prepare your deal" (TransactionPrep.tsx). The
+// host passes onOpenProvider when it has the provider list; without one, this
+// fetches the list when the chip is pressed. Either way the link opens nothing
+// unless its id, its address and its domain agree with the list.
+//
+// The conversation belongs to the button that opened it, for as long as the
+// page is open. "Start over" begins again from the button's own opener.
 import Link from 'next/link'
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
+import { refreshSession, type SessionState, useSession } from '@/lib/session-client'
 import { webFetch } from '@/lib/web-api'
 import {
+  ASSISTANT_PATH,
   GUIDE_OPENERS,
   GUIDE_PATH,
   type GuideEntry,
@@ -44,6 +42,7 @@ import {
 } from '@/lib/zeno-guide'
 
 import { Icon } from './Icon'
+import { SignInPanel } from './SignInPanel'
 import { useProviderPrep } from './TransactionPrep'
 import styles from './ZenoGuide.module.css'
 
@@ -55,9 +54,23 @@ interface Message {
   turn?: GuideTurn
 }
 
+type GuideMode = 'assistant' | 'guest'
+
 /** The transcript as the API reads it. */
 const historyOf = (messages: Message[]): GuideEntry[] =>
   messages.map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }))
+
+/**
+ * Only mounted while the panel is open: asks whether this browser is signed
+ * in, so a closed Zeno button on every store page makes no request at all.
+ */
+function SessionWatcher({ onChange }: { onChange: (state: SessionState) => void }) {
+  const session = useSession()
+  useEffect(() => {
+    onChange(session)
+  }, [session, onChange])
+  return null
+}
 
 function ZenoBubble({ text }: { text: string }) {
   return (
@@ -119,6 +132,10 @@ export function ZenoGuide({
   const [linkProblem, setLinkProblem] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
   const [open, setOpen] = useState(false)
+  const [session, setSession] = useState<SessionState>({ status: 'loading' })
+  const [guestChosen, setGuestChosen] = useState(false)
+  const [authRequired, setAuthRequired] = useState(false)
+  const [started, setStarted] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState<{ text: string; history: GuideEntry[]; message: string } | null>(null)
@@ -128,6 +145,12 @@ export function ZenoGuide({
   const closeRef = useRef<HTMLButtonElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+
+  const signedIn = session.status === 'signed_in'
+  // A signed-in visitor always gets the assistant; the guest guide is only for
+  // someone who is signed out and chose it explicitly.
+  const assistantMode = signedIn && !guestChosen
+  const needsSignIn = authRequired || (session.status === 'signed_out' && !guestChosen)
 
   const close = () => setOpen(false)
 
@@ -142,7 +165,11 @@ export function ZenoGuide({
   }
 
   /** Says [text] to Zeno after [history] (the conversation as it stands). */
-  const send = async (text: string, history: GuideEntry[] = historyOf(messages)) => {
+  const send = async (
+    text: string,
+    history: GuideEntry[] = historyOf(messages),
+    mode: GuideMode = assistantMode ? 'assistant' : 'guest',
+  ) => {
     const said = text.trim().slice(0, 1000)
     if (!said || pending) return
     setFailed(null)
@@ -150,7 +177,8 @@ export function ZenoGuide({
     const mine: Message = { id: nextId.current++, role: 'user', text: said }
     setMessages((m) => [...m, mine])
     setPending(true)
-    const r = await webFetch<GuideTurn>(GUIDE_PATH, { method: 'POST', body: { message: said, history } })
+    const path = mode === 'assistant' ? ASSISTANT_PATH : GUIDE_PATH
+    const r = await webFetch<GuideTurn>(path, { method: 'POST', body: { message: said, history } })
     setPending(false)
     if (r.ok) {
       const turn = guideTurn(r.data)
@@ -162,19 +190,54 @@ export function ZenoGuide({
     // Not sent, as far as the conversation goes: what was said comes off it,
     // so the next try sends the same transcript the server would have read.
     setMessages((m) => m.filter((x) => x.id !== mine.id))
+    if (mode === 'assistant' && !r.ok && (r.status === 401 || r.error.code === 'SIGNED_OUT')) {
+      // Never fall back to the fixed guest guide when the assistant refuses the
+      // session: show the storefront's sign-in flow and say so.
+      setAuthRequired(true)
+      void refreshSession()
+      setFailed({ text: said, history, message: 'Sign in to talk with Zeno, then try again.' })
+      return
+    }
     setFailed({ text: said, history, message: r.ok ? "Zeno didn't answer that. Try again." : r.error.message })
   }
 
-  const start = () => {
+  const start = (mode: GuideMode = assistantMode ? 'assistant' : 'guest') => {
+    setStarted(true)
     setMessages([])
-    void send(prompt, [])
+    setFailed(null)
+    setAuthRequired(false)
+    void send(prompt, [], mode)
   }
 
   const openGuide = () => {
+    // The effect above starts the right guide once the session is known;
+    // opening it again keeps their place.
     setOpen(true)
-    // A first open starts the walkthrough; opening it again keeps their place.
-    if (messages.length === 0 && !pending) start()
   }
+
+  // Start as soon as the panel knows which guide this visitor gets: the
+  // assistant once the session says they are signed in, or the guest guide
+  // only after they chose it. Deferred a tick so it is not a synchronous
+  // state update inside the effect.
+  useEffect(() => {
+    if (!open || started || pending) return
+    const mode: GuideMode | null =
+      session.status === 'signed_in' ? 'assistant' : session.status === 'signed_out' && guestChosen ? 'guest' : null
+    if (!mode) return
+    const timer = setTimeout(() => start(mode), 0)
+    return () => clearTimeout(timer)
+    // start is stable in behaviour here; the guards above stop it repeating.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, started, pending, session.status, guestChosen])
+
+  // A signed-in session ends the guest mode and any sign-in gate.
+  const onSession = useCallback((next: SessionState) => {
+    setSession(next)
+    if (next.status === 'signed_in') {
+      setAuthRequired(false)
+      setGuestChosen(false)
+    }
+  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -193,12 +256,22 @@ export function ZenoGuide({
     }
   }, [open])
 
-  // The newest message in view, as a chat keeps it.
+  // The newest message in view, as a chat keeps it - also when a mobile
+  // keyboard opens and the visible area shrinks.
   useEffect(() => {
     if (!open) return
     const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     endRef.current?.scrollIntoView?.({ block: 'end', behavior: reduce ? 'auto' : 'smooth' })
   }, [open, messages, pending, failed])
+
+  useEffect(() => {
+    if (!open) return
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const keepNewest = () => endRef.current?.scrollIntoView?.({ block: 'end' })
+    viewport.addEventListener('resize', keepNewest)
+    return () => viewport.removeEventListener('resize', keepNewest)
+  }, [open])
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -208,7 +281,20 @@ export function ZenoGuide({
   }
 
   const newest = [...messages].reverse().find((m) => m.role === 'zeno')
-  const step = newest ? stepOf(newest.text) : null
+  // The last step marker anywhere in the conversation: a natural-language
+  // answer carries no marker, and the progress must stay where the visitor is.
+  const step = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!
+      if (m.role !== 'zeno') continue
+      const found = stepOf(m.text)
+      if (found) return found
+    }
+    return null
+  })()
+
+  const subtitle =
+    signedIn ? 'Your BROKA assistant' : guestChosen ? 'Basic guest guide · fixed steps' : 'Sign in to chat with Zeno'
 
   const panel = (
     <div className={styles.scrim} onClick={close}>
@@ -218,6 +304,7 @@ export function ZenoGuide({
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="zeno-guide"
+        data-mode={assistantMode ? 'assistant' : 'guest'}
         onClick={(e) => e.stopPropagation()}
       >
         <header className={styles.head}>
@@ -226,9 +313,15 @@ export function ZenoGuide({
           </span>
           <div className={styles.headText}>
             <h2 id={titleId}>Zeno</h2>
-            <p>Your escrow guide · step by step</p>
+            <p data-testid="zeno-guide-subtitle">{subtitle}</p>
           </div>
-          <button type="button" className={styles.headButton} onClick={start} disabled={pending} aria-label="Start over">
+          <button
+            type="button"
+            className={styles.headButton}
+            onClick={() => start()}
+            disabled={pending}
+            aria-label="Start over"
+          >
             <Icon name="restart" size={18} />
           </button>
           <button ref={closeRef} type="button" className={styles.headButton} onClick={close} aria-label="Close Zeno's guide">
@@ -236,7 +329,7 @@ export function ZenoGuide({
           </button>
         </header>
 
-        {step && (
+        {step && !needsSignIn && session.status !== 'loading' && (
           <div className={styles.progress} data-testid="zeno-guide-step">
             <p>
               <span>
@@ -252,109 +345,164 @@ export function ZenoGuide({
           </div>
         )}
 
-        <div className={styles.log} role="log" aria-live="polite" aria-busy={pending}>
-          {messages.map((m) =>
-            m.role === 'user' ? (
-              <div key={m.id} className={styles.userRow}>
-                <p className={styles.userBubble}>
-                  <span className="visually-hidden">You: </span>
-                  {m.text}
-                </p>
-              </div>
-            ) : (
-              <div key={m.id}>
-                <ZenoBubble text={m.text} />
-                {m === newest && !pending && m.turn && (m.turn.link || m.turn.suggestions.length > 0) && (
-                  <div className={styles.replies} data-testid="zeno-guide-replies">
-                    {m.turn.link && (
-                      <button
-                        type="button"
-                        className={styles.linkChip}
-                        onClick={() => void openLink(m.turn!.link!)}
-                        aria-disabled={opening || undefined}
-                        data-testid="zeno-guide-link"
-                      >
-                        {m.turn.link.label} <Icon name="arrow" size={15} />
-                      </button>
-                    )}
-                    {m.turn.suggestions.map((s) =>
-                      s === SEE_SERVICES ? (
-                        servicesHref ? (
-                          <Link key={s} className={styles.chip} href={servicesHref} onClick={close}>
-                            {s}
-                          </Link>
-                        ) : (
-                          <button key={s} type="button" className={styles.chip} onClick={close}>
-                            {s}
-                          </button>
-                        )
-                      ) : (
-                        <button key={s} type="button" className={styles.chip} onClick={() => void send(s)}>
-                          {s}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                )}
-              </div>
-            ),
-          )}
-          {pending && (
-            <div className={styles.zenoRow} role="status">
-              <span className={styles.avatar} aria-hidden="true">
-                <Icon name="sparkle" size={14} />
-              </span>
-              <p className={`${styles.zenoBubble} ${styles.typing}`}>
-                <span className="visually-hidden">Zeno is answering…</span>
-                <i aria-hidden="true" />
-                <i aria-hidden="true" />
-                <i aria-hidden="true" />
+        {needsSignIn ? (
+          <div className={styles.gate} data-testid="zeno-guide-gate">
+            {authRequired && (
+              <p className={styles.gateNote} role="alert">
+                Your session ended. Sign in to continue with the conversational Zeno.
               </p>
-            </div>
-          )}
-          {linkProblem && !pending && (
-            <div className={styles.failed} role="alert" data-testid="zeno-guide-link-problem">
-              <Icon name="alert" size={16} />
-              <p>{linkProblem}</p>
-            </div>
-          )}
-          {failed && !pending && (
-            <div className={styles.failed} role="alert">
-              <Icon name="alert" size={16} />
-              <p>{failed.message}</p>
-              <button type="button" className={styles.chip} onClick={() => void send(failed.text, failed.history)}>
-                Try again
+            )}
+            <SignInPanel
+              title="Sign in to talk with Zeno"
+              lead="Ask Zeno your own questions about paying safely with escrow. We'll text you a code."
+              onSignedIn={() => setAuthRequired(false)}
+            />
+            <div className={styles.guestOffer} data-testid="zeno-guest-offer">
+              <p>No account? The basic guest guide follows fixed steps. It does not use the AI assistant.</p>
+              <button
+                type="button"
+                className={styles.chip}
+                onClick={() => {
+                  setAuthRequired(false)
+                  setGuestChosen(true)
+                }}
+                data-testid="zeno-use-guest-guide"
+              >
+                Use the basic guest guide
               </button>
             </div>
-          )}
-          <div ref={endRef} />
-        </div>
+          </div>
+        ) : session.status === 'loading' ? (
+          <div className={styles.log} data-testid="zeno-guide-loading">
+            <p className={styles.loadingText}>Checking your session…</p>
+          </div>
+        ) : (
+          <>
+            <div className={styles.log} role="log" aria-live="polite" aria-busy={pending}>
+              {messages.map((m) =>
+                m.role === 'user' ? (
+                  <div key={m.id} className={styles.userRow}>
+                    <p className={styles.userBubble}>
+                      <span className="visually-hidden">You: </span>
+                      {m.text}
+                    </p>
+                  </div>
+                ) : (
+                  <div key={m.id}>
+                    <ZenoBubble text={m.text} />
+                    {m === newest && !pending && m.turn && (m.turn.link || m.turn.suggestions.length > 0) && (
+                      <div className={styles.replies} data-testid="zeno-guide-replies">
+                        {m.turn.link && (
+                          <button
+                            type="button"
+                            className={styles.linkChip}
+                            onClick={() => void openLink(m.turn!.link!)}
+                            aria-disabled={opening || undefined}
+                            data-testid="zeno-guide-link"
+                          >
+                            {m.turn.link.label} <Icon name="arrow" size={15} />
+                          </button>
+                        )}
+                        {m.turn.suggestions.map((s) =>
+                          s === SEE_SERVICES ? (
+                            servicesHref ? (
+                              <Link key={s} className={styles.chip} href={servicesHref} onClick={close}>
+                                {s}
+                              </Link>
+                            ) : (
+                              <button key={s} type="button" className={styles.chip} onClick={close}>
+                                {s}
+                              </button>
+                            )
+                          ) : (
+                            <button key={s} type="button" className={styles.chip} onClick={() => void send(s)}>
+                              {s}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ),
+              )}
+              {pending && (
+                <div className={styles.zenoRow} role="status">
+                  <span className={styles.avatar} aria-hidden="true">
+                    <Icon name="sparkle" size={14} />
+                  </span>
+                  <p className={`${styles.zenoBubble} ${styles.typing}`}>
+                    <span className="visually-hidden">Zeno is answering…</span>
+                    <i aria-hidden="true" />
+                    <i aria-hidden="true" />
+                    <i aria-hidden="true" />
+                  </p>
+                </div>
+              )}
+              {linkProblem && !pending && (
+                <div className={styles.failed} role="alert" data-testid="zeno-guide-link-problem">
+                  <Icon name="alert" size={16} />
+                  <p>{linkProblem}</p>
+                </div>
+              )}
+              {failed && !pending && (
+                <div className={styles.failed} role="alert">
+                  <Icon name="alert" size={16} />
+                  <p>{failed.message}</p>
+                  <button type="button" className={styles.chip} onClick={() => void send(failed.text, failed.history)}>
+                    Try again
+                  </button>
+                </div>
+              )}
+              <div ref={endRef} />
+            </div>
 
-        <form className={styles.composer} onSubmit={onSubmit}>
-          <input
-            className={styles.input}
-            aria-label="Ask Zeno"
-            placeholder="Ask Zeno, or say “next”"
-            maxLength={1000}
-            autoComplete="off"
-            enterKeyHint="send"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <button type="submit" className={styles.send} disabled={pending || !draft.trim()} aria-label="Send">
-            <Icon name="send" size={18} />
-          </button>
-        </form>
-        <p className={styles.foot}>
-          Zeno&rsquo;s steps are BROKA&rsquo;s own guidance. The escrow services are independent businesses, not run by
-          BROKA.
-        </p>
+            <form className={styles.composer} onSubmit={onSubmit}>
+              <input
+                className={styles.input}
+                aria-label="Ask Zeno"
+                placeholder={assistantMode ? 'Ask Zeno a question…' : 'Say next to continue…'}
+                maxLength={1000}
+                autoComplete="off"
+                enterKeyHint="send"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onFocus={() => endRef.current?.scrollIntoView?.({ block: 'end' })}
+              />
+              <button type="submit" className={styles.send} disabled={pending || !draft.trim()} aria-label="Send">
+                <Icon name="send" size={18} />
+              </button>
+            </form>
+
+            {assistantMode ? (
+              <p className={styles.foot}>
+                Zeno&rsquo;s steps are BROKA&rsquo;s own guidance. The escrow services are independent businesses, not
+                run by BROKA. Zeno can make mistakes.
+              </p>
+            ) : (
+              <div className={styles.guestFoot}>
+                <p className={styles.foot}>
+                  Basic guest guide: fixed steps only, not the AI assistant. The escrow services are independent
+                  businesses, not run by BROKA.
+                </p>
+                <button
+                  type="button"
+                  className={styles.guestSwitch}
+                  onClick={() => setGuestChosen(false)}
+                  data-testid="zeno-guest-sign-in"
+                >
+                  Sign in to ask Zeno questions
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </section>
     </div>
   )
 
   return (
     <>
+      {open && <SessionWatcher onChange={onSession} />}
       <button
         ref={triggerRef}
         type="button"
