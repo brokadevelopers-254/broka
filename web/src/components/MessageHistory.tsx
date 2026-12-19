@@ -3,15 +3,25 @@
 // with consecutive messages from one side drawn as one turn under one time
 // (lib/messages.ts timelineOf). A message the browser is still sending, or
 // could not send, says so under it - with Retry when sending again is safe.
+// Sent messages show a single check; Seen (double cyan check) appears only
+// when the API explicitly provides read_at or is_read.
 // The viewer is the buyer on a store's pages, and the store in its own
 // workspace (`me`); `storeName` and `storeLogo` are then the customer's.
 //
 // The buyer's orders with the store are part of the same conversation: each
 // step - the request, the store's answer, changes, dispatch, completion -
-// sits between the messages at the moment it happened, and opens the order.
+// sits between the messages as a tone-coded status card and opens the order.
 import Link from 'next/link'
 
-import { mention, type OrderStep, type Side, type ThreadMessage, timelineOf, timeLabel } from '@/lib/messages'
+import {
+  mention,
+  type OrderStep,
+  orderStepMeta,
+  type Side,
+  type ThreadMessage,
+  timelineOf,
+  timeLabel,
+} from '@/lib/messages'
 
 import { Icon } from './Icon'
 import styles from './messaging.module.css'
@@ -20,6 +30,26 @@ import { StoreAvatar } from './StoreAvatar'
 export interface ShownMessage extends ThreadMessage {
   /** The browser's own copy of a message, until the thread has the stored one. */
   local?: { status: 'sending' | 'sent' | 'failed'; error?: string; retryable?: boolean }
+}
+
+function DoubleCheckIcon() {
+  return (
+    <svg
+      width="15"
+      height="13"
+      viewBox="0 0 18 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M1.5 7.5 4.8 10.8 11.2 3.4" />
+      <path d="M6.8 7.5 10.1 10.8 16.5 3.4" />
+    </svg>
+  )
 }
 
 export function MessageHistory({
@@ -57,23 +87,41 @@ export function MessageHistory({
             {day.entries.map((entry) => {
               if (entry.type === 'step') {
                 const { step } = entry
+                const meta = orderStepMeta(step.kind)
                 const body = (
                   <>
-                    <Icon name="receipt" size={14} />
-                    <span>
-                      <strong>Order {step.reference}</strong> · {step.label}
+                    <span className={styles.orderStepIcon} data-tone={meta.tone} aria-hidden="true">
+                      <Icon name={meta.icon} size={15} />
                     </span>
-                    <time dateTime={step.created_at ?? undefined}>{timeLabel(step.created_at)}</time>
+                    <span className={styles.orderStepBody}>
+                      <span className={styles.orderStepTop}>
+                        <span className={styles.orderStepRef}>
+                          <strong>Order {step.reference}</strong>
+                          <span className={styles.orderStepTag} data-tone={meta.tone}>
+                            {meta.tag}
+                          </span>
+                        </span>
+                        <time dateTime={step.created_at ?? undefined}>{timeLabel(step.created_at)}</time>
+                      </span>
+                      <span className={styles.orderStepText}>{step.label}</span>
+                    </span>
+                    {stepPath && (
+                      <span className={styles.orderStepChevron} aria-hidden="true">
+                        <Icon name="chevron" size={15} />
+                      </span>
+                    )}
                   </>
                 )
                 return (
-                  <li key={entry.key} className={styles.orderStep} data-testid="order-step">
+                  <li key={entry.key} className={styles.orderStep} data-testid="order-step" data-tone={meta.tone}>
                     {stepPath ? (
-                      <Link href={stepPath(step)} className={styles.orderStepLink}>
+                      <Link href={stepPath(step)} className={styles.orderStepLink} data-tone={meta.tone}>
                         {body}
                       </Link>
                     ) : (
-                      <span className={styles.orderStepLink}>{body}</span>
+                      <span className={styles.orderStepLink} data-tone={meta.tone}>
+                        {body}
+                      </span>
                     )}
                   </li>
                 )
@@ -82,6 +130,8 @@ export function MessageHistory({
               const mine = turn.role === me
               const last = turn.messages.at(-1)
               const status = last?.local?.status
+              const seen = mine && Boolean(last?.is_read || last?.read_at)
+              const clockText = timeLabel(turn.at)
               return (
                 <li key={turn.key} className={`${styles.turn} ${mine ? styles.mine : styles.theirs}`}>
                   {!mine && <StoreAvatar name={storeName} logo={storeLogo} size={30} className={styles.turnAvatar} />}
@@ -123,12 +173,22 @@ export function MessageHistory({
                             <span className={styles.spinner} aria-hidden="true" />
                             Sending…
                           </span>
-                        ) : status === 'sent' ? (
-                          <span>
-                            <Icon name="check" size={13} /> Sent
+                        ) : mine ? (
+                          <span
+                            className={seen ? styles.receiptSeen : styles.receiptSent}
+                            data-testid={seen ? 'message-seen' : 'message-sent'}
+                          >
+                            {seen ? <DoubleCheckIcon /> : <Icon name="check" size={13} />}
+                            {seen ? 'Seen' : 'Sent'}
+                            {clockText ? (
+                              <>
+                                {' · '}
+                                <time dateTime={turn.at ?? undefined}>{clockText}</time>
+                              </>
+                            ) : null}
                           </span>
                         ) : (
-                          <time dateTime={turn.at ?? undefined}>{timeLabel(turn.at)}</time>
+                          <time dateTime={turn.at ?? undefined}>{clockText}</time>
                         )}
                       </p>
                     )}

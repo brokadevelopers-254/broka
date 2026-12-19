@@ -10,6 +10,7 @@ import {
   type ThreadMessage,
   timelineOf,
   timeLabel,
+  orderStepMeta,
 } from './messages'
 
 // 10:00 on Wednesday 18 November 2026 in Nairobi (UTC+3).
@@ -168,5 +169,18 @@ describe('a message that could not be sent', () => {
     const failure = sendFailure(409, { code: 'STORE_NOT_OPEN', message: "Clanix isn't open right now." })
     expect(failure).toEqual({ message: "Not sent - Clanix isn't open right now.", retryable: false })
     expect(sendFailure(401, { code: 'SIGNED_OUT' }).retryable).toBe(false)
+  })
+})
+
+describe('orderStepMeta', () => {
+  it('maps real order lifecycle events to visual tones and tags', () => {
+    expect(orderStepMeta('submitted')).toMatchObject({ tone: 'info', icon: 'receipt', tag: 'Requested' })
+    expect(orderStepMeta('seller_accepted')).toMatchObject({ tone: 'good', icon: 'check', tag: 'Accepted' })
+    expect(orderStepMeta('buyer_confirmed')).toMatchObject({ tone: 'good', icon: 'check', tag: 'Confirmed' })
+    expect(orderStepMeta('preparing')).toMatchObject({ tone: 'active', icon: 'clock', tag: 'Preparing' })
+    expect(orderStepMeta('dispatched')).toMatchObject({ tone: 'active', icon: 'truck', tag: 'On the way' })
+    expect(orderStepMeta('seller_proposed_changes')).toMatchObject({ tone: 'warn', icon: 'alert', tag: 'Updated' })
+    expect(orderStepMeta('seller_cancelled')).toMatchObject({ tone: 'bad', icon: 'close', tag: 'Cancelled' })
+    expect(orderStepMeta('unknown_event')).toMatchObject({ tone: 'info', icon: 'receipt', tag: 'Update' })
   })
 })

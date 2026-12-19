@@ -27,6 +27,8 @@ export function threadFrom(data: unknown, me: Side): { messages: ThreadMessage[]
       ...(role === me && typeof m.client_msg_id === 'string' && CLIENT_ID.test(m.client_msg_id)
         ? { client_msg_id: m.client_msg_id }
         : {}),
+      ...(typeof m.read_at === 'string' ? { read_at: m.read_at } : {}),
+      ...(typeof m.is_read === 'boolean' ? { is_read: m.is_read } : {}),
     })
   }
   return { messages }

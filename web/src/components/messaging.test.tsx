@@ -276,7 +276,7 @@ describe('reading a conversation', () => {
     const turns = [...log.querySelectorAll('li > ol > li')]
     expect(turns.map((t) => t.textContent)).toEqual([
       // Two messages a minute apart are one turn, under one time.
-      'Is it in stock?And the charger?You · 08:01',
+      'Is it in stock?And the charger?You · Sent · 08:01',
       'CYes, both.Clanix · 08:30',
     ])
   })
@@ -298,9 +298,9 @@ describe('reading a conversation', () => {
     const log = screen.getByRole('log', { name: 'Messages with Clanix' })
     const rows = [...log.querySelectorAll('li > ol > li')].map((li) => li.textContent)
     expect(rows).toEqual([
-      'Do you have it in black?You · 08:00',
-      'Order BK-1001 · You sent an order request08:05',
-      'Order BK-1001 · The store accepted your order08:19',
+      'Do you have it in black?You · Sent · 08:00',
+      'Order BK-1001Requested08:05You sent an order request',
+      'Order BK-1001Accepted08:19The store accepted your order',
       'CYes, sent the offer.Clanix · 08:20',
     ])
     const steps = screen.getAllByTestId('order-step')
