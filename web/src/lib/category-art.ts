@@ -253,3 +253,35 @@ export function categoryArtPath(category: string | null | undefined, subcategory
   const path = child ?? TOP_LEVEL[parent]
   return path ? `/store-assets/category-art/${path}` : null
 }
+
+// Full-bleed dark-studio 3D hero banners for every top-level category,
+// matched to the storefront glassmorphic aesthetic (public/store-assets/category-heroes/).
+const HERO_ART: Record<string, string> = {
+  "automobiles": "automobiles.webp",
+  "vehicles": "automobiles.webp",
+  "property": "property.webp",
+  "land": "land.webp",
+  "electronics": "electronics.webp",
+  "fashion": "fashion.webp",
+  "agriculture": "agriculture.webp",
+  "home & furniture": "home-and-furniture.webp",
+  "food and food stuffs": "food-and-beverages.webp",
+  "construction": "construction.webp",
+  "beauty & personal care": "beauty-and-personal-care.webp",
+  "health & medical": "health-and-medical.webp",
+  "baby & kids": "baby-and-kids.webp",
+  "gaming": "gaming.webp",
+  "sports & fitness": "sports-and-fitness.webp",
+  "books & education": "books-and-education.webp",
+  "music & instruments": "music-and-instruments.webp",
+  "arts & crafts": "arts-and-crafts.webp",
+  "business & industrial": "business-and-industrial.webp",
+  "pets & animals": "pets-and-animals.webp",
+  "services": "services.webp",
+  "other": "other.webp"
+}
+
+export function categoryHeroPath(category: string | null | undefined): string {
+  const file = category ? HERO_ART[key(category)] : undefined
+  return `/store-assets/category-heroes/${file ?? "other.webp"}`
+}

@@ -17,7 +17,7 @@ import type { CSSProperties } from 'react'
 
 import { storeCategoryTiles } from '@/components/CategoryPills'
 import { type ProductCardData, filtersQuery } from '@/lib/catalogue'
-import { categoryArtPath } from '@/lib/category-art'
+import { categoryArtPath, categoryHeroPath } from '@/lib/category-art'
 import { plural } from '@/lib/format'
 import { asset, storeDetailsPath, storeMessagesPath, storeShopPath } from '@/lib/links'
 import { buyerStars, replyTimeLabel, reviewCountLabel, reviewDate } from '@/lib/ratings'
@@ -28,6 +28,7 @@ import type { StoreView } from '@/lib/storefront'
 import { AddToCart } from './AddToCart'
 import { AppButton } from './AppButton'
 import { EscrowExplainerVideo } from './EscrowExplainerVideo'
+import { HeroCarousel, type HeroSlide } from './HeroCarousel'
 import { Icon } from './Icon'
 import { Perks } from './Perks'
 import { Price } from './Price'
@@ -106,7 +107,23 @@ export function StoreLanding({
   const reply = replyFigure(store.response_minutes)
   // The same reply time as a sentence, in the store details page's words.
   const replyLine = replyTimeLabel(store.response_minutes)
+  const heroArt = categoryHeroPath(store.category)
   const fallbackArt = categoryArtPath(store.category)
+  const heroSlides: HeroSlide[] = (() => {
+    if (heroImage) {
+      return [{ src: heroImage, srcSet: heroSrcSet, label: store.name }]
+    }
+    const seen = new Set<string>([heroArt])
+    const slides: HeroSlide[] = [{ src: heroArt, label: store.category || store.name }]
+    for (const tile of tiles) {
+      if (slides.length >= 6) break
+      const candidate = categoryHeroPath(tile.category ?? tile.name)
+      if (!candidate || seen.has(candidate)) continue
+      seen.add(candidate)
+      slides.push({ src: candidate, label: tile.name })
+    }
+    return slides
+  })()
   // With store orders on, a question needs no app: the conversation is on
   // the website, so it is the hero's second action. Without them it opens
   // the app, and stays with the store's story further down.
@@ -157,7 +174,11 @@ export function StoreLanding({
     <div className={styles.landing} style={lit}>
       <main id="main-content" className={styles.main}>
         <section className={styles.hero} data-empty={emptyStore || undefined} aria-labelledby="landing-title">
-          <div className={styles.heroCard}>
+          <div className={styles.heroCard} data-category-hero={!heroImage || undefined}>
+            {!heroImage && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={heroArt} alt="" className={styles.heroBackdrop} aria-hidden="true" fetchPriority="high" />
+            )}
             <span className={styles.heroGlow} aria-hidden="true" />
 
             <div className={styles.heroCopy}>
@@ -240,29 +261,13 @@ export function StoreLanding({
                 className={styles.heroVisual}
                 aria-label={`Browse ${store.name} products`}
               >
-                {heroImage ? (
+                <HeroCarousel
+                  slides={heroSlides}
+                  className={!heroImage ? styles.visualFallback : undefined}
+                />
+                {!heroImage && !heroArt && fallbackArt && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={heroImage}
-                    srcSet={heroSrcSet}
-                    sizes="(max-width: 900px) 100vw, 62vw"
-                    alt=""
-                    fetchPriority="high"
-                  />
-                ) : (
-                  // No cover yet: the store's category art, held back in the
-                  // dark, with the store's own initial lit over it - the
-                  // shop's own sign first, not a stock picture passed off as
-                  // its shop.
-                  <span className={styles.visualFallback} aria-hidden="true">
-                    {fallbackArt && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={fallbackArt} alt="" className={styles.visualFallbackArt} />
-                    )}
-                    {/* With a product card floating here, the store's initial
-                        would sit behind it: the card is the better sign. */}
-                    {!spotlight && <span className={styles.visualMonogram}>{view.initial}</span>}
-                  </span>
+                  <img src={fallbackArt} alt="" className={styles.visualFallbackArt} />
                 )}
                 <span className={styles.visualShade} />
                 <span className={styles.visualScan} aria-hidden="true" />
@@ -270,15 +275,17 @@ export function StoreLanding({
                   <span className={styles.eyebrowDot} aria-hidden="true" />
                   {context || 'On BROKA'}
                 </span>
-                <span className={styles.visualCaption}>
-                  <span className={styles.visualCaptionText}>
-                    <strong>{!heroImage ? 'Category art' : emptyStore ? 'Store photo' : store.listing_count > 0 ? plural(store.listing_count, 'product') : 'Collections'}</strong>
-                    <span>{!heroImage ? 'no cover uploaded yet' : emptyStore ? 'not a product listing' : store.listing_count > 0 ? 'to explore' : 'to discover'}</span>
+                {heroImage && (
+                  <span className={styles.visualCaption}>
+                    <span className={styles.visualCaptionText}>
+                      <strong>{emptyStore ? 'Store photo' : store.listing_count > 0 ? plural(store.listing_count, 'product') : 'Collections'}</strong>
+                      <span>{emptyStore ? 'not a product listing' : store.listing_count > 0 ? 'to explore' : 'to discover'}</span>
+                    </span>
+                    <span className={styles.visualArrow} aria-hidden="true">
+                      <Icon name="arrow" size={16} />
+                    </span>
                   </span>
-                  <span className={styles.visualArrow} aria-hidden="true">
-                    <Icon name="arrow" size={16} />
-                  </span>
-                </span>
+                )}
               </Link>
               {spotlight && (
                 <div className={styles.spotlight} data-spot>

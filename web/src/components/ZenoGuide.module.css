@@ -66,6 +66,8 @@
 .scrim {
   position: fixed;
   inset: 0;
+  height: 100vh;
+  height: 100dvh;
   z-index: 70;
   background: rgb(2 3 8 / 0.7);
   -webkit-backdrop-filter: blur(8px) saturate(1.2);
@@ -81,6 +83,7 @@
   display: flex;
   flex-direction: column;
   width: min(460px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
   overflow: hidden;
   border: 1px solid transparent;
   border-radius: 28px;
@@ -159,8 +162,10 @@
   color: var(--text-low);
   font-family: var(--font-mono);
   font-size: 10.5px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
+  line-height: 1.3;
   text-transform: uppercase;
+  overflow-wrap: break-word;
 }
 
 .headButton {
@@ -187,6 +192,63 @@
 .headButton:disabled {
   opacity: 0.45;
   cursor: progress;
+}
+
+/* Mode notice when using the fixed basic guest guide. */
+.modeBanner {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--border);
+  background: rgb(139 117 255 / 0.08);
+  color: var(--text-mid);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.modeSwitch {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--violet-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.modeSwitch:hover {
+  color: #fff;
+}
+
+/* Sign-in gate and guest-guide choice inside the panel. */
+.authGate {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guestOption {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.03);
+}
+
+.guestOption p {
+  margin: 0;
+  color: var(--text-mid);
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 /* Where they are: "Step 3 of 7 · Buying with ...", and a light per step. */
@@ -248,6 +310,7 @@
   padding: 18px 16px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .zenoRow {
@@ -522,7 +585,26 @@
     bottom: 8px;
     left: 8px;
     width: auto;
+    max-height: calc(100% - 16px);
     border-radius: 24px;
+  }
+
+  .head {
+    gap: 10px;
+    padding: 14px 12px 14px 14px;
+  }
+
+  .headText p {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+
+  .composer {
+    padding: 10px 12px 6px;
+  }
+
+  .foot {
+    padding: 0 14px calc(10px + env(safe-area-inset-bottom));
   }
 }
 

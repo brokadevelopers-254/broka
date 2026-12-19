@@ -1577,34 +1577,43 @@
 
   .heroCard {
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+    gap: 18px;
     min-height: 0;
-    padding: 26px 22px;
-  }
-
-  .heroCopy {
-    grid-row: 1;
+    padding: 14px 16px 20px;
   }
 
   .stage {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
+    position: relative;
+    grid-row: 1;
+    grid-column: 1;
+    z-index: 2;
     min-height: 0;
     height: auto;
+    aspect-ratio: 16 / 10;
+  }
+
+  .heroCopy {
+    grid-row: 2;
+    grid-column: 1;
+    padding-inline: 4px;
   }
 
   .heroVisual {
-    border: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    border-radius: 20px;
+    background: radial-gradient(80% 70% at 50% 20%, #1a2350, #070a16 78%);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.06),
+      0 18px 40px -24px rgb(0 0 0 / 0.9);
   }
 
   .heroVisual > img,
   .visualFallbackArt {
-    object-position: 66% 30%;
-    opacity: 0.8;
+    object-position: 60% center;
+    opacity: 1;
   }
 
   .visualMonogram {
@@ -1613,22 +1622,26 @@
 
   .visualShade {
     background:
-      linear-gradient(180deg, rgb(4 6 15 / 0.8) 0%, rgb(4 6 15 / 0.5) 48%, rgb(4 6 15 / 0.87) 100%),
-      radial-gradient(90% 80% at 80% 10%, transparent, rgb(4 6 15 / 0.72) 100%),
-      linear-gradient(120deg, var(--tint-a-soft, rgb(139 117 255 / 0.24)), transparent 70%);
+      linear-gradient(180deg, rgb(4 6 15 / 0.08) 0%, transparent 45%, rgb(4 6 15 / 0.52) 100%);
   }
 
   .visualScan,
-  .visualTag,
   .visualCaption,
   .spotlight {
     display: none;
   }
 
+  .visualTag {
+    top: 12px;
+    left: 12px;
+    padding: 5px 10px;
+    font-size: 10px;
+  }
+
   .readout {
     position: relative;
     z-index: 2;
-    grid-row: 2;
+    grid-row: 3;
     grid-column: 1;
     background: rgb(6 9 21 / 0.86);
   }
@@ -1963,5 +1976,131 @@
 @keyframes gauge {
   from {
     stroke-dasharray: 0 100;
+  }
+}
+
+/* ── Category-specific 3D hero backdrop (matched to BROKA mockups) ─────── */
+.heroBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 78% center;
+  opacity: 0.92;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 0.25) 30%, #000 58%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 0.25) 30%, #000 58%, #000 100%);
+}
+
+.heroCard[data-category-hero] .visualFallbackArt {
+  object-position: 82% center;
+  filter: saturate(1.08) brightness(0.96);
+}
+
+.heroCard[data-category-hero] .primaryAction {
+  background: linear-gradient(120deg, #2bd4ff 0%, #5e7cff 48%, #8b5cf6 100%);
+  box-shadow:
+    0 16px 38px -14px rgb(43 212 255 / 0.55),
+    0 0 42px -16px rgb(139 92 246 / 0.85),
+    inset 0 1px rgb(255 255 255 / 0.35);
+}
+
+@media (max-width: 900px) {
+  .heroBackdrop {
+    object-position: 72% 85%;
+    opacity: 0.42;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / 0.5) 45%, #000 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / 0.5) 45%, #000 100%);
+  }
+}
+
+/* ── Auto-scrolling horizontal hero carousel ───────────────────────────── */
+.carousel {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.carouselTrack {
+  position: relative;
+  z-index: -3;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.carouselSlide {
+  position: relative;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.carouselImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 62% center;
+  filter: saturate(1.04) brightness(0.92);
+}
+
+.carouselDots {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--radius-pill);
+  background: rgb(5 8 18 / 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transform: translateX(-50%);
+}
+
+.carouselDot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.35);
+  cursor: pointer;
+  transition:
+    width 0.3s var(--ease-out),
+    background 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+.carouselDot[data-active] {
+  width: 22px;
+  background: linear-gradient(90deg, #2bd4ff 0%, #8b5cf6 100%);
+  box-shadow: 0 0 10px rgb(84 215 233 / 0.7);
+}
+
+@media (max-width: 900px) {
+  .carouselDots {
+    bottom: 10px;
+    padding: 4px 8px;
+  }
+
+  .heroBackdrop {
+    opacity: 0.22;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carouselTrack {
+    transition: none;
   }
 }
