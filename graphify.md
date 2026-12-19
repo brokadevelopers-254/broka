@@ -2007,6 +2007,7 @@ Routes under `web/src/app/` (`:name` is a dynamic segment):
 | `/api/stores/session/code` | route | Send a sign-in code to a phone number (POST {phone}). |
 | `/api/stores/session` | route | Who is signed in on this browser (GET), and signing out (DELETE). |
 | `/api/stores/session/verify` | route | Check a sign-in code (POST {phone, code}). |
+| `/api/stores/zeno/assistant` | route | Authenticated conversational Zeno assistant on the website (POST {message, history}): forwards to POST /zeno/assistant/turn using the visit… |
 | `/api/stores/zeno/escrow` | route | One turn of Zeno's escrow walkthrough on the website (POST {message, history}): the API's public guide, POST /zeno/escrow-guide/turn - the… |
 | `/download` | page |  |
 | `/og/:file` | route | Link-preview images: https://broka.co.ke/og/<image id>.jpg |
@@ -2072,7 +2073,7 @@ Modules:
 - `web/src/lib/visitor.ts` — This browser's anonymous visitor id, and the campaign link that brought it to a store - for the owner's counts (visits, cart additions) and…
 - `web/src/lib/web-api.ts` — The browser's calls to this site's own /api/stores routes - the only API the pages talk to.
 - `web/src/lib/web-app.ts` — BROKA as an installed web app (the manifest at /store/manifest.webmanifest).
-- `web/src/lib/zeno-guide.ts` — Zeno walking a visitor through paying with an escrow service, one step at a time, on the website (ZenoGuide.tsx) - the walkthrough the app'…
+- `web/src/lib/zeno-guide.ts` — Zeno on the website (ZenoGuide.tsx):
 - `web/src/components/AccountHeader.tsx` — The top of the buyer's own BROKA pages - their orders and their messages, from every store.
 - `web/src/components/AccountTabs.tsx` — The account's sections as tabs, each with what is waiting in it: order updates not yet read, store conversations with a reply not yet read,…
 - `web/src/components/AddToCart.tsx` — Add to cart on a product card, and the − n + stepper it becomes once the product is in the cart - the way shops show it.
@@ -2091,6 +2092,7 @@ Modules:
 - `web/src/components/EscrowBox.tsx` — "Pay with escrow" - the independent escrow services BROKA lists, where a buyer decides how to pay: the cart, the product page and the store…
 - `web/src/components/EscrowExplainerVideo.tsx` — BROKA's escrow explainer: a 1:15 video on how escrow works, shown as a large preview card wherever a buyer decides how to pay (EscrowBox.ts…
 - `web/src/components/Gallery.tsx` — A product's photos: one large image on a stage lit by the photo itself (a blurred copy behind it fills the frame, so a tall or wide photo i…
+- `web/src/components/HeroCarousel.tsx`
 - `web/src/components/HomeLink.tsx` — A link to BROKA's home page.
 - `web/src/components/Icon.tsx` — The storefront's icons, as inline SVG: emoji and text glyphs (⌕, ✉, ⓘ) render differently on every phone and looked unfinished next to the…
 - `web/src/components/InboxView.tsx` — The buyer's conversations with every store on BROKA: their account's Messages page.
@@ -2134,7 +2136,7 @@ Modules:
 - `web/src/components/TrustChips.tsx` — The seller's real record: verified, completed deals, rating, deal time, since.
 - `web/src/components/VisitBeacon.tsx` — Counts this page view as a store visit, for the owner's stats, from the visitor's own browser (so crawlers that don't run scripts aren't co…
 - `web/src/components/WebCheckout.tsx` — Sending a store an order request from the website - on any phone, tablet or computer, with no app.
-- `web/src/components/ZenoGuide.tsx` — "Let Zeno guide me, step by step" on the website: Zeno walking a buyer - or a store - through paying with an escrow service, one step at a…
+- `web/src/components/ZenoGuide.tsx` — Zeno on the website:
 
 ## CI
 
