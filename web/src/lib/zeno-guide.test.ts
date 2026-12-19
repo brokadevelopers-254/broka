@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type EscrowProvider, UNDOCUMENTED_SETUP } from './escrow-providers'
-import { CANNOT_CONFIRM, type GuideLink, guideRequest, guideTurn, resolveGuideLink, stepOf } from './zeno-guide'
+import { ASSISTANT_PATH, assistantRequest, assistantTurn, CANNOT_CONFIRM, type GuideLink, guideRequest, guideTurn, latestStep, resolveGuideLink, stepOf } from './zeno-guide'
 
 const provider = (id: string, name: string, domain: string, url = `https://${domain}/`): EscrowProvider => ({
   id,
@@ -184,5 +184,71 @@ describe('the rest of the walkthrough, unchanged', () => {
     expect(body.history.every((h) => h.content.length === 2000)).toBe(true)
     expect(body).not.toHaveProperty('admin')
     expect(guideRequest({ message: '   ' })).toBeNull()
+  })
+})
+
+describe('conversational assistant request and response shaping', () => {
+  it('builds the /zeno/assistant/turn payload with fixed webstore context and bounded history', () => {
+    const history = Array.from({ length: 16 }, (_, i) => ({
+      role: i % 2 ? 'user' : 'assistant',
+      content: `turn-${i}`.padEnd(2500, 'a'),
+    }))
+    const payload = assistantRequest({
+      message: '  What if the seller refuses?  ',
+      history,
+      user_id: 'invented',
+      listing_id: 'invented-listing',
+      mode: 'voice',
+      language: 'swahili',
+      screen_context: 'home',
+    })
+    expect(ASSISTANT_PATH).toBe('/api/stores/zeno/assistant')
+    expect(payload).not.toBeNull()
+    expect(payload!.message).toBe('What if the seller refuses?')
+    expect(payload!.history).toHaveLength(12)
+    expect(payload!.history.every((h) => h.content.length === 2000)).toBe(true)
+    expect(payload!.language).toBe('english')
+    expect(payload!.mode).toBe('text')
+    expect(payload!.screen_context).toBe('escrow_services')
+    expect(payload).not.toHaveProperty('user_id')
+    expect(payload).not.toHaveProperty('listing_id')
+    expect(assistantRequest({ message: '   ' })).toBeNull()
+  })
+
+  it('shapes assistant responses by stripping mobile actions and internal metadata', () => {
+    const turn = assistantTurn({
+      reply: 'Raise a dispute with the provider before releasing funds.',
+      suggestions: ["Done - what's next?", 'Repeat this step'],
+      action: { type: 'OPEN_CHAT', contact: 'Seller' },
+      source: 'model',
+      model_calls: 2,
+      facts: ['escrow'],
+      guarded: ['phone'],
+    })
+    expect(turn).toEqual({
+      reply: 'Raise a dispute with the provider before releasing funds.',
+      suggestions: ["Done - what's next?", 'Repeat this step'],
+      link: null,
+    })
+    expect(turn).not.toHaveProperty('action')
+    expect(turn).not.toHaveProperty('model_calls')
+    expect(turn).not.toHaveProperty('facts')
+    expect(turn).not.toHaveProperty('guarded')
+  })
+
+  it('preserves the latest escrow step across natural-language replies', () => {
+    expect(
+      latestStep([
+        'Step 2 of 7 · Buying with Kenya Escrow\n\nOpen Kenya Escrow yourself.',
+        'If the seller refuses to release the item, raise a dispute before releasing funds.',
+        'In simple terms, your money stays protected until you confirm delivery.',
+      ]),
+    ).toEqual({
+      number: 2,
+      total: 7,
+      role: 'buying',
+      provider: 'Kenya Escrow',
+    })
+    expect(latestStep(['Hello, how can I help?'])).toBeNull()
   })
 })

@@ -1,22 +1,25 @@
-// Zeno walking a visitor through paying with an escrow service, one step at
-// a time, on the website (ZenoGuide.tsx) - the walkthrough the app's Zeno
-// gives, word for word: the API writes every turn (backend
-// zeno_assistant/escrow_walkthrough.py, through POST /zeno/escrow-guide/turn,
-// which this site's /api/stores/zeno/escrow passes on). No account is needed
-// and no model is asked: the steps are BROKA's own text, built from what
-// each service publishes about itself.
+// Zeno on the website (ZenoGuide.tsx):
 //
-// STATELESS, LIKE THE APP. The page keeps the conversation and sends it with
-// every turn; where the visitor is comes from Zeno's own last step in it,
-// whose first line is a marker the server wrote ("Step 3 of 7 · Buying with
-// ..."). The page reads the same marker to show their progress.
+// - For signed-in storefront visitors, Zeno uses the full conversational AI
+//   assistant through POST /api/stores/zeno/assistant -> POST /zeno/assistant/turn.
+//   The backend handles verified escrow walkthrough steps, passes open-ended
+//   questions to the AI model with the active escrow context, applies fraud
+//   checks, and returns contextual suggestions.
 //
-// This file has no server-only imports: the route and the component both use
-// it, and it can be tested directly.
+// - For anonymous visitors without an account, the public fixed walkthrough
+//   (POST /api/stores/zeno/escrow -> POST /zeno/escrow-guide/turn) remains
+//   available only as an explicitly identified basic guest guide. No model is
+//   asked on that route.
+//
+// This file has no server-only imports: the routes and components both use it,
+// and it can be tested directly.
 import { type EscrowProvider, isOfficialUrl } from './escrow-providers'
 import { parseRole, type TransactionRole } from './transaction-prep'
 
-/** This site's route for one turn (app/api/stores/zeno/escrow/route.ts). */
+/** Authenticated conversational AI assistant route (app/api/stores/zeno/assistant/route.ts). */
+export const ASSISTANT_PATH = '/api/stores/zeno/assistant'
+
+/** Public fixed step-by-step guest walkthrough route (app/api/stores/zeno/escrow/route.ts). */
 export const GUIDE_PATH = '/api/stores/zeno/escrow'
 
 /** What the visitor says to start - the app's own openers, each of which the
@@ -34,8 +37,8 @@ export const paidThrough = (provider: string) => `How do I get paid through ${pr
  *  screen for it; here it is the way back to the list on the page. */
 export const SEE_SERVICES = 'See escrow services'
 
-/** What the route passes on: the newest of the transcript is all the server
- *  reads (it looks at Zeno's last few messages), each entry clipped. */
+/** What the routes pass on: the newest of the transcript is all the server
+ *  reads, each entry clipped. */
 const HISTORY_KEEP = 12
 const ENTRY_MAX = 2000
 const MESSAGE_MAX = 1000
@@ -71,11 +74,19 @@ export interface GuideStep {
   provider: string
 }
 
+export interface AssistantPayload {
+  message: string
+  history: GuideEntry[]
+  language: 'english'
+  mode: 'text'
+  screen_context: 'escrow_services'
+}
+
 function clean(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, limit) : ''
 }
 
-/** The body the route sends the API, or null when there is nothing to say. */
+/** The body the guest walkthrough route sends the API, or null when there is nothing to say. */
 export function guideRequest(body: Record<string, unknown>): { message: string; history: GuideEntry[] } | null {
   const message = clean(body.message, MESSAGE_MAX)
   if (!message) return null
@@ -88,6 +99,21 @@ export function guideRequest(body: Record<string, unknown>): { message: string; 
     if (content) history.push({ role: entry.role === 'user' ? 'user' : 'assistant', content })
   }
   return { message, history }
+}
+
+/** The body the authenticated AI assistant route sends POST /zeno/assistant/turn,
+ *  or null when there is nothing to say. Never forwards invented user ids,
+ *  listing ids, or transaction details. */
+export function assistantRequest(body: Record<string, unknown>): AssistantPayload | null {
+  const base = guideRequest(body)
+  if (!base) return null
+  return {
+    message: base.message,
+    history: base.history,
+    language: 'english',
+    mode: 'text',
+    screen_context: 'escrow_services',
+  }
 }
 
 // A provider's id as the directory spells it. Anything else is "no provider
@@ -161,7 +187,8 @@ export const CANNOT_CONFIRM =
   "Couldn't confirm that provider's official website just now, so it was not opened. Check your connection and try again."
 
 /** The API's turn, as far as the page shows it. Anything else in it - an
- *  action meant for the app, a field this site doesn't know - is dropped. */
+ *  action meant for the app, internal model metadata, or a field this site
+ *  doesn't know - is dropped. */
 export function guideTurn(data: unknown): GuideTurn {
   const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
   const suggestions = (Array.isArray(d.suggestions) ? d.suggestions : [])
@@ -169,6 +196,13 @@ export function guideTurn(data: unknown): GuideTurn {
     .filter(Boolean)
     .slice(0, 8)
   return { reply: clean(d.reply, 4000), suggestions, link: safeLink(d.link) }
+}
+
+/** Shapes a POST /zeno/assistant/turn response for the webstore. Keeps reply,
+ *  bounded suggestions, and a validated provider link; strips mobile actions
+ *  and backend metadata. */
+export function assistantTurn(data: unknown): GuideTurn {
+  return guideTurn(data)
 }
 
 const STEP = /^Step (\d+) of (\d+) [·-] (Buying|Selling) with (.+?)\s*$/
@@ -181,6 +215,16 @@ export function stepOf(reply: string): GuideStep | null {
   const total = Number(m[2])
   if (!(number >= 1 && total >= number && total <= 20)) return null
   return { number, total, role: m[3] === 'Selling' ? 'selling' : 'buying', provider: m[4]! }
+}
+
+/** The active escrow step across Zeno's replies so far: keeps the progress
+ *  bar visible when Zeno answers a natural-language question mid-walkthrough. */
+export function latestStep(replies: readonly string[]): GuideStep | null {
+  for (let i = replies.length - 1; i >= 0; i -= 1) {
+    const step = stepOf(replies[i]!)
+    if (step) return step
+  }
+  return null
 }
 
 export type ReplyBlock =

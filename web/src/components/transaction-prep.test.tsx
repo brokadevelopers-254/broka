@@ -26,6 +26,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type EscrowDirectory, type EscrowProvider, directoryView, REQUIRED_NOTICE } from '@/lib/escrow-providers'
+import { resetSession } from '@/lib/session-client'
 import { requestMessage } from '@/lib/transaction-prep'
 import directoryFixture from '@/test/escrow-directory.json'
 import { json, stubFetch } from '@/test/fixtures'
@@ -968,8 +969,13 @@ describe('the escrow box', () => {
 // ═══ Zeno's link ═════════════════════════════════════════════════════════════
 
 describe("Zeno's \"Open <provider>\" link", () => {
-  const GUIDE = '/api/stores/zeno/escrow'
+  const SESSION = '/api/stores/session'
+  const GUIDE = '/api/stores/zeno/assistant'
   const LIST = '/api/stores/escrow-providers'
+  const signedIn = () => json({ signed_in: true, user: { id: 'u1', name: 'Amina', phone: '+254712345678' } })
+
+  beforeEach(() => resetSession())
+  afterEach(() => resetSession())
 
   const link = (over: Record<string, unknown> = {}) => ({
     label: 'Open Kenya Escrow',
@@ -996,7 +1002,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
   }
 
   it('in the escrow box opens the preparation dialog for that provider on the side Zeno established, and opens nothing yet', async () => {
-    const stub = stubFetch({ [GUIDE]: turn(link()) })
+    const stub = stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()) })
     render(<EscrowBox compact directory={DIRECTORY} />)
     pressChip(await openZeno())
     expect(byId('prep-provider-name').textContent).toBe('Kenya Escrow')
@@ -1005,11 +1011,11 @@ describe("Zeno's \"Open <provider>\" link", () => {
     expect(inDialog().queryAllByRole('link')).toHaveLength(0)
     // The box had the list, so none was asked for.
     expect(stub.to(LIST)).toHaveLength(0)
-    expect(stub.calls.map((c) => c.url)).toEqual([GUIDE])
+    expect(stub.calls.map((c) => c.url)).toEqual([SESSION, GUIDE])
   })
 
   it('stacks over Zeno\u2019s panel; Escape closes the dialog first, then the panel', async () => {
-    stubFetch({ [GUIDE]: turn(link()) })
+    stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()) })
     render(<EscrowBox compact directory={DIRECTORY} />)
     pressChip(await openZeno())
     expect(screen.getByTestId('zeno-guide')).toBeTruthy()
@@ -1024,7 +1030,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
   })
 
   it('opens the list\u2019s address for the provider, not the path in the message', async () => {
-    stubFetch({ [GUIDE]: turn(link({ url: 'https://kenyaescrow.com/some/other/page?utm_source=chat' })) })
+    stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link({ url: 'https://kenyaescrow.com/some/other/page?utm_source=chat' })) })
     render(<EscrowBox compact directory={DIRECTORY} />)
     pressChip(await openZeno())
     chooseRole('selling')
@@ -1034,7 +1040,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
   })
 
   it('a link with no side leaves the person to say which, and a link from an older server still works', async () => {
-    stubFetch({ [GUIDE]: turn({ label: 'Open Kenya Escrow', url: 'https://kenyaescrow.com' }) })
+    stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn({ label: 'Open Kenya Escrow', url: 'https://kenyaescrow.com' }) })
     render(<EscrowBox compact directory={DIRECTORY} />)
     pressChip(await openZeno())
     expect(byId('prep-provider-name').textContent).toBe('Kenya Escrow')
@@ -1047,7 +1053,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
     ['a domain that is not the one the list has for that provider', { canonical_domain: 'kelele.co.ke' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
     ['a retired provider', { provider_id: 'econfirm', url: 'https://econfirm.co.ke/', canonical_domain: 'econfirm.co.ke', label: 'Open eConfirm' }, "That provider isn't on Broka's list, so it was not opened."],
   ])('refuses %s, says why, and opens no dialog', async (_name, over, message) => {
-    stubFetch({ [GUIDE]: turn(link(over)) })
+    stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link(over)) })
     render(<EscrowBox compact directory={DIRECTORY} />)
     pressChip(await openZeno())
     expect((await screen.findByTestId('zeno-guide-link-problem')).textContent).toContain(message)
@@ -1055,7 +1061,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
   })
 
   it('a refusal goes away when the person goes on with Zeno', async () => {
-    stubFetch({ [GUIDE]: turn(link({ url: 'https://escrowkenya.com/' })) })
+    stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link({ url: 'https://escrowkenya.com/' })) })
     render(<EscrowBox compact directory={DIRECTORY} />)
     pressChip(await openZeno())
     await screen.findByTestId('zeno-guide-link-problem')
@@ -1064,7 +1070,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
   })
 
   it('the chip is a button, not a link: Zeno\u2019s panel holds no link to a provider\u2019s address', async () => {
-    stubFetch({ [GUIDE]: turn(link()) })
+    stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()) })
     render(<EscrowBox compact directory={DIRECTORY} />)
     const chip = await openZeno()
     expect(chip.tagName).toBe('BUTTON')
@@ -1073,7 +1079,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
 
   describe('where the page has no list of its own (a store\u2019s home, a store\u2019s order)', () => {
     it('asks for the list when the link is pressed, then opens that provider\u2019s dialog', async () => {
-      const stub = stubFetch({ [GUIDE]: turn(link()), [LIST]: json(DIRECTORY) })
+      const stub = stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()), [LIST]: json(DIRECTORY) })
       render(<ZenoGuide />)
       expect(stub.to(LIST)).toHaveLength(0)
       pressChip(await openZeno())
@@ -1085,7 +1091,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
     })
 
     it('checks the link against the list it fetched, and refuses the same way', async () => {
-      stubFetch({ [GUIDE]: turn(link({ url: 'https://kenyaescrow.com.evil.example/' })), [LIST]: json(DIRECTORY) })
+      stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link({ url: 'https://kenyaescrow.com.evil.example/' })), [LIST]: json(DIRECTORY) })
       render(<ZenoGuide />)
       pressChip(await openZeno())
       expect((await screen.findByTestId('zeno-guide-link-problem')).textContent).toContain("doesn't match Kenya Escrow's official website")
@@ -1097,7 +1103,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
       ['no providers', () => json({ providers: [], disclaimer: REQUIRED_NOTICE, notices: [] })],
       ['something that is not a list', () => json({ hello: 'there' })],
     ])('with %s from the list, nothing opens and the person is told it could not be confirmed', async (_name, answer) => {
-      stubFetch({ [GUIDE]: turn(link()), [LIST]: answer() })
+      stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()), [LIST]: answer() })
       render(<ZenoGuide />)
       pressChip(await openZeno())
       expect((await screen.findByTestId('zeno-guide-link-problem')).textContent).toContain("Couldn't confirm that provider's official website")
@@ -1105,7 +1111,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
     })
 
     it('with the network down, nothing opens', async () => {
-      const stub = stubFetch({ [GUIDE]: turn(link()) })
+      const stub = stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()) })
       render(<ZenoGuide />)
       const chip = await openZeno()
       stub.fn.mockImplementation(async () => {
@@ -1117,7 +1123,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
     })
 
     it('asks again each time, so a provider suspended a minute ago does not open from an older list', async () => {
-      const stub = stubFetch({ [GUIDE]: turn(link()), [LIST]: json(DIRECTORY) })
+      const stub = stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()), [LIST]: json(DIRECTORY) })
       render(<ZenoGuide />)
       pressChip(await openZeno())
       await screen.findByTestId('prep-modal')
@@ -1133,7 +1139,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
     })
 
     it('what is typed in the dialog never goes to the list route or the guide route', async () => {
-      const stub = stubFetch({ [GUIDE]: turn(link()), [LIST]: json(DIRECTORY) })
+      const stub = stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()), [LIST]: json(DIRECTORY) })
       render(<ZenoGuide />)
       pressChip(await openZeno())
       await screen.findByTestId('prep-modal')
@@ -1142,12 +1148,12 @@ describe("Zeno's \"Open <provider>\" link", () => {
       press(inDialog().getByRole('link', { name: /Continue to provider/ }))
       const sent = JSON.stringify(stub.calls)
       for (const secret of ['Zephaniah', '987', 'testperson']) expect(sent.includes(secret), secret).toBe(false)
-      expect(stub.calls.map((c) => c.url).sort()).toEqual([GUIDE, LIST].sort())
+      expect(stub.calls.map((c) => c.url).sort()).toEqual([SESSION, GUIDE, LIST].sort())
     })
   })
 
   it('a host that handles the link itself is given it and asked nothing else: no list is fetched', async () => {
-    const stub = stubFetch({ [GUIDE]: turn(link()), [LIST]: json(DIRECTORY) })
+    const stub = stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()), [LIST]: json(DIRECTORY) })
     const handled: unknown[] = []
     render(
       <ZenoGuide
@@ -1171,7 +1177,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
   })
 
   it('a host that refuses the link has its sentence shown under the chip', async () => {
-    stubFetch({ [GUIDE]: turn(link()) })
+    stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link()) })
     render(<ZenoGuide onOpenProvider={async () => 'Not from here.'} />)
     pressChip(await openZeno())
     expect((await screen.findByTestId('zeno-guide-link-problem')).textContent).toBe('Not from here.')
