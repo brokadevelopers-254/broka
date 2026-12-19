@@ -19,7 +19,7 @@ export default function Home() {
             payments for now, so the lead promises neither (lib/safety.ts;
             the footer says how to pay). */}
         <p className={styles.lead}>
-          BROKA is Kenya&apos;s AI-brokered marketplace. Zeno, BROKA&apos;s broker, carries questions and offers
+          BROKA is Kenya&apos;s AI-powered marketplace. Zeno, BROKA&apos;s AI assistant, carries questions and offers
           between buyer and seller until you agree a deal.
         </p>
         <a className="button" href={APP_DOWNLOAD_URL} rel="nofollow">

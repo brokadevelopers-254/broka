@@ -91,7 +91,7 @@ export function StoreHeader({
               </Link>
             )}
           </nav>
-          {active !== 'home' && (
+          {active === 'shop' && (
             <div className={styles.search}>
               <CatalogueControls
                 basePath={searchBase ?? paths.shop}

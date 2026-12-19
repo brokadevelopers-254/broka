@@ -44,6 +44,7 @@ import {
   SEE_SERVICES,
 } from '@/lib/zeno-guide'
 
+import { asset } from '@/lib/links'
 import { Icon } from './Icon'
 import { SignInPanel } from './SignInPanel'
 import { useProviderPrep } from './TransactionPrep'
@@ -85,7 +86,8 @@ function ZenoBubble({ text }: { text: string }) {
   return (
     <div className={styles.zenoRow}>
       <span className={styles.avatar} aria-hidden="true">
-        <Icon name="sparkle" size={14} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={asset('/zeno-icon.png')} alt="" className={styles.zenoImg} />
       </span>
       <div className={styles.zenoBubble}>
         <span className="visually-hidden">Zeno: </span>
@@ -338,7 +340,8 @@ export function ZenoGuide({
       >
         <header className={styles.head}>
           <span className={styles.orb} aria-hidden="true">
-            <Icon name="sparkle" size={20} />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={asset('/zeno-icon.png')} alt="" className={styles.zenoImg} />
           </span>
           <div className={styles.headText}>
             <h2 id={titleId}>Zeno</h2>
@@ -557,12 +560,14 @@ export function ZenoGuide({
       >
         {variant === 'inline' ? (
           <>
-            <Icon name="sparkle" size={15} /> {label}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={asset('/zeno-icon.png')} alt="" className={styles.inlineZenoIcon} /> {label}
           </>
         ) : (
           <>
             <span className={styles.triggerOrb} aria-hidden="true">
-              <Icon name="sparkle" size={17} />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={asset('/zeno-icon.png')} alt="" className={styles.zenoImg} />
             </span>
             <span className={styles.triggerLabel}>{label}</span>
             <Icon name="arrow" size={17} />

@@ -641,3 +641,27 @@
     transform: translateY(-3px);
   }
 }
+
+.zenoImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.inlineZenoIcon {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+  vertical-align: middle;
+}
+
+.orb,
+.avatar,
+.triggerOrb {
+  overflow: hidden;
+  padding: 0;
+}
