@@ -16,7 +16,7 @@ type CategoryTile = {
 }
 
 /** The same shelves as the app: actual subcategories when present, otherwise their parent category. */
-export function storeCategoryTiles(categories: StoreCategory[]): CategoryTile[] {
+export function storeCategoryTiles(categories: StoreCategory[], fallbackCategory?: string | null): CategoryTile[] {
   return categories
     .flatMap<CategoryTile>((category) => {
       if (category.subcategories?.length) {
@@ -35,7 +35,9 @@ export function storeCategoryTiles(categories: StoreCategory[]): CategoryTile[] 
         count: category.count,
         category: category.name,
         subcategoryId: null,
-        art: categoryArtPath(category.name),
+        art:
+          categoryArtPath(category.name) ??
+          (fallbackCategory ? categoryArtPath(fallbackCategory, category.name) : null),
       }]
     })
 }
