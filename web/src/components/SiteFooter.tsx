@@ -8,7 +8,7 @@ export function SiteFooter() {
     <footer className={styles.footer}>
       <p>{SITE_PAY_LINE}</p>
       <p className={styles.small}>
-        <HomeLink>BROKA</HomeLink> · Kenya&apos;s AI-brokered marketplace
+        <HomeLink>BROKA</HomeLink> · Kenya&apos;s AI-powered marketplace
       </p>
     </footer>
   )

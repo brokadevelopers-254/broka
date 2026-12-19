@@ -90,7 +90,7 @@ export function StoreFooter({ view, categories = [] }: { view: StoreView; catego
         </div>
       </div>
       <p className={styles.footerBase}>
-        © {store.name} · Powered by <HomeLink>BROKA</HomeLink>, Kenya&apos;s AI-brokered marketplace
+        © {store.name} · Powered by <HomeLink>BROKA</HomeLink>, Kenya&apos;s AI-powered marketplace
       </p>
       {/* The store's name across the foot, as a sign: decoration, sized
           from its length (shop.module.css .footerMark). */}

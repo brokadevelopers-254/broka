@@ -8,7 +8,7 @@ import styles from './download.module.css'
 
 export const metadata: Metadata = {
   title: 'Get the BROKA app',
-  description: 'Take Kenya’s AI-brokered marketplace with you. Browse stores and talk through deals with Zeno in the BROKA app.',
+  description: 'Take Kenya’s AI-powered marketplace with you. Browse stores and talk through deals with Zeno in the BROKA app.',
   alternates: { canonical: '/download' },
 }
 
@@ -23,7 +23,7 @@ export default function DownloadPage() {
         <p className={styles.kicker}>BROKA, wherever you go</p>
         <h1 id="download-title">A better way to buy and sell in Kenya.</h1>
         <p className={styles.lead}>
-          Browse independent stores, ask questions, and carry the conversation through to a deal with Zeno, BROKA&apos;s AI broker.
+          Browse independent stores, ask questions, and carry the conversation through to a deal with Zeno, BROKA&apos;s AI assistant.
         </p>
         <ul className={styles.features}>
           <li><span aria-hidden="true">01</span><div><strong>Explore real stores</strong><small>Find products and browse sellers across Kenya.</small></div></li>

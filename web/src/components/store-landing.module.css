@@ -575,38 +575,44 @@
 .spotlight {
   position: absolute;
   z-index: 3;
-  bottom: 124px;
-  left: 18px;
-  display: grid;
-  gap: 9px;
-  width: min(330px, calc(100% - 36px));
-  padding: 10px;
+  right: 14px;
+  bottom: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 22px;
+  border-radius: 18px;
   background:
-    radial-gradient(120% 90% at 0% 0%, rgb(139 117 255 / 0.24), transparent 60%) padding-box,
-    linear-gradient(180deg, rgb(18 23 48 / 0.96), rgb(8 11 24 / 0.97)) padding-box,
+    radial-gradient(120% 90% at 0% 0%, rgb(139 117 255 / 0.22), transparent 60%) padding-box,
+    linear-gradient(180deg, rgb(14 19 42 / 0.9), rgb(7 10 22 / 0.94)) padding-box,
     var(--edge-strong) border-box;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   box-shadow:
-    0 30px 60px -28px rgb(0 0 0 / 0.98),
-    0 0 60px -24px rgb(122 92 240 / 0.85);
+    0 20px 44px -22px rgb(0 0 0 / 0.96),
+    0 0 40px -22px rgb(122 92 240 / 0.72);
 }
 
 .spotlightLink {
   display: grid;
-  grid-template-columns: 62px minmax(0, 1fr) auto;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  border-radius: 16px;
+  gap: 10px;
+  border-radius: 14px;
 }
 
 .spotlightImage {
   display: grid;
-  width: 62px;
-  height: 62px;
+  width: 48px;
+  height: 48px;
   overflow: hidden;
   place-items: center;
-  border-radius: 14px;
+  border-radius: 12px;
   background: radial-gradient(70% 60% at 50% 32%, #2a3366, #0b0e1f 76%);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
   font-size: 30px;
@@ -2102,5 +2108,21 @@
 @media (prefers-reduced-motion: reduce) {
   .carouselTrack {
     transition: none;
+  }
+}
+
+/* When the desktop spotlight bar sits at the bottom of the stage, float the
+   carousel dots neatly in the top-right corner opposite the category badge. */
+@media (min-width: 901px) {
+  .stage:has([data-spot]) .carouselDots {
+    top: 18px;
+    right: 18px;
+    bottom: auto;
+    left: auto;
+    transform: none;
+  }
+
+  .spotlightBuy {
+    flex: none;
   }
 }

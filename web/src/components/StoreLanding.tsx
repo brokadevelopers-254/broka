@@ -77,7 +77,7 @@ export function StoreLanding({
   const owner = store.owner
   const shopPath = storeShopPath(store.slug)
   const [spotlight, ...moreProducts] = products
-  const mappedTiles = storeCategoryTiles(categories)
+  const mappedTiles = storeCategoryTiles(categories, store.category)
   const tiles = mappedTiles.length ? mappedTiles : view.sellCategories.map((name) => ({
     name,
     parent: name,
@@ -117,8 +117,10 @@ export function StoreLanding({
     const slides: HeroSlide[] = [{ src: heroArt, label: store.category || store.name }]
     for (const tile of tiles) {
       if (slides.length >= 6) break
-      const candidate = categoryHeroPath(tile.category ?? tile.name)
+      const keyName = tile.category ?? tile.name
+      const candidate = categoryHeroPath(keyName)
       if (!candidate || seen.has(candidate)) continue
+      if (candidate.endsWith('/other.webp') && keyName.trim().toLowerCase() !== 'other') continue
       seen.add(candidate)
       slides.push({ src: candidate, label: tile.name })
     }

@@ -309,8 +309,9 @@ describe("on a store's home page, before shopping", () => {
   it('is a section of its own with a heading, and the same large card', () => {
     render(home())
     const section = screen.getByRole('region', { name: 'New to escrow?' })
-    expect(within(section).getByTestId('escrow-explainer')).toBeTruthy()
-    expect(pictureIn(section)!.getAttribute('src')).toBe(THUMBNAIL)
+    const card = within(section).getByTestId('escrow-explainer')
+    expect(card).toBeTruthy()
+    expect(pictureIn(card)!.getAttribute('src')).toBe(THUMBNAIL)
     expect(playButton(section)).toBeTruthy()
     expect(videoIn(section)).toBeNull()
   })

@@ -18,6 +18,9 @@ export interface ThreadMessage {
   created_at: string | null
   /** The id the buyer's browser gave its own message when it sent it. */
   client_msg_id?: string | null
+  /** Read receipt from the API when available; never guessed locally. */
+  read_at?: string | null
+  is_read?: boolean
 }
 
 /** The shortest question the API takes (stores/{id}/enquiries: ENQUIRY_EMPTY). */
@@ -241,4 +244,44 @@ export function sendFailure(status: number, error: { code?: string; message?: st
   if (status === 401) return { message: 'Not sent - you were signed out. Sign in again to send it.', retryable: false }
   if (status >= 500) return { message: "Not sent - BROKA couldn't take it just now. Try again in a moment.", retryable: true }
   return { message: error.message ? `Not sent - ${error.message}` : 'Not sent.', retryable: false }
+}
+
+export type OrderStepTone = 'info' | 'good' | 'active' | 'warn' | 'bad'
+export type OrderStepIcon = 'receipt' | 'check' | 'clock' | 'bag' | 'truck' | 'alert' | 'close'
+
+/** Visual tone and icon for an order timeline step in a conversation. */
+export function orderStepMeta(kind: string): { tone: OrderStepTone; icon: OrderStepIcon; tag: string } {
+  switch (kind) {
+    case 'submitted':
+      return { tone: 'info', icon: 'receipt', tag: 'Requested' }
+    case 'seller_accepted':
+      return { tone: 'good', icon: 'check', tag: 'Accepted' }
+    case 'buyer_confirmed':
+      return { tone: 'good', icon: 'check', tag: 'Confirmed' }
+    case 'preparing':
+      return { tone: 'active', icon: 'clock', tag: 'Preparing' }
+    case 'ready_for_pickup':
+      return { tone: 'active', icon: 'bag', tag: 'Ready' }
+    case 'dispatched':
+      return { tone: 'active', icon: 'truck', tag: 'On the way' }
+    case 'delivered':
+      return { tone: 'good', icon: 'truck', tag: 'Delivered' }
+    case 'completed':
+      return { tone: 'good', icon: 'check', tag: 'Completed' }
+    case 'seller_proposed_changes':
+      return { tone: 'warn', icon: 'alert', tag: 'Updated' }
+    case 'seller_declined':
+      return { tone: 'bad', icon: 'close', tag: 'Declined' }
+    case 'buyer_rejected_proposal':
+      return { tone: 'bad', icon: 'close', tag: 'Declined' }
+    case 'buyer_cancelled':
+    case 'seller_cancelled':
+      return { tone: 'bad', icon: 'close', tag: 'Cancelled' }
+    case 'problem_reported':
+      return { tone: 'bad', icon: 'alert', tag: 'Issue' }
+    case 'expired':
+      return { tone: 'bad', icon: 'clock', tag: 'Expired' }
+    default:
+      return { tone: 'info', icon: 'receipt', tag: 'Update' }
+  }
 }
