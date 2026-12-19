@@ -512,10 +512,8 @@ class ApiService {
     /// The three declarations and the document versions the app showed.
     /// Required, so the request cannot be built without them.
     required SignupDeclarations declarations,
-    // OTP is optional at signup — null here means the user chose to skip
-    // phone verification for now (Step 1 or Step 2 of the wizard) and can
-    // verify later from Profile. When present, the server derives the
-    // actual phone from the token (it wins over the raw value below).
+    // Required by the backend at signup — obtained from /auth/otp/verify.
+    // The server always derives the phone number from this verified token.
     String? phoneVerifyToken,
     required String phone,
     required String name,

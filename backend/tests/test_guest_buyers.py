@@ -283,7 +283,9 @@ class TestClaimingTheOrders:
         reg = await client.post("/auth/register", json={
             "phone": guest["phone"], "name": "Someone Else", "password": "Other123!", "lat": 0, "lng": 0,
             "legal_acceptance": legal_payload()})
-        assert reg.status_code == 409
+        # OTP verification is mandatory at signup, so a raw typed number is
+        # refused before reaching account creation or claiming the guest row.
+        assert reg.status_code == 400
         me = (await client.get("/auth/me", headers=_auth(guest["token"]))).json()
         assert me["is_guest"] is True and me["name"] == "Amina Wanjiku"
 

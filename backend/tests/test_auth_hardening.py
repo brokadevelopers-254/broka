@@ -173,9 +173,14 @@ class TestAdminBootstrapNeedsAProvenEmail:
     async def _register(self, **kwargs) -> User:
         from api.domains.auth.service import AuthService
         from api.core.legal_documents import PRIVACY, TERMS
+        from api.security import create_phone_verify_token
+        phone = _phone()
         async with AsyncSessionLocal() as db:
             out = await AuthService(db).register(
-                name="Someone", phone=_phone(), password="Passw0rd!long",
+                name="Someone",
+                phone=phone,
+                phone_verify_token=create_phone_verify_token(phone),
+                password="Passw0rd!long",
                 lat=-1.29, lng=36.82,
                 age_confirmed=True, terms_accepted=True, privacy_acknowledged=True,
                 terms_version=TERMS.version, privacy_version=PRIVACY.version,

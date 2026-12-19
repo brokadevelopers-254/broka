@@ -1,13 +1,16 @@
 // Covers the signup wizard's step split: one question per screen, which of
 // them are optional, and the validation that gates each Continue.
 //
-// Everything here reaches step 3 by skipping phone verification, so no test
-// in this file makes a network call. The OTP round trips themselves are
-// covered by the backend suite.
+// Everything here reaches step 3 by completing phone OTP verification
+// against an in-memory MockClient, so no test in this file hits the network.
+
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:broka/screens/auth_screen.dart';
 
@@ -53,8 +56,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  /// Create Account, pick an account type, enter a phone, then skip
-  /// verification — which lands on the name step without touching the network.
+  /// Create Account, pick an account type, enter a phone, and complete
+  /// OTP verification against a MockClient — landing on the name step.
   Future<void> toNameStep(
     WidgetTester tester, {
     String accountType = 'I want to buy',
@@ -75,10 +78,38 @@ void main() {
       await settle(tester);
     }
 
-    await tester.enterText(find.byType(TextField).first, '0706462869');
-    await tester.pump();
-    await tester.tap(find.text('Skip for now — verify later'));
-    await settle(tester);
+    final otpMock = MockClient((req) async {
+      if (req.url.path.endsWith('/auth/otp/request')) {
+        return http.Response(
+          jsonEncode({'sent': true, 'expires_in': 300}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (req.url.path.endsWith('/auth/otp/verify')) {
+        return http.Response(
+          jsonEncode({'phone_verify_token': 'verified-phone-token'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response(
+        jsonEncode({'detail': 'unexpected ${req.url.path}'}),
+        500,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    await http.runWithClient(() async {
+      await tester.enterText(find.byType(TextField).first, '0706462869');
+      await tester.pump();
+      expect(find.text('Skip for now — verify later'), findsNothing);
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+      expect(find.text('Skip for now — verify later'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, '123456');
+      await settle(tester);
+    }, () => otpMock);
   }
 
   /// Walks name -> preferred -> email (skipped) -> password.

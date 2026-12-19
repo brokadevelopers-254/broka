@@ -88,11 +88,10 @@ class LegalAcceptanceIn(BaseModel):
 
 
 class RegisterIn(BaseModel):
-    # OTP is optional at signup (can be skipped and verified later from
-    # Profile). Provide EITHER phone_verify_token (from otp/verify — the
-    # phone is taken from the token, proven owned) OR phone (typed, not
-    # proven) — at least one is required. If both are present, the
-    # verified token always wins.
+    # Phone OTP verification is required at signup. Pass phone_verify_token
+    # (from /auth/otp/verify); the phone number is always taken from the
+    # verified token. Any raw `phone` field is ignored when the token is
+    # present and cannot be used to bypass verification.
     phone_verify_token: Optional[str] = None
     phone: Optional[str] = None
     name: str                       # official name

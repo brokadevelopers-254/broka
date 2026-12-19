@@ -33,8 +33,11 @@ def _phone() -> str:
 
 
 def _body(phone: str | None = None, **legal) -> dict:
+    from api.security import create_phone_verify_token
+    chosen = phone or _phone()
     return {
-        "phone": phone or _phone(),
+        "phone_verify_token": create_phone_verify_token(chosen),
+        "phone": chosen,
         "name": "Legal Test",
         "password": "SecurePass123!",
         "lat": -1.286389,

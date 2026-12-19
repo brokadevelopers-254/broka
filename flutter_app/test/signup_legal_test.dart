@@ -110,16 +110,31 @@ void main() {
     await settle(tester);
   }
 
-  /// Buyer wizard: account type -> phone (OTP skipped) -> name ->
+  /// Buyer wizard: account type -> phone -> OTP verified (mocked) -> name ->
   /// preferred -> email (skipped) -> password -> selfie -> Confirm.
   Future<void> toConfirmStep(WidgetTester tester) async {
     await tapText(tester, 'Create Account');
     await tapText(tester, 'I want to buy');
     await tapText(tester, 'Continue');
 
-    await tester.enterText(find.byType(TextField).first, '0706462869');
-    await tester.pump();
-    await tapText(tester, 'Skip for now — verify later');
+    final otpMock = MockClient((req) async {
+      if (req.url.path.endsWith('/auth/otp/request')) {
+        return _json({'sent': true, 'expires_in': 300}, 200);
+      }
+      if (req.url.path.endsWith('/auth/otp/verify')) {
+        return _json({'phone_verify_token': 'verified-phone-token'}, 200);
+      }
+      return _json({'detail': 'unexpected ${req.url.path}'}, 500);
+    });
+    await http.runWithClient(() async {
+      await tester.enterText(find.byType(TextField).first, '0706462869');
+      await tester.pump();
+      expect(find.text('Skip for now — verify later'), findsNothing);
+      await tapText(tester, 'Continue'); // sends OTP -> verify step
+      expect(find.text('Skip for now — verify later'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, '123456');
+      await settle(tester); // auto-submits 6-digit code
+    }, () => otpMock);
 
     await tester.enterText(find.byType(TextField).first, 'Xavier Mwangi');
     await tester.pump();

@@ -86,10 +86,8 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   /// One of kBusinessCategories.
   String _bizCategory = 'Electronics';
 
-  // Phone verification (steps 1-2) — OTP is optional at signup; the user
-  // can skip it from either step and verify later from Profile.
+  // Phone verification (steps 1-2) — OTP is mandatory before account creation.
   String? _phoneVerifyToken;
-  bool   _skippedOtp = false; // true only if Step 2 was never reached (see _prevStep)
 
   /// Seconds until "Resend code" becomes tappable again. Two minutes, not the
   /// 30s it used to be: every resend is a real SMS we pay for, and a tighter
@@ -233,7 +231,6 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       _sellerTier  = 'short_term';
       _otpCtrl.clear();
       _phoneVerifyToken   = null;
-      _skippedOtp         = false;
       _resendCooldown     = 0;
       _otpExpiresIn       = 0;
       _capturedPhoto      = null;
@@ -275,7 +272,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         try {
           await _sendOtp();
           if (mounted) {
-            setState(() { _loading = false; _skippedOtp = false; });
+            setState(() { _loading = false; });
             _animateStep(_sVerify);
             _applyPendingSmsCode();
           }
@@ -509,44 +506,10 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     _animateStep(_sPassword);
   }
 
-  /// OTP is optional at signup. Called from the phone step - skips sending an
-  /// SMS entirely and goes straight to the name step. The phone is still
-  /// required
-  /// (it's the account's login identifier either way); only *proving* it
-  /// becomes optional. Verification can be finished later from Profile.
-  void _skipPhoneVerification() {
-    if (_phoneDigits.length < 9) {
-      setState(() => _error = 'Please enter a valid phone number'); return;
-    }
-    setState(() {
-      _phoneVerifyToken = null;
-      _skippedOtp = true;
-      _error = null;
-    });
-    _animateStep(_sName);
-  }
-
-  /// Called from the verify step - a code WAS already sent, the user just
-  /// chooses not to enter it right now. _skippedOtp stays false here since
-  /// the verify screen was genuinely visited, so "Back" from the name step
-  /// still lands there correctly.
-  void _skipOtpVerification() {
-    setState(() {
-      _phoneVerifyToken = null;
-      _error = null;
-    });
-    _animateStep(_sName);
-  }
-
   void _prevStep() {
     // Within the email step, "back" means the code phase returns to the
     // address field rather than leaving the step entirely.
     if (_step == _sEmail && _emailCodeSent) { _changeEmailAddress(); return; }
-    // If OTP was skipped from the phone step, the verify screen was never
-    // shown and no code was ever sent - going back from the name step must
-    // return to the phone, not to a code screen that would wrongly claim a
-    // message is on its way.
-    if (_step == _sName && _skippedOtp) { _animateStep(_sPhone); return; }
     final i = _stepPosition;
     if (i > 0) _animateStep(_activeSteps[i - 1]);
   }
@@ -773,12 +736,14 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       setState(() => _legalError = _kLegalIncompleteMessage);
       return;
     }
-    // OTP is optional at signup — _phoneVerifyToken is null if the user
-    // skipped verification (Step 1 or Step 2). Either way the phone number
-    // itself is required; it's always been collected by this point.
     final phone = _fullPhone;
     if (_phoneDigits.length < 9) {
       setState(() => _error = 'Please enter your phone number again.');
+      return;
+    }
+    if (_phoneVerifyToken == null || _phoneVerifyToken!.isEmpty) {
+      _animateStep(_sPhone);
+      setState(() => _error = 'Please verify your phone number with an SMS code first.');
       return;
     }
     setState(() { _loading = true; _error = null; });
@@ -1269,15 +1234,6 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         style: TextStyle(color: BrokaColors.textLow, fontSize: 11, height: 1.5),
       ),
     ),
-    const SizedBox(height: 16),
-    Center(
-      child: GestureDetector(
-        onTap: _loading ? null : _skipPhoneVerification,
-        child: const Text('Skip for now — verify later',
-            style: TextStyle(color: BrokaColors.textMid,
-                fontSize: 13, fontWeight: FontWeight.w600)),
-      ),
-    ),
   ]);
 
   // Step 2 - OTP verification.
@@ -1324,15 +1280,6 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                   style: TextStyle(color: BrokaColors.gold,
                       fontSize: 14, fontWeight: FontWeight.w700)),
             ),
-    ),
-    const SizedBox(height: 14),
-    Center(
-      child: GestureDetector(
-        onTap: _loading ? null : _skipOtpVerification,
-        child: const Text('Skip for now — verify later',
-            style: TextStyle(color: BrokaColors.textMid,
-                fontSize: 13, fontWeight: FontWeight.w600)),
-      ),
     ),
   ]);
 

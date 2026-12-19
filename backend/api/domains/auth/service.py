@@ -2,10 +2,8 @@
 
 v6.1 onboarding rework (see CHANGES.md):
   - Phone is the unique identifier. Email is optional.
-  - Registration prefers a verified-phone token (obtained via
-    request_otp -> verify_otp), but OTP is optional at signup — a bare
-    `phone` is accepted too, and verification can be finished later.
-    See `phone_verified` on the user.
+  - Registration requires a verified-phone token (obtained via
+    request_otp -> verify_otp). Unverified phone signup is not allowed.
   - Every account starts as `buyer`. Becoming a seller is a separate,
     later step (upgrade_to_seller) — never forced at signup.
 """
@@ -574,28 +572,22 @@ class AuthService:
         from api.models.media import MediaPurpose
         await check_legacy_images(self.db, None, [profile_photo], MediaPurpose.AVATAR)
 
-        # OTP is optional (Design request: skippable at signup, verify
-        # later). A verified token always wins when present — even if a raw
-        # `phone` was also sent, so a proven number can never be swapped
-        # for an unproven one in the same request. Only fall back to the
-        # raw, unverified `phone` when no token was provided at all.
-        phone_verified = False
-        if phone_verify_token:
-            decoded_phone = decode_phone_verify_token(phone_verify_token)
-            if not decoded_phone:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Phone verification expired or invalid. Please verify your number again.",
-                )
-            phone = decoded_phone
-            phone_verified = True
-        else:
-            if not phone or not phone.strip():
-                raise HTTPException(
-                    status_code=400,
-                    detail="Enter a phone number, or verify it with an SMS code.",
-                )
-            phone = _normalize_phone(phone)
+        # Phone OTP verification is mandatory at signup. A verified token is
+        # required and always defines the phone number — raw `phone` alone
+        # can never create an account or swap a proven number.
+        if not phone_verify_token:
+            raise HTTPException(
+                status_code=400,
+                detail="Please verify your phone number with an SMS code before creating an account.",
+            )
+        decoded_phone = decode_phone_verify_token(phone_verify_token)
+        if not decoded_phone:
+            raise HTTPException(
+                status_code=400,
+                detail="Phone verification expired or invalid. Please verify your number again.",
+            )
+        phone = decoded_phone
+        phone_verified = True
 
         existing = await self.repo.get_by_phone(phone)
         # Registering with a guest's number makes that guest's own row the

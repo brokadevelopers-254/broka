@@ -120,9 +120,7 @@ class TestAuthRegister:
 
     @pytest.mark.asyncio
     async def test_register_rejects_unverified_phone(self, client):
-        """Registering with a bogus phone_verify_token must still fail —
-        claiming verification and failing it is different from honestly
-        skipping it (see test_register_without_otp_* below)."""
+        """Registering with a bogus phone_verify_token must fail."""
         resp = await client.post("/auth/register", json={
             "phone_verify_token": "not-a-real-token",
             "name": "No Otp",
@@ -134,10 +132,9 @@ class TestAuthRegister:
         assert resp.status_code == 400
 
     @pytest.mark.asyncio
-    async def test_register_without_otp_creates_unverified_account(self, client):
-        """OTP is optional at signup — omitting phone_verify_token entirely
-        and sending a plain phone instead should still create the account,
-        just marked as not phone-verified."""
+    async def test_register_without_otp_rejected(self, client):
+        """Phone OTP verification is mandatory at signup — omitting
+        phone_verify_token and sending only a raw phone must return 400."""
         resp = await client.post("/auth/register", json={
             "phone": "+254722000101",
             "name": "Frank Mwangi",
@@ -146,22 +143,12 @@ class TestAuthRegister:
             "lng": 36.817223,
             "legal_acceptance": legal_payload(),
         })
-        assert resp.status_code == 201
-        data = resp.json()
-        assert "access_token" in data
-        assert data["phone"] == "+254722000101"
-        assert data["phone_verified"] is False
-
-        # The skipped account is fully usable — it can log in immediately.
-        login = await client.post("/auth/login", json={
-            "phone": "+254722000101", "password": "SecurePass123!",
-        })
-        assert login.status_code == 200
+        assert resp.status_code == 400
+        assert "verify your phone" in resp.json()["detail"].lower()
 
     @pytest.mark.asyncio
     async def test_register_without_otp_or_phone_rejected(self, client):
-        """At least one of phone_verify_token / phone is still required —
-        you must identify yourself somehow, just not necessarily via SMS."""
+        """Omitting both phone_verify_token and phone must return 400."""
         resp = await client.post("/auth/register", json={
             "name": "Nobody",
             "password": "SecurePass123!",
