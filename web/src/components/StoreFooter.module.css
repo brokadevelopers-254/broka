@@ -160,7 +160,7 @@
   position: relative;
   z-index: 0;
   width: 100%;
-  margin: 30px auto 0;
+  margin: 8px auto 0;
   overflow: hidden;
   background: linear-gradient(180deg, rgb(214 204 255 / 32%), rgb(143 230 242 / 8%) 55%, transparent 85%);
   -webkit-background-clip: text;
