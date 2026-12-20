@@ -213,3 +213,20 @@
   font-size: 12.5px;
   line-height: 1.45;
 }
+
+:global([data-storefront-theme='premium']) .frame {
+  border-color: rgb(47 63 42 / 0.12);
+  border-radius: 22px;
+  background: linear-gradient(145deg, #dfe9d7, #e9eddf 52%, #f4e8d9);
+  box-shadow: 0 14px 34px -24px rgb(39 58 36 / 0.3);
+}
+:global([data-storefront-theme='premium']) .playMark {
+  border-color: rgb(255 255 255 / 0.78);
+  background: #2b6643;
+  box-shadow: 0 0 0 8px rgb(43 102 67 / 0.12), 0 10px 28px -12px rgb(31 73 45 / 0.58);
+  color: #fffefa;
+  animation: none;
+}
+:global([data-storefront-theme='premium']) .duration { border-color: rgb(255 255 255 / 0.5); background: rgb(31 56 37 / 0.78); }
+:global([data-storefront-theme='premium']) .caption strong { color: #2a4030; }
+:global([data-storefront-theme='premium']) .caption small { color: #718071; }

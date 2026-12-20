@@ -666,3 +666,36 @@
     row-gap: 0;
   }
 }
+
+/* Light retail navigation: a clean floating paper bar, not a dark console. */
+:global([data-storefront-theme='premium']) .bar {
+  border-color: rgb(48 67 46 / 0.12);
+  border-radius: 22px;
+  background: rgb(255 254 250 / 0.95);
+  box-shadow: 0 10px 30px -22px rgb(34 48 31 / 0.38), 0 1px 2px rgb(34 48 31 / 0.07);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+:global([data-storefront-theme='premium']) .bar::after { background: linear-gradient(90deg, transparent, rgb(85 126 73 / 0.48), rgb(188 128 86 / 0.4), transparent); opacity: 0.6; }
+:global([data-storefront-theme='premium']) .brandMark { background: linear-gradient(145deg, #315e3d, #a76c4c); box-shadow: 0 4px 12px -8px rgb(39 74 48 / 0.4); animation: none; }
+:global([data-storefront-theme='premium']) .brandMark:hover { box-shadow: 0 5px 16px -9px rgb(39 74 48 / 0.5); }
+:global([data-storefront-theme='premium']) .brandLogo { background: #fffefa; }
+:global([data-storefront-theme='premium']) .brandName { color: #203529; }
+:global([data-storefront-theme='premium']) .brandTag { color: #778075; letter-spacing: 0.13em; }
+:global([data-storefront-theme='premium']) .brandVerified { color: #2f7a4d; filter: none; }
+:global([data-storefront-theme='premium']) .sectionList { background: #f1f1e9; box-shadow: inset 0 0 0 1px rgb(45 61 41 / 0.06); }
+:global([data-storefront-theme='premium']) .sectionLink { color: #606b60; }
+:global([data-storefront-theme='premium']) .sectionLink:hover { background: rgb(44 91 55 / 0.07); color: #23432f; }
+:global([data-storefront-theme='premium']) .sectionLink[aria-current] { background: #e3eadc; box-shadow: inset 0 0 0 1px rgb(48 96 58 / 0.13); color: #204a32; }
+:global([data-storefront-theme='premium']) .accountLink { color: #58675a; }
+:global([data-storefront-theme='premium']) .accountLink svg { color: #52754f; }
+:global([data-storefront-theme='premium']) .accountLink:hover { background: #eef1e8; color: #244531; }
+:global([data-storefront-theme='premium']) .bottomNav { border-color: rgb(47 63 42 / 0.12); background: rgb(255 254 250 / 0.96); box-shadow: 0 -6px 24px -20px rgb(32 47 31 / 0.3); }
+:global([data-storefront-theme='premium']) .bottomNav a { color: #68756a; }
+:global([data-storefront-theme='premium']) .bottomNav a[aria-current] { color: #215b3c; }
+:global([data-storefront-theme='premium']) .bottomNav a[aria-current]::before { background: #e6eddf; }
+:global([data-storefront-theme='premium']) .bottomNav a[aria-current] svg { color: #215b3c; filter: none; }
+@media (max-width: 860px) {
+  :global([data-storefront-theme='premium']) .bar { background: #fbfaf5; border-bottom-color: rgb(47 63 42 / 0.12); box-shadow: 0 8px 20px -18px rgb(32 47 31 / 0.3); }
+  :global([data-storefront-theme='premium']) .bar::after { opacity: 0; }
+}
