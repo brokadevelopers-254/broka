@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
   assetPrefix: '/store-assets',
   poweredByHeader: false,
   reactStrictMode: true,
+  // The dev preview is served through Arena's e2b.app host, while local
+  // development and headless screenshots also use loopback origins.
+  allowedDevOrigins: ['localhost', '127.0.0.1', '*.e2b.app'],
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }]
   },

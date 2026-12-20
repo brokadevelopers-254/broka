@@ -729,3 +729,16 @@
     height: 48px;
   }
 }
+
+:global([data-storefront-theme='premium']) .panel {
+  border-color: rgb(47 63 42 / 0.12);
+  border-radius: 18px;
+  background: #f6f6ef;
+  color: #243a2b;
+  box-shadow: none;
+}
+:global([data-storefront-theme='premium']) .panelTitle { color: #223a2a; }
+:global([data-storefront-theme='premium']) .muted { color: #637064; }
+:global([data-storefront-theme='premium']) .field label { color: #485c4b; }
+:global([data-storefront-theme='premium']) .input { border-color: rgb(47 63 42 / 0.17); background: #fffefa; color: #243a2b; }
+:global([data-storefront-theme='premium']) .primary { background: #24583d; box-shadow: none; }
