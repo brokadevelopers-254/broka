@@ -3069,16 +3069,17 @@
   --focus-ring: 0 0 0 3px rgb(50 111 68 / 0.3);
   color: var(--text-high);
   color-scheme: light;
-  background: #f6f4ec;
+  /* Keep BROKA's moving constellation video and particles visible behind
+     the new paper cards; the canvas is part of the storefront's identity. */
+  background: transparent;
 }
 
 .storefront::before {
-  height: 1050px;
+  height: 1100px;
   background:
-    radial-gradient(44% 42% at 4% 0%, rgb(199 211 175 / 0.35), transparent 72%),
-    radial-gradient(36% 44% at 97% 6%, rgb(228 199 169 / 0.3), transparent 72%),
-    linear-gradient(180deg, #fbfaf5 0%, rgb(246 244 236 / 0) 90%);
-  opacity: 0.9;
+    radial-gradient(50% 55% at 10% 0%, rgb(139 117 255 / 0.2), transparent 70%),
+    radial-gradient(40% 50% at 94% 4%, rgb(84 215 233 / 0.12), transparent 70%);
+  opacity: 1;
 }
 
 .storefront :global(.page) { color: var(--text-high); }
