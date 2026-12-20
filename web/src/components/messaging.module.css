@@ -1189,19 +1189,3 @@ a.orderStepLink:hover .orderStepChevron {
   color: var(--cyan-text, #54d7e9);
   filter: drop-shadow(0 0 5px rgb(84 215 233 / 0.45));
 }
-
-/* The store's own chat is part of the same light retail experience. */
-:global([data-storefront-theme='premium']) .listPanel,
-:global([data-storefront-theme='premium']) .chatPanel {
-  border-color: rgb(47 63 42 / 0.13);
-  background: #fffefa;
-  box-shadow: 0 18px 46px -36px rgb(39 58 36 / 0.34);
-}
-:global([data-storefront-theme='premium']) .listHead { border-color: rgb(47 63 42 / 0.11); }
-:global([data-storefront-theme='premium']) .listHead h2 { color: #243a2b; }
-:global([data-storefront-theme='premium']) .bubble { border-color: rgb(47 63 42 / 0.12); background: #f1f2ea; color: #344638; }
-:global([data-storefront-theme='premium']) .mine .bubble { border-color: #24583d; background: #24583d; color: #fff; box-shadow: none; }
-:global([data-storefront-theme='premium']) .composer { border-color: rgb(47 63 42 / 0.12); background: #fbfaf5; }
-:global([data-storefront-theme='premium']) .input { border-color: rgb(47 63 42 / 0.17); background: #fffefa; color: #243a2b; }
-:global([data-storefront-theme='premium']) .input:focus { border-color: #467b50; }
-:global([data-storefront-theme='premium']) .send { background: #24583d; box-shadow: none; }
