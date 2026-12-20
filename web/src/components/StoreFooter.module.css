@@ -3,7 +3,7 @@
   isolation: isolate;
   max-width: var(--page-width);
   margin: 48px auto 0;
-  padding: 36px 20px 0;
+  padding: 36px 20px 12px;
   overflow: hidden;
   border-top: 1px solid rgb(160 163 190 / 15%);
   color: var(--text-mid);
@@ -159,23 +159,29 @@
 .footerMark {
   position: relative;
   z-index: 0;
-  margin: 38px -8px -0.2em;
+  width: 100%;
+  margin: 30px auto 0;
   overflow: hidden;
-  background: linear-gradient(180deg, rgb(129 123 183 / 32%), rgb(91 96 146 / 5%));
+  background: linear-gradient(180deg, rgb(214 204 255 / 32%), rgb(143 230 242 / 8%) 55%, transparent 85%);
+  -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   font-family: var(--font-display);
-  font-size: clamp(74px, calc(100vw / var(--len) * 1.05), 180px);
-  font-weight: 900;
-  letter-spacing: -0.075em;
-  line-height: 0.86;
+  font-size: clamp(54px, calc(150vw / max(var(--len, 8), 6)), 240px);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  line-height: 1;
   text-align: center;
+  text-wrap: balance;
+  -webkit-text-stroke: 1px rgb(196 182 255 / 28%);
+  user-select: none;
+  pointer-events: none;
   white-space: nowrap;
 }
 
 @media (min-width: 760px) {
   .footer {
-    padding: 40px 32px 0;
+    padding: 40px 32px 12px;
   }
 
   .storeIntro {
@@ -194,10 +200,6 @@
   }
 
   .footerBase {
-    text-align: left;
-  }
-
-  .footerMark {
     text-align: left;
   }
 }
