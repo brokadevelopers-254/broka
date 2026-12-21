@@ -23,6 +23,7 @@ import type { StoreReviews } from '@/lib/types'
 
 import type { EscrowDirectory } from '@/lib/escrow-providers'
 import { EscrowBox } from './EscrowBox'
+import { HeroCarousel, type HeroSlide } from './HeroCarousel'
 import { Icon } from './Icon'
 import { Stars } from './Stars'
 import styles from './store.module.css'
@@ -70,15 +71,25 @@ export function StoreDetails({
   const landmark = store.location_description?.trim() || null
   const mapQuery = placeLine(store.location_description, store.subcounty, store.county, store.country)
   const email = store.business_email && store.business_email_verified ? store.business_email : null
+  const seenPhoto = new Set<string>()
+  const photoSlides: HeroSlide[] = []
+  if (view.cover?.src) {
+    seenPhoto.add(view.cover.src)
+    photoSlides.push({ src: view.cover.src, srcSet: view.cover.srcSet ?? undefined, label: `${store.name} photo 1` })
+  }
+  for (const photo of view.photos) {
+    if (!photo.src || seenPhoto.has(photo.src)) continue
+    seenPhoto.add(photo.src)
+    photoSlides.push({ src: photo.src, label: `${store.name} photo ${photoSlides.length + 1}` })
+  }
 
   return (
     <div className={styles.storeDetails}>
       <div className={`card ${styles.detailsCard} ${styles.summary}`}>
         {/* The cover as the card's backdrop, as a profile opens: decoration
             under the store's name, so it has no alt text of its own. */}
-        {view.cover && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className={styles.summaryBanner} src={view.cover.src} alt="" />
+        {photoSlides.length > 0 && (
+          <HeroCarousel slides={photoSlides} className={styles.summaryBanner} />
         )}
         {/* The store's own logo, or BROKA's when it uploaded none - never
             an initial in a box, which read as a missing picture. */}
