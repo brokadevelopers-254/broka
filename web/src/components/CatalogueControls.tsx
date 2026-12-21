@@ -51,7 +51,7 @@ export function CatalogueControls({
               visible way to search at all. */}
           <span className={styles.searchGoText}>Search</span>
           <span className={styles.searchGoIcon} aria-hidden="true">
-            <Icon name="chevron" size={17} />
+            <Icon name="arrow" size={16} />
           </span>
         </button>
       </form>
