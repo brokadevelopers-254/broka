@@ -26,6 +26,7 @@ import { EscrowBox } from './EscrowBox'
 import { HeroCarousel, type HeroSlide } from './HeroCarousel'
 import { Icon } from './Icon'
 import { Stars } from './Stars'
+import { StoreDistance } from './StoreDistance'
 import styles from './store.module.css'
 
 export function StoreDetails({
@@ -111,6 +112,70 @@ export function StoreDetails({
           )}
         </div>
       </div>
+
+      {view.photos.length > 0 && !view.isVirtual && (
+        <section aria-labelledby="photos-title">
+          <h2 id="photos-title" className={styles.detailsLabel}>
+            Photos of the shop
+          </h2>
+          <ul className={styles.shopPhotos}>
+            {view.photos.map((p, i) => (
+              <li key={p.src}>
+                <a href={p.src} target="_blank" rel="noopener">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.thumb} alt={`${store.name}, photo ${i + 1} of ${view.photos.length}`} loading="lazy" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {view.isVirtual ? (
+        <section aria-labelledby="delivery-title">
+          <h2 id="delivery-title" className={styles.detailsLabel}>
+            Delivery and service area
+          </h2>
+          <div className={`card ${styles.detailsCard}`}>
+            <p className={`${styles.strongLine} ${styles.iconLine}`}>
+              <Icon name="truck" size={16} /> {view.delivery ?? 'Where it delivers: ask the store'}
+            </p>
+            {view.deliveryNote && <p className={styles.strongLine}>{view.deliveryNote}</p>}
+            <p className={styles.mutedLine}>
+              This is an online store: there is no shop to visit. Agree delivery or collection with the seller
+              in the product chat.
+            </p>
+          </div>
+        </section>
+      ) : (
+        <section aria-labelledby="location-title">
+          <h2 id="location-title" className={styles.detailsLabel}>
+            Location
+          </h2>
+          <div className={`card ${styles.detailsCard}`}>
+            <p className={`${landmark ? styles.mutedLine : styles.strongLine} ${styles.iconLine}`}>
+              <Icon name="pin" size={16} /> {area}
+            </p>
+            {landmark && <p className={styles.strongLine}>{landmark}</p>}
+            <StoreDistance
+              lat={store.lat}
+              lng={store.lng}
+              className={`${styles.mutedLine} ${styles.iconLine}`}
+              buttonClassName={styles.detailsAction}
+            />
+            {mapQuery && mapQuery !== store.country && (
+              <a
+                className={styles.detailsAction}
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`}
+                target="_blank"
+                rel="noopener"
+              >
+                Find it on the map
+              </a>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Two columns on a wide screen - the store's record and reviews, and
           beside them where it is, when it opens and how to buy safely - one
@@ -290,24 +355,6 @@ export function StoreDetails({
             )}
           </section>
 
-          {view.photos.length > 0 && !view.isVirtual && (
-            <section aria-labelledby="photos-title">
-              <h2 id="photos-title" className={styles.detailsLabel}>
-                Photos of the shop
-              </h2>
-              <ul className={styles.shopPhotos}>
-                {view.photos.map((p, i) => (
-                  <li key={p.src}>
-                    <a href={p.src} target="_blank" rel="noopener">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={p.thumb} alt={`${store.name}, photo ${i + 1} of ${view.photos.length}`} loading="lazy" />
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
           {view.description && (
             <section aria-labelledby="about-title">
               <h2 id="about-title" className={styles.detailsLabel}>
@@ -319,46 +366,6 @@ export function StoreDetails({
         </div>
 
         <div className={styles.detailsSide}>
-          {view.isVirtual ? (
-            <section aria-labelledby="delivery-title">
-              <h2 id="delivery-title" className={styles.detailsLabel}>
-                Delivery and service area
-              </h2>
-              <div className={`card ${styles.detailsCard}`}>
-                <p className={`${styles.strongLine} ${styles.iconLine}`}>
-                  <Icon name="truck" size={16} /> {view.delivery ?? 'Where it delivers: ask the store'}
-                </p>
-                {view.deliveryNote && <p className={styles.strongLine}>{view.deliveryNote}</p>}
-                <p className={styles.mutedLine}>
-                  This is an online store: there is no shop to visit. Agree delivery or collection with the seller
-                  in the product chat.
-                </p>
-              </div>
-            </section>
-          ) : (
-            <section aria-labelledby="location-title">
-              <h2 id="location-title" className={styles.detailsLabel}>
-                Location
-              </h2>
-              <div className={`card ${styles.detailsCard}`}>
-                <p className={`${landmark ? styles.mutedLine : styles.strongLine} ${styles.iconLine}`}>
-                  <Icon name="pin" size={16} /> {area}
-                </p>
-                {landmark && <p className={styles.strongLine}>{landmark}</p>}
-                {mapQuery && mapQuery !== store.country && (
-                  <a
-                    className={styles.detailsAction}
-                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`}
-                    target="_blank"
-                    rel="noopener"
-                  >
-                    Find it on the map
-                  </a>
-                )}
-              </div>
-            </section>
-          )}
-
           {!view.isVirtual && view.hours.length > 0 && (
             <section aria-labelledby="hours-title">
               <h2 id="hours-title" className={styles.detailsLabel}>

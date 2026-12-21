@@ -2096,6 +2096,8 @@ class StoreService:
                     "county": store.county,
                     "subcounty": store.subcounty,
                     "location_description": store.location_description,
+                    "lat": store.lat,
+                    "lng": store.lng,
                 }
                 if owner_view or store_type_public != "virtual"
                 else {
@@ -2103,6 +2105,8 @@ class StoreService:
                     "county": None,
                     "subcounty": None,
                     "location_description": None,
+                    "lat": None,
+                    "lng": None,
                 }
             ),
             # Public reads show only a verified address: an unverified one
