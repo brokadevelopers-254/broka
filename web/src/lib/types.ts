@@ -51,6 +51,7 @@ export interface Store {
   lng?: number | null
   business_email: string | null
   business_email_verified: boolean
+  phone?: string | null
   logo: ImageSizes | null
   cover: ImageSizes | null
   photo_images: ImageSizes[]

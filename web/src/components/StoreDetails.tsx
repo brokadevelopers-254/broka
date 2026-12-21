@@ -72,6 +72,7 @@ export function StoreDetails({
   const landmark = store.location_description?.trim() || null
   const mapQuery = placeLine(store.location_description, store.subcounty, store.county, store.country)
   const email = store.business_email && store.business_email_verified ? store.business_email : null
+  const phone = (store.phone ?? '').trim() || null
   const seenPhoto = new Set<string>()
   const photoSlides: HeroSlide[] = []
   if (view.cover?.src) {
@@ -393,17 +394,31 @@ export function StoreDetails({
             <div className={`card ${styles.detailsCard}`}>
               {email && (
                 <p className={styles.contactRow}>
-                  <span className={styles.mutedLine}>Business email</span>
+                  <span className={styles.mutedLine}>Email</span>
                   <a className={styles.detailsAction} href={`mailto:${email}`}>
                     {email}
                   </a>
                 </p>
               )}
+              {phone && (
+                <p className={styles.contactRow}>
+                  <span className={styles.mutedLine}>Phone</span>
+                  <a className={styles.detailsAction} href={`tel:${phone}`}>
+                    {phone}
+                  </a>
+                </p>
+              )}
+              {!email && !phone && (
+                <p className={styles.contactRow}>
+                  <span className={styles.mutedLine}>Direct contact</span>
+                  <span>No public email or phone number has been added yet.</span>
+                </p>
+              )}
               <p className={styles.contactRow}>
                 <span className={styles.mutedLine}>Asking about a product</span>
                 <span>
-                  Open the product and make an offer in the BROKA app. Zeno, BROKA&apos;s broker, takes your questions and
-                  offers to the seller.
+                  Open a product to chat or make an offer in the BROKA app. Zeno, BROKA&apos;s AI assistant, helps take your
+                  questions and offers to the seller.
                 </span>
               </p>
             </div>

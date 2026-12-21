@@ -11,7 +11,7 @@ them. If you do not agree, do not use BROKA.
 
 BROKA is an online marketplace in Kenya where people and businesses list
 items, and buyers find, discuss and agree deals with them. Zeno is BROKA's AI
-broker: it carries questions and offers between buyer and seller, helps you
+assistant: it carries questions and offers between buyer and seller, helps you
 search, and can help you write and price a listing.
 
 **BROKA is not the buyer or the seller.** Items on BROKA are listed by users.
@@ -38,7 +38,7 @@ password and phone secure, and tell us at once if you think someone else is
 using your account. Never share a one-time code (OTP) with anyone: BROKA
 staff will never ask you for it.
 
-## 4. Zeno, BROKA's AI broker
+## 4. Zeno, BROKA's AI assistant
 
 Zeno is an artificial intelligence. It can be wrong. Its price estimates,
 market insights, descriptions and suggestions are guidance, not professional,
