@@ -116,6 +116,21 @@ describe('store shop page', () => {
     })
   })
 
+  it('shows category filter pills only when a store has 2 or more categories', async () => {
+    api.getStore.mockResolvedValue(store({ categories: ['Electronics'] }))
+    const single = render(await StoreShopPage(props()))
+    expect(screen.queryByRole('navigation', { name: 'Filter by category' })).toBeNull()
+    single.unmount()
+
+    api.getStore.mockResolvedValue(store({ categories: ['Electronics', 'Fashion', 'Gaming'] }))
+    render(await StoreShopPage(props('java', { category: 'Fashion' })))
+    const nav = screen.getByRole('navigation', { name: 'Filter by category' })
+    expect(within(nav).getByRole('link', { name: 'All' }).getAttribute('href')).toBe('/store/java/shop')
+    expect(within(nav).getByRole('link', { name: 'Electronics' }).getAttribute('href')).toBe('/store/java/shop?category=Electronics')
+    expect(within(nav).getByRole('link', { name: 'Fashion' }).getAttribute('aria-current')).toBe('true')
+    expect(within(nav).getByRole('link', { name: 'Gaming' }).getAttribute('href')).toBe('/store/java/shop?category=Gaming')
+  })
+
   it('sends an unknown store to not-found, not an empty shop', async () => {
     api.getStore.mockResolvedValue(null)
     await expect(StoreShopPage(props('nope'))).rejects.toMatchObject({ kind: 'notFound' })

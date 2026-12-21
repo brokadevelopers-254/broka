@@ -95,6 +95,20 @@ export default async function StoreShopPage({ params, searchParams }: Props) {
   const products = listings.map((l) => toProductCard(l, store.slug, API_URL))
   const heroSlides = buildStoreHeroSlides({ view, categories, products })
   const selectedSubcategory = categories.flatMap((category) => category.subcategories ?? []).find((item) => item.id === filters.subcategoryId)
+  // Unique top-level categories the store sells — show quick filter pills
+  // only when the store has 2 or more categories to filter between.
+  const filterCategories = (() => {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const raw of [...view.sellCategories, ...categories.map((c) => c.name)]) {
+      const trimmed = raw.trim()
+      const lower = trimmed.toLowerCase()
+      if (!trimmed || seen.has(lower)) continue
+      seen.add(lower)
+      out.push(trimmed)
+    }
+    return out
+  })()
   const filtered = Boolean(filters.q || filters.category || filters.subcategoryId || panelActive(filters))
   // The chips over the grid: each filter in force, with a link that drops it.
   const applied = [
@@ -115,35 +129,61 @@ export default async function StoreShopPage({ params, searchParams }: Props) {
     <StorefrontShell>
       <StoreHeader view={view} active="shop" filters={filters} searchBase={path} />
       <main id="main-content" className={`page ${shop.storePage}`}>
-        <header className={shop.catalogueHead}>
-          {/* Auto-scrolling banner: store photo first, then category heroes and product photos. */}
+        <header className={shop.catalogueHead} data-has-media={heroSlides.length > 0 || undefined}>
+          <div className={shop.catalogueBody}>
+            <nav aria-label="Breadcrumb" className={shop.crumbs}>
+              <Link href={view.path}>{store.name}</Link>
+              <Icon name="chevron" size={14} />
+              <span aria-current="page">Shop</span>
+            </nav>
+            <h1 className={styles.detailsTitle}>Shop {store.name}</h1>
+            {store.is_active && store.listing_count > 0 && (
+              <p className={shop.catalogueLead}>
+                <span>{plural(store.listing_count, 'product')}</span>
+                {view.sellCategories.length > 0 && <span>{view.sellCategories.slice(0, 3).join(', ')}</span>}
+                {view.isVirtual ? view.delivery && <span>{view.delivery}</span> : area && <span>{area}</span>}
+              </p>
+            )}
+            {!store.is_active && (
+              <p className={shop.catalogueLead} role="status">
+                {store.name} is taking a break. Its products will be back soon.
+              </p>
+            )}
+          </div>
+          {/* Auto-scrolling banner: full-color stage stacked on mobile and
+              right-aligned on desktop so artwork and dots stay crisp. */}
           {heroSlides.length > 0 && (
-            <>
+            <div className={shop.catalogueMedia}>
               <HeroCarousel slides={heroSlides} className={shop.catalogueCarousel} />
-              <span className={shop.catalogueScrim} aria-hidden="true" />
-            </>
-          )}
-          <nav aria-label="Breadcrumb" className={shop.crumbs}>
-            <Link href={view.path}>{store.name}</Link>
-            <Icon name="chevron" size={14} />
-            <span aria-current="page">Shop</span>
-          </nav>
-          <h1 className={styles.detailsTitle}>Shop {store.name}</h1>
-          {store.is_active && store.listing_count > 0 && (
-            <p className={shop.catalogueLead}>
-              <span>{plural(store.listing_count, 'product')}</span>
-              {view.sellCategories.length > 0 && <span>{view.sellCategories.slice(0, 3).join(', ')}</span>}
-              {view.isVirtual ? view.delivery && <span>{view.delivery}</span> : area && <span>{area}</span>}
-            </p>
-          )}
-          {!store.is_active && (
-            <p className={shop.catalogueLead} role="status">
-              {store.name} is taking a break. Its products will be back soon.
-            </p>
+            </div>
           )}
         </header>
         {store.is_active && (
           <section aria-labelledby="catalogue-title" className={shop.catalogue}>
+            {filterCategories.length > 1 && (
+              <nav aria-label="Filter by category" className={shop.catFilterRow}>
+                <Link
+                  href={`${path}${filtersQuery({ ...filters, category: null, subcategoryId: null })}`}
+                  className={`${shop.catFilterPill} ${!filters.category && !filters.subcategoryId ? shop.catFilterPillOn : ''}`}
+                  aria-current={!filters.category && !filters.subcategoryId ? 'true' : undefined}
+                >
+                  All
+                </Link>
+                {filterCategories.map((cat) => {
+                  const active = filters.category?.toLowerCase() === cat.toLowerCase()
+                  return (
+                    <Link
+                      key={cat}
+                      href={`${path}${filtersQuery({ ...filters, category: cat, subcategoryId: null })}`}
+                      className={`${shop.catFilterPill} ${active ? shop.catFilterPillOn : ''}`}
+                      aria-current={active ? 'true' : undefined}
+                    >
+                      {cat}
+                    </Link>
+                  )
+                })}
+              </nav>
+            )}
             {hasStoreCategoryTiles(categories) && (
               <div className={shop.homeSection}>
                 <div className={shop.sectionHead}>
