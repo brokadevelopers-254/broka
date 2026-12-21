@@ -25,7 +25,6 @@ import styles from '@/components/store.module.css'
 import { getStore, getStoreCategories, getStoreListings } from '@/lib/api'
 import { CONDITIONS, PRICE_BANDS, SORTS, filtersQuery, panelActive, readFilters, toProductCard } from '@/lib/catalogue'
 import { PAGE_SIZE } from '@/lib/config'
-import { placeLine, plural } from '@/lib/format'
 import { absoluteUrl, campaignToken, storeCartPath, storeShopPath, viaTag } from '@/lib/links'
 import { API_URL } from '@/lib/server-config'
 import { storePaths } from '@/lib/store-nav'
@@ -78,7 +77,6 @@ export default async function StoreShopPage({ params, searchParams }: Props) {
 
   const view = storeView(store)
   const paths = storePaths(store)
-  const area = placeLine(store.subcounty, store.county)
   const [categories, listings] = store.is_active
     ? await Promise.all([
         getStoreCategories(store.id),
@@ -129,33 +127,14 @@ export default async function StoreShopPage({ params, searchParams }: Props) {
     <StorefrontShell>
       <StoreHeader view={view} active="shop" filters={filters} searchBase={path} />
       <main id="main-content" className={`page ${shop.storePage}`}>
-        <header className={shop.catalogueHead} data-has-media={heroSlides.length > 0 || undefined}>
-          <div className={shop.catalogueBody}>
-            <nav aria-label="Breadcrumb" className={shop.crumbs}>
-              <Link href={view.path}>{store.name}</Link>
-              <Icon name="chevron" size={14} />
-              <span aria-current="page">Shop</span>
-            </nav>
-            <h1 className={styles.detailsTitle}>Shop {store.name}</h1>
-            {store.is_active && store.listing_count > 0 && (
-              <p className={shop.catalogueLead}>
-                <span>{plural(store.listing_count, 'product')}</span>
-                {filterCategories.length > 3 ? (
-                  <span>{plural(filterCategories.length, 'category')}</span>
-                ) : filterCategories.length > 0 ? (
-                  <span>{filterCategories.join(', ')}</span>
-                ) : null}
-                {view.isVirtual ? view.delivery && <span>{view.delivery}</span> : area && <span>{area}</span>}
-              </p>
-            )}
-            {!store.is_active && (
-              <p className={shop.catalogueLead} role="status">
-                {store.name} is taking a break. Its products will be back soon.
-              </p>
-            )}
-          </div>
-          {/* Auto-scrolling banner: full-color stage stacked on mobile and
-              right-aligned on desktop so artwork and dots stay crisp. */}
+        <header className={shop.catalogueHead}>
+          <h1 className="visually-hidden">Shop {store.name}</h1>
+          {!store.is_active && (
+            <p className={shop.catalogueLead} role="status">
+              {store.name} is taking a break. Its products will be back soon.
+            </p>
+          )}
+          {/* Pure full-color image carousel card with no text clutter around it. */}
           {heroSlides.length > 0 && (
             <div className={shop.catalogueMedia}>
               <HeroCarousel slides={heroSlides} className={shop.catalogueCarousel} showLabel />

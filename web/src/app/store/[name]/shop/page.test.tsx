@@ -68,7 +68,6 @@ describe('store shop page', () => {
   it('shows the catalogue with a breadcrumb and no invented products', async () => {
     render(await StoreShopPage(props()))
     expect(screen.getByRole('heading', { name: 'Shop Java' })).toBeTruthy()
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeTruthy()
     expect(screen.getByText('Nothing listed yet')).toBeTruthy()
     // The catalogue read is store-scoped: the store's own id, first page.
     expect(api.getStoreListings).toHaveBeenCalledWith('s1', expect.objectContaining({ q: '', category: undefined }))
@@ -81,7 +80,6 @@ describe('store shop page', () => {
     expect(within(sections).getByRole('link', { name: 'Home' }).hasAttribute('aria-current')).toBe(false)
     const bar = screen.getByRole('navigation', { name: 'Store menu' })
     expect(within(bar).getByRole('link', { name: 'Shop' }).getAttribute('aria-current')).toBe('page')
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toContain('Shop')
   })
 
   it('an empty catalogue says so and offers a next step, never invented products', async () => {
