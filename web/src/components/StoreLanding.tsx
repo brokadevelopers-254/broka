@@ -110,20 +110,54 @@ export function StoreLanding({
   const heroArt = categoryHeroPath(store.category)
   const fallbackArt = categoryArtPath(store.category)
   const heroSlides: HeroSlide[] = (() => {
+    const MAX_SLIDES = 6
+    const seen = new Set<string>()
+    const slides: HeroSlide[] = []
+    const push = (slide: HeroSlide) => {
+      if (slides.length >= MAX_SLIDES || !slide.src || seen.has(slide.src)) return
+      seen.add(slide.src)
+      slides.push(slide)
+    }
+
+    // 1. Store's uploaded cover/photo(s) first.
     if (heroImage) {
-      return [{ src: heroImage, srcSet: heroSrcSet, label: store.name }]
+      push({ src: heroImage, srcSet: heroSrcSet, label: store.name })
     }
-    const seen = new Set<string>([heroArt])
-    const slides: HeroSlide[] = [{ src: heroArt, label: store.category || store.name }]
+    for (const photo of view.photos) {
+      push({ src: photo.src, label: store.name })
+    }
+
+    // 2. Distinct top-level category hero banners the store actually sells.
+    const pushCategoryHero = (name: string | null | undefined, label: string) => {
+      const trimmed = name?.trim()
+      if (!trimmed) return
+      const candidate = categoryHeroPath(trimmed)
+      if (candidate.endsWith('/other.webp') && trimmed.toLowerCase() !== 'other') return
+      push({ src: candidate, label })
+    }
+    if (!heroImage) {
+      push({ src: heroArt, label: store.category || store.name })
+    } else {
+      pushCategoryHero(store.category, store.category || store.name)
+    }
+    for (const cat of view.sellCategories) {
+      pushCategoryHero(cat, cat)
+    }
     for (const tile of tiles) {
-      if (slides.length >= 6) break
-      const keyName = tile.category ?? tile.name
-      const candidate = categoryHeroPath(keyName)
-      if (!candidate || seen.has(candidate)) continue
-      if (candidate.endsWith('/other.webp') && keyName.trim().toLowerCase() !== 'other') continue
-      seen.add(candidate)
-      slides.push({ src: candidate, label: tile.name })
+      pushCategoryHero(tile.category ?? tile.name, tile.name)
     }
+
+    // 3. Distinct real product photos so single-category stores still scroll.
+    for (const product of products) {
+      if (product.image) {
+        push({
+          src: product.image,
+          srcSet: product.imageSrcSet ?? undefined,
+          label: product.name,
+        })
+      }
+    }
+
     return slides
   })()
   // With store orders on, a question needs no app: the conversation is on
