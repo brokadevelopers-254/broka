@@ -53,10 +53,10 @@ TERMS = LegalDocument(
     key="terms",
     acceptance_type="terms_accepted",
     document_id="terms_of_use_and_service",
-    # From the document's own "_Last updated: 12 October 2026_" line.
-    version="2026-10-12",
+    # From the document's own "_Last updated: 22 December 2026_" line.
+    version="2026-12-22",
     asset_path="flutter_app/assets/legal/terms.md",
-    digest="e0b88719d600037f99ed6ca6b2e80bf0e9a8cbfa25e6f2074b040b3c7387ec88",
+    digest="5b8bfee8734f497e23f5c72872c991e0d3c6fde9ce3bd6b9b633d0a9641bcfd6",
     # The public www.broka.co.ke/terms page is the WEBSITE's terms and says
     # so: "Using the BROKA mobile app is covered by the terms you accept
     # when you sign up there." It is not this document, so no URL is

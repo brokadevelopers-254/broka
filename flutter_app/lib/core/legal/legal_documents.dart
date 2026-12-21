@@ -44,7 +44,7 @@ class LegalDocuments {
   static const terms = LegalDocument(
     key: 'terms',
     asset: termsAsset,
-    version: '2026-10-12',
+    version: '2026-12-22',
     published: true,
   );
 

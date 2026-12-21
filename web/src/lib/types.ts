@@ -47,11 +47,10 @@ export interface Store {
   county: string | null
   subcounty: string | null
   location_description: string | null
-  lat?: number | null
-  lng?: number | null
+  approx_lat?: number | null
+  approx_lng?: number | null
   business_email: string | null
   business_email_verified: boolean
-  phone?: string | null
   logo: ImageSizes | null
   cover: ImageSizes | null
   photo_images: ImageSizes[]

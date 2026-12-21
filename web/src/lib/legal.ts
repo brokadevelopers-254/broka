@@ -6,7 +6,7 @@
 export { PRIVACY_MARKDOWN, TERMS_MARKDOWN } from './legal-text'
 
 /** The Terms' own "last updated" date (backend TERMS.version). */
-export const TERMS_VERSION = '2026-10-12'
+export const TERMS_VERSION = '2026-12-22'
 
 /** No Privacy Policy is approved yet; the placeholder says so, and this is
  *  what the app sends too (backend PRIVACY.version). */

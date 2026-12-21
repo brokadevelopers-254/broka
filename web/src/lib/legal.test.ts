@@ -21,8 +21,8 @@ describe('legal documents on the web', () => {
   })
 
   it("name the Terms' own date, so a changed document is noticed", () => {
-    // "_Last updated: 12 October 2026_" is where the revision comes from.
-    expect(TERMS_MARKDOWN).toContain('_Last updated: 12 October 2026_')
-    expect(TERMS_VERSION).toBe('2026-10-12')
+    // "_Last updated: 22 December 2026_" is where the revision comes from.
+    expect(TERMS_MARKDOWN).toContain('_Last updated: 22 December 2026_')
+    expect(TERMS_VERSION).toBe('2026-12-22')
   })
 })
