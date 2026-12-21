@@ -13,6 +13,7 @@ import { notFound, permanentRedirect } from 'next/navigation'
 import { CartDrawer } from '@/components/CartDrawer'
 import { CategoryPills, hasStoreCategoryTiles } from '@/components/CategoryPills'
 import { EmptyState } from '@/components/EmptyState'
+import { HeroCarousel } from '@/components/HeroCarousel'
 import { Icon } from '@/components/Icon'
 import { ProductGrid } from '@/components/ProductGrid'
 import { StoreFooter } from '@/components/StoreFooter'
@@ -28,6 +29,7 @@ import { placeLine, plural } from '@/lib/format'
 import { absoluteUrl, campaignToken, storeCartPath, storeShopPath, viaTag } from '@/lib/links'
 import { API_URL } from '@/lib/server-config'
 import { storePaths } from '@/lib/store-nav'
+import { buildStoreHeroSlides } from '@/lib/store-hero'
 import { storeDescription, storePreviewImage, storeView } from '@/lib/storefront'
 
 type Props = {
@@ -91,6 +93,7 @@ export default async function StoreShopPage({ params, searchParams }: Props) {
       ])
     : [[], []]
   const products = listings.map((l) => toProductCard(l, store.slug, API_URL))
+  const heroSlides = buildStoreHeroSlides({ view, categories, products })
   const selectedSubcategory = categories.flatMap((category) => category.subcategories ?? []).find((item) => item.id === filters.subcategoryId)
   const filtered = Boolean(filters.q || filters.category || filters.subcategoryId || panelActive(filters))
   // The chips over the grid: each filter in force, with a link that drops it.
@@ -113,11 +116,12 @@ export default async function StoreShopPage({ params, searchParams }: Props) {
       <StoreHeader view={view} active="shop" filters={filters} searchBase={path} />
       <main id="main-content" className={`page ${shop.storePage}`}>
         <header className={shop.catalogueHead}>
-          {/* The store's cover, faded in behind the band's right side:
-              decoration, so it has no alt text of its own. */}
-          {view.cover && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className={shop.catalogueCover} src={view.cover.src} srcSet={view.cover.srcSet ?? undefined} sizes="(max-width: 860px) 80vw, 820px" alt="" />
+          {/* Auto-scrolling banner: store photo first, then category heroes and product photos. */}
+          {heroSlides.length > 0 && (
+            <>
+              <HeroCarousel slides={heroSlides} className={shop.catalogueCarousel} />
+              <span className={shop.catalogueScrim} aria-hidden="true" />
+            </>
           )}
           <nav aria-label="Breadcrumb" className={shop.crumbs}>
             <Link href={view.path}>{store.name}</Link>

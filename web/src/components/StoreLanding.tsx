@@ -23,12 +23,13 @@ import { asset, storeDetailsPath, storeMessagesPath, storeShopPath } from '@/lib
 import { buyerStars, replyTimeLabel, reviewCountLabel, reviewDate } from '@/lib/ratings'
 import { ESCROW_EXPLAINER } from '@/lib/safety'
 import type { StoreCategory, StoreReviews } from '@/lib/types'
+import { buildStoreHeroSlides } from '@/lib/store-hero'
 import type { StoreView } from '@/lib/storefront'
 
 import { AddToCart } from './AddToCart'
 import { AppButton } from './AppButton'
 import { EscrowExplainerVideo } from './EscrowExplainerVideo'
-import { HeroCarousel, type HeroSlide } from './HeroCarousel'
+import { HeroCarousel } from './HeroCarousel'
 import { Icon } from './Icon'
 import { Perks } from './Perks'
 import { Price } from './Price'
@@ -94,7 +95,6 @@ export function StoreLanding({
   const hasNoProducts = products.length === 0
   const emptyStore = store.is_active && hasNoProducts
   const heroImage = view.cover?.src ?? view.photos[0]?.src ?? null
-  const heroSrcSet = view.cover?.src && heroImage === view.cover.src ? view.cover.srcSet ?? undefined : undefined
   const context = [store.category, view.isVirtual ? view.delivery : view.place].filter(Boolean).join(' · ')
   const description = view.description || (spotlight
     ? `Explore the collection from ${store.name} and see what is available today.`
@@ -109,57 +109,12 @@ export function StoreLanding({
   const replyLine = replyTimeLabel(store.response_minutes)
   const heroArt = categoryHeroPath(store.category)
   const fallbackArt = categoryArtPath(store.category)
-  const heroSlides: HeroSlide[] = (() => {
-    const MAX_SLIDES = 6
-    const seen = new Set<string>()
-    const slides: HeroSlide[] = []
-    const push = (slide: HeroSlide) => {
-      if (slides.length >= MAX_SLIDES || !slide.src || seen.has(slide.src)) return
-      seen.add(slide.src)
-      slides.push(slide)
-    }
-
-    // 1. Store's uploaded cover/photo(s) first.
-    if (heroImage) {
-      push({ src: heroImage, srcSet: heroSrcSet, label: store.name })
-    }
-    for (const photo of view.photos) {
-      push({ src: photo.src, label: store.name })
-    }
-
-    // 2. Distinct top-level category hero banners the store actually sells.
-    const pushCategoryHero = (name: string | null | undefined, label: string) => {
-      const trimmed = name?.trim()
-      if (!trimmed) return
-      const candidate = categoryHeroPath(trimmed)
-      if (candidate.endsWith('/other.webp') && trimmed.toLowerCase() !== 'other') return
-      push({ src: candidate, label })
-    }
-    if (!heroImage) {
-      push({ src: heroArt, label: store.category || store.name })
-    } else {
-      pushCategoryHero(store.category, store.category || store.name)
-    }
-    for (const cat of view.sellCategories) {
-      pushCategoryHero(cat, cat)
-    }
-    for (const tile of tiles) {
-      pushCategoryHero(tile.category ?? tile.name, tile.name)
-    }
-
-    // 3. Distinct real product photos so single-category stores still scroll.
-    for (const product of products) {
-      if (product.image) {
-        push({
-          src: product.image,
-          srcSet: product.imageSrcSet ?? undefined,
-          label: product.name,
-        })
-      }
-    }
-
-    return slides
-  })()
+  const heroSlides = buildStoreHeroSlides({
+    view,
+    categories,
+    products,
+    tileNames: tiles,
+  })
   // With store orders on, a question needs no app: the conversation is on
   // the website, so it is the hero's second action. Without them it opens
   // the app, and stays with the store's story further down.
