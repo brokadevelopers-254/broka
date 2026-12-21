@@ -203,11 +203,10 @@ export function StoreLanding({
                   <Link href={storeMessagesPath(store.slug)} className={styles.secondaryAction} data-testid="message-store">
                     <Icon name="chat" size={18} /> Message this store
                   </Link>
-                ) : (
-                  <Link href={storeDetailsPath(store.slug)} className={styles.secondaryAction}>
-                    <Icon name="info" size={18} /> Store details
-                  </Link>
-                )}
+                ) : null}
+                <Link href={storeDetailsPath(store.slug)} className={styles.secondaryAction}>
+                  <Icon name="info" size={18} /> Store details
+                </Link>
               </div>
               <ul className={styles.proof} aria-label="This store's record">
                 {owner?.verified && (
