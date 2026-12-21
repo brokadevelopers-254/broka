@@ -152,17 +152,19 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 48px;
-  padding: 0 5px 0 16px;
-  border: 1px solid rgb(255 255 255 / 0.1);
+  height: 44px;
+  padding: 0 5px 0 15px;
+  border: 1px solid rgb(168 152 255 / 0.24);
   border-radius: var(--radius-pill);
   background:
-    linear-gradient(180deg, rgb(20 26 52 / 0.82), rgb(9 12 27 / 0.9)) padding-box;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+    linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.035)) padding-box,
+    rgb(10 14 30 / 0.58);
+  backdrop-filter: blur(20px) saturate(1.25);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
   box-shadow:
-    inset 0 1px rgb(255 255 255 / 0.08),
-    0 8px 24px -16px rgb(0 0 0 / 0.85);
+    inset 0 1px rgb(255 255 255 / 0.14),
+    0 8px 24px -16px rgb(0 0 0 / 0.78),
+    0 0 18px -14px rgb(139 117 255 / 0.8);
   transition:
     border-color 0.25s var(--ease),
     background 0.25s var(--ease),
@@ -200,7 +202,7 @@
 .searchLabel input {
   flex: 1;
   min-width: 0;
-  height: 46px;
+  height: 42px;
   border: 0;
   outline: none;
   background: transparent;
@@ -223,17 +225,17 @@
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   padding: 0;
-  border: 1px solid rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.22);
   border-radius: 50%;
-  background: linear-gradient(135deg, rgb(122 92 240 / 0.9), rgb(84 128 242 / 0.85));
+  background: linear-gradient(135deg, #8b5cf6 0%, #38bdf8 100%);
   color: #fff;
   cursor: pointer;
   box-shadow:
-    inset 0 1px rgb(255 255 255 / 0.26),
-    0 6px 16px -8px rgb(122 92 240 / 0.9);
+    inset 0 1px rgb(255 255 255 / 0.36),
+    0 4px 16px -4px rgb(99 102 241 / 0.85);
   transition:
     box-shadow 0.22s var(--ease),
     transform 0.22s var(--ease),
@@ -280,15 +282,20 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 48px;
-  min-width: 48px;
+  height: 44px;
+  min-width: 44px;
   padding: 0 16px;
-  border: 1px solid rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(168 152 255 / 0.24);
   border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, rgb(20 26 52 / 0.82), rgb(9 12 27 / 0.9));
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  color: var(--text-mid);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.035)),
+    rgb(10 14 30 / 0.58);
+  backdrop-filter: blur(20px) saturate(1.25);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  color: var(--text-high);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 0.12),
+    0 8px 24px -16px rgb(0 0 0 / 0.78);
   font-size: 14px;
   font-weight: 650;
   cursor: pointer;
@@ -329,7 +336,7 @@
    round icon (its name is "Filters", CatalogueControls.tsx), and the panel
    it opens is titled. */
 .filterButton {
-  width: 46px;
+  width: 44px;
   padding: 0;
 }
 
@@ -449,7 +456,7 @@
 }
 
 .storefront .storePage {
-  padding-top: 28px;
+  padding-top: 18px;
 }
 
 /* The path back through the store, set as an instrument readout. */
@@ -525,10 +532,12 @@
   margin-bottom: 14px;
   padding: 0;
   overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.09);
+  border: 1px solid rgb(168 152 255 / 0.22);
   border-radius: var(--radius-2xl);
   background: rgb(6 9 19 / 0.85);
-  box-shadow: var(--shadow-raised);
+  box-shadow:
+    0 20px 44px -24px rgb(0 0 0 / 0.92),
+    0 0 30px -18px rgb(122 92 240 / 0.65);
 }
 
 .catalogueHead::after {
@@ -578,6 +587,10 @@
 }
 
 @media (max-width: 860px) {
+  .storefront .storePage {
+    padding-top: 12px;
+  }
+
   .catalogueHead {
     border-radius: 20px;
   }
