@@ -55,14 +55,17 @@ export function buildStoreHeroSlides({
     pushCategoryHero(cat.name, cat.name)
   }
 
-  // 2. Distinct real product photos so single-category stores still scroll.
-  for (const product of products) {
-    if (product.image) {
-      push({
-        src: product.image,
-        srcSet: product.imageSrcSet ?? undefined,
-        label: product.name,
-      })
+  // 2. Only fall back to real product photos for single-category stores so
+  // multi-category stores never mix raw product photos into category banners.
+  if (slides.length < 2) {
+    for (const product of products) {
+      if (product.image) {
+        push({
+          src: product.image,
+          srcSet: product.imageSrcSet ?? undefined,
+          label: product.name,
+        })
+      }
     }
   }
 

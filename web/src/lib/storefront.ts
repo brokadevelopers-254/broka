@@ -58,9 +58,11 @@ export function storeView(store: Store): StoreView {
   const areas = (store.service_areas ?? []).filter(Boolean)
   const delivery = areas.length === 0
     ? null
-    : areas.length === 1 && areas[0]?.toLowerCase() === 'nationwide'
+    : areas.some((a) => a.toLowerCase() === 'nationwide')
       ? 'Delivers nationwide'
-      : `Delivers to ${areas.join(', ')}`
+      : areas.length <= 2
+        ? `Delivers to ${areas.join(', ')}`
+        : `Delivers to ${areas.length} counties`
   const sellCategories = [...new Set((store.categories ?? []).map((c) => c.trim()).filter(Boolean))]
   if (!sellCategories.length && store.category?.trim()) sellCategories.push(store.category.trim())
   return {

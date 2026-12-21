@@ -95,7 +95,24 @@ export function StoreLanding({
   const hasNoProducts = products.length === 0
   const emptyStore = store.is_active && hasNoProducts
   const heroImage = view.cover?.src ?? view.photos[0]?.src ?? null
-  const context = [store.category, view.isVirtual ? view.delivery : view.place].filter(Boolean).join(' · ')
+  const uniqueCategories = (() => {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const raw of [...view.sellCategories, ...categories.map((c) => c.name)]) {
+      const trimmed = raw.trim()
+      const lower = trimmed.toLowerCase()
+      if (!trimmed || seen.has(lower)) continue
+      seen.add(lower)
+      out.push(trimmed)
+    }
+    return out
+  })()
+  const categorySummary = uniqueCategories.length === 0
+    ? store.category || null
+    : uniqueCategories.length <= 3
+      ? uniqueCategories.join(', ')
+      : `${uniqueCategories.length} categories`
+  const context = [categorySummary, view.isVirtual ? view.delivery : view.place].filter(Boolean).join(' · ')
   const description = view.description || (spotlight
     ? `Explore the collection from ${store.name} and see what is available today.`
     : `Browse ${store.name}'s departments and check back as new products are added.`)
@@ -253,6 +270,7 @@ export function StoreLanding({
               >
                 <HeroCarousel
                   slides={heroSlides}
+                  showLabel
                   className={!heroImage ? styles.visualFallback : undefined}
                 />
                 {!heroImage && !heroArt && fallbackArt && (
@@ -261,10 +279,6 @@ export function StoreLanding({
                 )}
                 <span className={styles.visualShade} />
                 <span className={styles.visualScan} aria-hidden="true" />
-                <span className={styles.visualTag}>
-                  <span className={styles.eyebrowDot} aria-hidden="true" />
-                  {context || 'On BROKA'}
-                </span>
                 {heroImage && (
                   <span className={styles.visualCaption}>
                     <span className={styles.visualCaptionText}>
