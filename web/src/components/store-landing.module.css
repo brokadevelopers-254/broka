@@ -1605,8 +1605,8 @@
     z-index: 2;
     min-height: 0;
     height: auto;
-    aspect-ratio: 16 / 9;
-    max-height: 205px;
+    aspect-ratio: 16 / 10;
+    max-height: 235px;
   }
 
   .heroCopy {

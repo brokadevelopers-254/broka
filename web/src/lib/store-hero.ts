@@ -7,10 +7,12 @@ import type { StoreCategory } from '@/lib/types'
 const MAX_HERO_SLIDES = 6
 
 /**
- * Builds up to 6 distinct auto-scrolling hero slides for a store:
- * 1. The store's own uploaded cover and shop photo(s).
- * 2. Distinct top-level category hero banners for categories the store sells.
- * 3. Distinct real product photos so single-category stores still scroll.
+ * Builds up to 6 distinct auto-scrolling carousel slides for a store:
+ * 1. Distinct top-level category hero banners for categories the store sells.
+ * 2. Distinct real product photos so single-category stores still scroll.
+ *
+ * The store's own uploaded cover/shop photo is intentionally omitted here —
+ * it belongs in the store details (/about) page rather than the category strip.
  */
 export function buildStoreHeroSlides({
   view,
@@ -24,8 +26,6 @@ export function buildStoreHeroSlides({
   tileNames?: Array<{ category?: string | null; name: string }>
 }): HeroSlide[] {
   const { store } = view
-  const heroImage = view.cover?.src ?? view.photos[0]?.src ?? null
-  const heroSrcSet = view.cover?.src && heroImage === view.cover.src ? view.cover.srcSet ?? undefined : undefined
   const seen = new Set<string>()
   const slides: HeroSlide[] = []
 
@@ -35,15 +35,7 @@ export function buildStoreHeroSlides({
     slides.push(slide)
   }
 
-  // 1. Store's uploaded cover / photo(s) first.
-  if (heroImage) {
-    push({ src: heroImage, srcSet: heroSrcSet, label: store.name })
-  }
-  for (const photo of view.photos) {
-    push({ src: photo.src, label: store.name })
-  }
-
-  // 2. Distinct top-level category hero banners the store actually sells.
+  // 1. Distinct top-level category hero banners the store actually sells.
   const pushCategoryHero = (name: string | null | undefined, label: string) => {
     const trimmed = name?.trim()
     if (!trimmed) return
@@ -52,11 +44,7 @@ export function buildStoreHeroSlides({
     push({ src: candidate, label })
   }
 
-  if (!heroImage) {
-    push({ src: categoryHeroPath(store.category), label: store.category || store.name })
-  } else {
-    pushCategoryHero(store.category, store.category || store.name)
-  }
+  pushCategoryHero(store.category, store.category || store.name)
   for (const cat of view.sellCategories) {
     pushCategoryHero(cat, cat)
   }
@@ -67,7 +55,7 @@ export function buildStoreHeroSlides({
     pushCategoryHero(cat.name, cat.name)
   }
 
-  // 3. Distinct real product photos so single-category stores still scroll.
+  // 2. Distinct real product photos so single-category stores still scroll.
   for (const product of products) {
     if (product.image) {
       push({
@@ -76,6 +64,11 @@ export function buildStoreHeroSlides({
         label: product.name,
       })
     }
+  }
+
+  // 3. Last-resort fallback when a store has no matching category hero or product photo.
+  if (slides.length === 0) {
+    push({ src: categoryHeroPath(store.category), label: store.category || store.name })
   }
 
   return slides
