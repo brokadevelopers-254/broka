@@ -522,17 +522,24 @@
 .catalogueHead {
   position: relative;
   isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
   margin-bottom: 8px;
-  padding: clamp(24px, 3vw, 36px) clamp(20px, 4vw, 44px);
+  padding: clamp(18px, 2.6vw, 28px) clamp(18px, 3vw, 36px);
   overflow: hidden;
-  border: 1px solid transparent;
+  border: 1px solid rgb(255 255 255 / 0.08);
   border-radius: var(--radius-2xl);
   background:
-    radial-gradient(60% 120% at 0% 0%, rgb(139 117 255 / 0.22), transparent 65%) padding-box,
-    radial-gradient(50% 120% at 100% 100%, rgb(84 215 233 / 0.14), transparent 65%) padding-box,
-    linear-gradient(180deg, rgb(15 19 40 / 0.94), rgb(6 9 19 / 0.96)) padding-box,
-    var(--edge) border-box;
+    radial-gradient(60% 120% at 0% 0%, rgb(139 117 255 / 0.22), transparent 65%),
+    radial-gradient(50% 120% at 100% 100%, rgb(84 215 233 / 0.14), transparent 65%),
+    linear-gradient(180deg, rgb(15 19 40 / 0.94), rgb(6 9 19 / 0.97));
   box-shadow: var(--shadow-raised);
+}
+
+.catalogueHead[data-has-media] {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 420px);
+  align-items: center;
 }
 
 .catalogueHead::after {
@@ -545,48 +552,115 @@
   content: '';
 }
 
+.catalogueBody {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+}
+
 /* The band is a title, not a hero: smaller than the store details' so the
    first row of products reaches the first screen. */
 .catalogueHead h1 {
   margin-bottom: 0;
-  font-size: clamp(36px, 4.6vw, 62px);
+  font-size: clamp(32px, 4.4vw, 56px);
+}
+
+/* Full-color stage so 3D category heroes and product photos stay vivid. */
+.catalogueMedia {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: calc(var(--radius-xl) - 2px);
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.09);
+  background: rgb(6 9 19 / 0.8);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 0.08),
+    0 18px 38px -22px rgb(0 0 0 / 0.9);
 }
 
 .catalogueCarousel {
   position: absolute;
   inset: 0;
-  z-index: -2;
 }
 
 .catalogueCarousel :global([role="group"]) {
-  top: 14px;
-  right: 16px;
-  bottom: auto;
-  left: auto;
-  transform: none;
-}
-
-.catalogueScrim {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    linear-gradient(95deg, rgb(6 9 19 / 0.94) 0%, rgb(8 11 24 / 0.82) 48%, rgb(10 14 30 / 0.42) 100%),
-    linear-gradient(180deg, rgb(6 9 19 / 0.25) 0%, rgb(6 9 19 / 0.68) 100%);
-  pointer-events: none;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
 }
 
 @media (max-width: 860px) {
-  .catalogueScrim {
-    background:
-      linear-gradient(180deg, rgb(6 9 19 / 0.62) 0%, rgb(6 9 19 / 0.82) 55%, rgb(6 9 19 / 0.94) 100%),
-      linear-gradient(90deg, rgb(6 9 19 / 0.68) 0%, rgb(6 9 19 / 0.35) 100%);
+  .catalogueHead[data-has-media] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 14px;
   }
 
-  .catalogueCarousel :global([role="group"]) {
-    top: 12px;
-    right: 14px;
+  .catalogueMedia {
+    order: -1;
+    aspect-ratio: 16 / 9;
+    border-radius: 16px;
   }
+
+  .catalogueBody {
+    padding: 0 4px 4px;
+  }
+
+  .catalogueHead h1 {
+    font-size: clamp(28px, 7.6vw, 38px);
+  }
+}
+
+/* Quick category filter pills (shown only when a store has 2+ categories). */
+.catFilterRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 2px 0 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.catFilterRow::-webkit-scrollbar {
+  display: none;
+}
+
+.catFilterPill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: rgb(16 21 42 / 0.72);
+  color: var(--text-mid);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    color 0.2s var(--ease),
+    background 0.2s var(--ease),
+    border-color 0.2s var(--ease),
+    box-shadow 0.2s var(--ease);
+}
+
+.catFilterPill:hover {
+  color: var(--text-high);
+  border-color: rgb(255 255 255 / 0.22);
+  background: rgb(24 31 62 / 0.85);
+}
+
+.catFilterPillOn {
+  color: #fff;
+  border-color: rgb(167 147 255 / 0.55);
+  background: linear-gradient(135deg, rgb(122 92 240 / 0.92), rgb(84 128 242 / 0.84));
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 0.24),
+    0 8px 20px -10px rgb(122 92 240 / 0.95);
 }
 
 /* A dot in the gap before every part. The one before a part that starts a
