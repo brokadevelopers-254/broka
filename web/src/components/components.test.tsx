@@ -131,7 +131,7 @@ describe('StoreLanding', () => {
     expect(screen.queryByText('Get the app')).toBeNull()
   })
 
-  it('uses the merchant cover photo in the hero and links collection cards to filtered inventory', () => {
+  it('uses category hero art in the hero carousel (not the store cover) and links collection cards to filtered inventory', () => {
     const laptop = { ...card('p1', 'Laptop'), image: '/laptop.webp', priceLabel: 'KES 25,000' }
     render(
       <StoreLanding
@@ -145,6 +145,9 @@ describe('StoreLanding', () => {
     expect(screen.getByRole('heading', { name: 'Clanix' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Browse Clanix products' }).getAttribute('href')).toBe('/store/clanix/shop')
     expect(screen.getByRole('link', { name: 'Browse Clanix products' }).querySelector('img')?.getAttribute('src')).toBe(
+      '/store-assets/category-heroes/electronics.webp',
+    )
+    expect(screen.getByRole('link', { name: 'Browse Clanix products' }).innerHTML).not.toContain(
       'https://media.broka.co.ke/img/c1/large.webp',
     )
     expect(screen.getByRole('link', { name: 'Message this store' })).toBeTruthy()
