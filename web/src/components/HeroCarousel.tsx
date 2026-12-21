@@ -15,9 +15,11 @@ const AUTO_ADVANCE_MS = 4500
 export function HeroCarousel({
   slides,
   className,
+  showLabel = false,
 }: {
   slides: HeroSlide[]
   className?: string
+  showLabel?: boolean
 }) {
   const [active, setActive] = useState(0)
   const [paused, setPaused] = useState(false)
@@ -91,6 +93,12 @@ export function HeroCarousel({
           </div>
         ))}
       </div>
+
+      {showLabel && slides[safeActive]?.label && (
+        <span className={styles.carouselLabel} data-carousel-label>
+          {slides[safeActive].label}
+        </span>
+      )}
 
       {count > 1 && (
         <div className={styles.carouselDots} role="group" aria-label="Featured hero slides">

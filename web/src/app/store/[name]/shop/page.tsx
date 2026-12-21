@@ -140,7 +140,11 @@ export default async function StoreShopPage({ params, searchParams }: Props) {
             {store.is_active && store.listing_count > 0 && (
               <p className={shop.catalogueLead}>
                 <span>{plural(store.listing_count, 'product')}</span>
-                {view.sellCategories.length > 0 && <span>{view.sellCategories.slice(0, 3).join(', ')}</span>}
+                {filterCategories.length > 3 ? (
+                  <span>{plural(filterCategories.length, 'category')}</span>
+                ) : filterCategories.length > 0 ? (
+                  <span>{filterCategories.join(', ')}</span>
+                ) : null}
                 {view.isVirtual ? view.delivery && <span>{view.delivery}</span> : area && <span>{area}</span>}
               </p>
             )}
@@ -154,7 +158,7 @@ export default async function StoreShopPage({ params, searchParams }: Props) {
               right-aligned on desktop so artwork and dots stay crisp. */}
           {heroSlides.length > 0 && (
             <div className={shop.catalogueMedia}>
-              <HeroCarousel slides={heroSlides} className={shop.catalogueCarousel} />
+              <HeroCarousel slides={heroSlides} className={shop.catalogueCarousel} showLabel />
             </div>
           )}
         </header>
