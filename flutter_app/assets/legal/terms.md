@@ -1,6 +1,6 @@
 # Terms of Use and Service
 
-_Last updated: 12 October 2026_
+_Last updated: 21 December 2026_
 
 These Terms are the agreement between you and BROKA ("BROKA", "we", "us") for
 using the BROKA app, the website at broka.co.ke and BROKA stores (together,

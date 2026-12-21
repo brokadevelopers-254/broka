@@ -1,10 +1,10 @@
 # Proposed Terms wording: store orders and escrow
 
 **Status: a proposal for legal review. Not in effect.** The Terms that users
-accept are unchanged: `flutter_app/assets/legal/terms.md`, revision
-`2026-10-12`. No version, digest or acceptance rule changed with this
-document. Nothing below should be applied until it is approved, and then only
-through the versioning steps in the last section.
+accept are `flutter_app/assets/legal/terms.md`, currently revision
+`2026-12-21`. This proposal has not changed the text, version, digest or
+acceptance rule. Nothing below should be applied until it is approved, and
+then only through the versioning steps in the last section.
 
 ## Why the current text can mislead a store-order buyer
 

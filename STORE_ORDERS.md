@@ -547,9 +547,9 @@ On a development API (`STORE_ORDERS_ENABLED` on by default):
   by our licensed..." That sentence is about deal escrow, not store orders,
   and the escrow directory store-order buyers choose from lists the same
   company. A proposed wording, and the versioning steps to apply it, is in
-  `LEGAL_STORE_ORDERS_PROPOSAL.md` for legal review. The Terms are unchanged
-  (revision `2026-10-12`) until it is approved; store orders should not go
-  live in production before then.
+  `LEGAL_STORE_ORDERS_PROPOSAL.md` for legal review. The §7 wording is
+  unchanged (current revision `2026-12-21`) until it is approved; store orders
+  should not go live in production before then.
 
 ## 13. Guest buyers (2026-12-03)
 

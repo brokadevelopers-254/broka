@@ -72,7 +72,6 @@ export function StoreDetails({
   const landmark = store.location_description?.trim() || null
   const mapQuery = placeLine(store.location_description, store.subcounty, store.county, store.country)
   const email = store.business_email && store.business_email_verified ? store.business_email : null
-  const phone = (store.phone ?? '').trim() || null
   const seenPhoto = new Set<string>()
   const photoSlides: HeroSlide[] = []
   if (view.cover?.src) {
@@ -400,18 +399,10 @@ export function StoreDetails({
                   </a>
                 </p>
               )}
-              {phone && (
-                <p className={styles.contactRow}>
-                  <span className={styles.mutedLine}>Phone</span>
-                  <a className={styles.detailsAction} href={`tel:${phone}`}>
-                    {phone}
-                  </a>
-                </p>
-              )}
-              {!email && !phone && (
+              {!email && (
                 <p className={styles.contactRow}>
                   <span className={styles.mutedLine}>Direct contact</span>
-                  <span>No public email or phone number has been added yet.</span>
+                  <span>No public email has been added yet.</span>
                 </p>
               )}
               <p className={styles.contactRow}>

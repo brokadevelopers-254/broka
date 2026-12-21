@@ -2096,8 +2096,6 @@ class StoreService:
                     "county": store.county,
                     "subcounty": store.subcounty,
                     "location_description": store.location_description,
-                    "lat": store.lat,
-                    "lng": store.lng,
                 }
                 if owner_view or store_type_public != "virtual"
                 else {
@@ -2105,8 +2103,6 @@ class StoreService:
                     "county": None,
                     "subcounty": None,
                     "location_description": None,
-                    "lat": None,
-                    "lng": None,
                 }
             ),
             # Public reads show only a verified address: an unverified one
@@ -2117,7 +2113,6 @@ class StoreService:
                 if owner_view or store.business_email_verified else None
             ),
             "business_email_verified": bool(store.business_email_verified),
-            "phone": (store.official_phone or "").strip() or None,
             "owner": self._owner_facts(owner, owner_review),
             "rating": rating_block["rating"],
             "review_count": rating_block["review_count"],
