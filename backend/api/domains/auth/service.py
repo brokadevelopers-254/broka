@@ -41,7 +41,7 @@ from api.core.events import publish, UserRegistered, UserLoggedIn
 from api.core.config import settings
 from api.core.geo import haversine_km, round_distance_km
 from api.core.sms import ConsoleSMS, get_sms_provider
-from api.core.email import ConsoleEmail, get_email_provider, build_otp_email
+from api.core.email import ConsoleEmail, get_email_provider, build_otp_email, build_sender_otp_email
 from api.database import AccountType, OtpPurpose, SellerMetrics, SellerTier
 from .repository import UserRepository
 
@@ -476,7 +476,10 @@ class AuthService:
         await self.repo.create_email_otp(email, _hash_otp(code), expires_at, purpose=purpose)
 
         minutes = max(1, settings.otp_expiry_seconds // 60)
-        subject, html, text = build_otp_email(code, minutes)
+        if purpose == OtpPurpose.admin_sender:
+            subject, html, text = build_sender_otp_email(code, minutes)
+        else:
+            subject, html, text = build_otp_email(code, minutes)
         provider = get_email_provider()
         sent = await provider.send(email, subject, html, text)
         if not sent:

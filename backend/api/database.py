@@ -734,6 +734,7 @@ class OtpPurpose(str, enum.Enum):
     # password, and neither of those codes signs anyone in. On PostgreSQL
     # the enum type gets the value from the DO block in init_db's migrations.
     sign_in        = "sign_in"
+    admin_sender   = "admin_sender"
 
 
 class PhoneOtp(Base):
@@ -1985,7 +1986,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2082,6 +2083,7 @@ SCHEMA_REVISIONS = (
     # A replica must not accept or triage those reports against a database
     # that cannot store the store reference.
     (25, "store_owner_reports"),
+    (26, "admin_notifications"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2354,6 +2356,7 @@ async def _init_db_impl():
         ("api.models.payment_callback", ("PaymentCallback",)),
         ("api.models.legal", ("LegalAcceptance",)),
         ("api.models.feedback", ("UserFeedback",)),
+        ("api.models.admin_notification", ("AdminNotificationSender", "AdminNotificationBroadcast")),
         ("api.models.admin_report", ("AdminReport",)),
         ("api.models.user_activity", ("UserSession", "UserActivityDay", "ActivitySample")),
         ("api.models.account_moderation", ("AccountModerationEvent",)),
@@ -2674,6 +2677,7 @@ async def _init_db_impl():
             "ALTER TABLE stores ADD COLUMN orders_pause_note VARCHAR(160)",
             # Web sign-in codes (OtpPurpose.sign_in). PostgreSQL only.
             _add_enum_value_sql("otppurpose", "sign_in"),
+            _add_enum_value_sql("otppurpose", "admin_sender"),
             # Units per deal (Deal.quantity). NULL on every existing deal:
             # each was for one unit.
             "ALTER TABLE deals ADD COLUMN quantity INTEGER",

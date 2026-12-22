@@ -235,6 +235,26 @@ def build_otp_email(code: str, expires_minutes: int) -> tuple[str, str, str]:
     return subject, html, text
 
 
+def build_sender_otp_email(code: str, expires_minutes: int) -> tuple[str, str, str]:
+    subject = f"{code} is your BROKA sender verification code"
+    text = (
+        f"{code} is your BROKA sender verification code.\n\n"
+        f"Enter it in the BROKA admin dashboard within {expires_minutes} minutes. "
+        "If you didn't request this, ignore the email.\n\n— BROKA"
+    )
+    html = (
+        "<!doctype html><html><body style=\"margin:0;padding:0;background:#ffffff;\">"
+        "<div style=\"max-width:480px;margin:0 auto;padding:32px 24px;"
+        "font-family:Arial,sans-serif;color:#1a1a1a;\">"
+        f"<h2>Verify a BROKA sender email</h2>"
+        f"<p>Enter <strong style=\"font-size:28px;letter-spacing:4px;\">{code}</strong> "
+        "in the BROKA admin dashboard.</p>"
+        f"<p>This code expires in {expires_minutes} minutes. If you didn't request it, ignore this email.</p>"
+        "</div></body></html>"
+    )
+    return subject, html, text
+
+
 # ── Admin email (the dashboard's Email Reply tool) ───────────────────────────
 #
 # One message to one address, from BROKA_ADMIN_EMAIL_FROM, with replies
@@ -425,6 +445,7 @@ async def send_admin_email(
     subject: str,
     message: str,
     provider_key: Optional[str] = None,
+    sender_override: Optional[tuple[str, str]] = None,
 ) -> AdminEmailResult:
     """Send one admin message through Resend. Never raises for a provider or
     network failure: those come back as an AdminEmailResult.
@@ -438,7 +459,7 @@ async def send_admin_email(
     subject = clean_admin_subject(subject)
     message = clean_admin_message(message)
 
-    sender = admin_email_sender()
+    sender = sender_override or admin_email_sender()
     if not settings.resend_api_key or sender is None:
         logger.error(
             "[admin-email] not configured: set RESEND_API_KEY and a valid "
