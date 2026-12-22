@@ -3,6 +3,7 @@ BROKA - Database Layer
 SQLite for local dev; PostgreSQL for production (Render).
 """
 
+import asyncio
 import logging
 import os
 import re
@@ -138,6 +139,10 @@ def _instrument_pool(eng) -> None:
     @event.listens_for(sync_engine, "checkout")
     def _on_checkout(dbapi_connection, connection_record, connection_proxy):  # pragma: no cover - needs a real pool
         connection_record.info["broka_checked_out_at"] = time.monotonic()
+        _timing_stats["connection_acquisitions"] += 1
+        stats = _current_stats()
+        if stats is not None:
+            stats.checkouts += 1
         pool = sync_engine.pool
         try:
             out, limit = pool.checkedout(), pool.size() + max(pool._max_overflow, 0)
@@ -154,6 +159,10 @@ def _instrument_pool(eng) -> None:
 
     @event.listens_for(sync_engine, "checkin")
     def _on_checkin(dbapi_connection, connection_record):  # pragma: no cover - needs a real pool
+        _timing_stats["connection_releases"] += 1
+        stats = _current_stats()
+        if stats is not None:
+            stats.checkins += 1
         started = connection_record.info.pop("broka_checked_out_at", None)
         if started is None:
             return
@@ -199,19 +208,24 @@ def _request_id() -> str:
 SLOW_QUERY_MS = max(0.0, float(os.getenv("DB_SLOW_QUERY_MS", "500")))
 POOL_WAIT_WARN_MS = max(0.0, float(os.getenv("DB_POOL_WAIT_WARN_MS", "250")))
 _timing_stats = {"queries": 0, "slow_queries": 0, "pool_waits": 0, "slow_pool_waits": 0,
-                 "query_failures": 0}
+                 "query_failures": 0, "connection_acquisitions": 0, "connection_releases": 0,
+                 "connection_timeouts": 0}
 
 
 class DbStats:
-    """One request's database work, as LatencyLogMiddleware reports it."""
+    """Database work attributed to one request or background task."""
 
-    __slots__ = ("queries", "query_seconds", "pool_waits", "pool_wait_seconds", "closed")
+    __slots__ = ("queries", "query_seconds", "pool_waits", "pool_wait_seconds", "pool_timeouts",
+                 "checkouts", "checkins", "closed")
 
     def __init__(self) -> None:
         self.queries = 0
         self.query_seconds = 0.0
         self.pool_waits = 0
         self.pool_wait_seconds = 0.0
+        self.pool_timeouts = 0
+        self.checkouts = 0
+        self.checkins = 0
         # Set when the request is answered. A task the request started keeps
         # its context (and so this object), and must not swell the request's
         # figures after they were logged.
@@ -307,6 +321,11 @@ def _record_pool_wait(seconds: float, pool) -> None:
     if stats is not None:
         stats.pool_waits += 1
         stats.pool_wait_seconds += seconds
+    timeout = getattr(pool, "_timeout", None)
+    if isinstance(timeout, (int, float)) and seconds >= timeout:
+        _timing_stats["connection_timeouts"] += 1
+        if stats is not None:
+            stats.pool_timeouts += 1
     if seconds * 1000.0 < POOL_WAIT_WARN_MS:
         return
     _timing_stats["slow_pool_waits"] += 1
@@ -548,6 +567,7 @@ def reset_engine() -> None:
     global DATABASE_URL, engine, _session_factory
     DATABASE_URL = _build_db_url()
     engine, _session_factory = _build_engine_and_factory(DATABASE_URL)
+    reset_schema_validation_cache()
 
 
 async def dispose_engine() -> None:
@@ -560,6 +580,7 @@ async def dispose_engine() -> None:
     the database's connection limit.
     """
     await engine.dispose()
+    reset_schema_validation_cache()
 
 
 # ─── Enums ───────────────────────────────────────────────────────────────────
@@ -2267,22 +2288,85 @@ async def schema_status() -> dict:
         return await conn.run_sync(_inspect_schema)
 
 
-async def require_current_schema() -> dict:
-    status = await schema_status()
-    if not status["current"]:
-        detail = (
-            f"database schema is version {status['current_version']}, "
-            f"required {status['required_version']}"
-        )
-        if status["missing"]:
-            detail += f"; missing: {status['missing']}"
-        if status["missing_indexes"]:
-            detail += f"; missing indexes: {status['missing_indexes']}"
-        raise RuntimeError(
-            f"{detail}. Run `python -m api.migrate` as the release step; "
-            "the API process does not repair schemas."
-        )
+_schema_validation_cache: dict | None = None
+_schema_validation_error: BaseException | None = None
+_schema_validation_lock: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
+
+
+def _get_schema_validation_lock() -> asyncio.Lock:
+    global _schema_validation_lock
+    loop = asyncio.get_running_loop()
+    if _schema_validation_lock is None or _schema_validation_lock[0] is not loop:
+        _schema_validation_lock = (loop, asyncio.Lock())
+    return _schema_validation_lock[1]
+
+
+def _failed_schema_status() -> dict:
+    return {
+        "current_version": None,
+        "required_version": SCHEMA_VERSION,
+        "versions": [],
+        "missing": {},
+        "missing_indexes": {},
+        "current": False,
+    }
+
+
+def reset_schema_validation_cache() -> None:
+    global _schema_validation_cache, _schema_validation_error, _schema_validation_lock
+    _schema_validation_cache = None
+    _schema_validation_error = None
+    _schema_validation_lock = None
+
+
+async def _validate_schema() -> dict:
+    global _schema_validation_cache, _schema_validation_error
+    _schema_validation_cache = None
+    _schema_validation_error = None
+    try:
+        status = await schema_status()
+        if not status["current"]:
+            detail = (
+                f"database schema is version {status['current_version']}, "
+                f"required {status['required_version']}"
+            )
+            if status["missing"]:
+                detail += f"; missing: {status['missing']}"
+            if status["missing_indexes"]:
+                detail += f"; missing indexes: {status['missing_indexes']}"
+            raise RuntimeError(
+                f"{detail}. Run `python -m api.migrate` as the release step; "
+                "the API process does not repair schemas."
+            )
+    except Exception as exc:
+        _schema_validation_error = exc
+        raise
+    _schema_validation_cache = status
     return status
+
+
+async def require_current_schema() -> dict:
+    """Validate explicitly at startup or migration and cache the result."""
+    async with _get_schema_validation_lock():
+        return await _validate_schema()
+
+
+async def cached_schema_status() -> dict:
+    """Return the process's validation result without repeating introspection.
+
+    A failed validation stays fail-closed until explicit revalidation or an
+    engine reset; startup validation normally prevents serving that state.
+    """
+    if _schema_validation_cache is not None:
+        return _schema_validation_cache
+    if _schema_validation_error is not None:
+        return _failed_schema_status()
+    async with _get_schema_validation_lock():
+        if _schema_validation_cache is not None:
+            return _schema_validation_cache
+        if _schema_validation_error is not None:
+            return _failed_schema_status()
+        return await _validate_schema()
 
 
 async def _init_db_impl():

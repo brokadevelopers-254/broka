@@ -5,6 +5,7 @@ Domain-module architecture + event bus + fraud engine + background workers.
 Backward-compatible: legacy routers kept alongside new domain routers.
 """
 
+import asyncio
 import inspect
 import logging
 import math
@@ -653,6 +654,10 @@ async def health():
     return {"status": "healthy", "version": "6.0.0"}
 
 
+READY_DB_TIMEOUT_SECONDS = 2.0
+READY_REDIS_TIMEOUT_SECONDS = 2.0
+
+
 @app.get("/ready", tags=["Health"])
 async def ready():
     """
@@ -664,9 +669,13 @@ async def ready():
     """
     from fastapi.responses import JSONResponse
     from sqlalchemy import text
-    try:
+
+    async def check_database() -> None:
         async with __import__("api.database", fromlist=["AsyncSessionLocal"]).AsyncSessionLocal() as db:
             await db.execute(text("SELECT 1"))
+
+    try:
+        await asyncio.wait_for(check_database(), timeout=READY_DB_TIMEOUT_SECONDS)
         db_ok = True
     except Exception as e:
         logging.getLogger(__name__).error(
@@ -678,8 +687,8 @@ async def ready():
     schema = {}
     if db_ok:
         try:
-            from api.database import schema_status
-            schema = await schema_status()
+            from api.database import cached_schema_status
+            schema = await cached_schema_status()
             schema_ok = bool(schema["current"])
         except Exception as e:
             # Do not include a DSN or row contents here. The type is enough
@@ -690,16 +699,24 @@ async def ready():
 
     redis_ok = True
     if settings.redis_enabled:
+        r = None
         try:
             import redis.asyncio as aioredis
-            r = aioredis.from_url(settings.redis_url, socket_connect_timeout=2)
-            await r.ping()
-            await r.aclose()
+            r = aioredis.from_url(
+                settings.redis_url, socket_connect_timeout=2, socket_timeout=2,
+            )
+            await asyncio.wait_for(r.ping(), timeout=READY_REDIS_TIMEOUT_SECONDS)
         except Exception as e:
             logging.getLogger(__name__).warning(
                 "[ready] Redis check failed: %s", type(e).__name__,
             )
             redis_ok = False
+        finally:
+            if r is not None:
+                try:
+                    await r.aclose()
+                except Exception:
+                    pass
 
     from api.core.workflow import CURRENT_VERSION, all_versions
     from api.core.event_catalog import handler_count

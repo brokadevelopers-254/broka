@@ -19,6 +19,7 @@ Rules:
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import socket
@@ -116,6 +117,9 @@ def queue_done(queue: str) -> None:
 
 # loop name -> its last known state in this process
 _loops: dict[str, dict] = {}
+_task_retry_pending: set[tuple[str, str]] = set()
+_lease_recovery_pending: set[tuple[str, str]] = set()
+_leases: dict[str, dict] = {}
 
 
 def _loop(name: str) -> dict:
@@ -126,6 +130,7 @@ def _loop(name: str) -> dict:
             "alive_at": None, "pass_started_at": None, "pass_finished_at": None,
             "pass_ms": None, "passes": 0, "failures": 0,
             "last_failure_task": None, "last_failure_type": None, "last_failure_at": None,
+            "tasks": {},
         }
     return state
 
@@ -162,6 +167,71 @@ def pass_finished(name: str, started: float) -> None:
         pass
 
 
+def _task_sample(loop: str, task: str) -> dict:
+    state = _loop(loop)
+    return state["tasks"].setdefault(_part(task), {
+        "last_ms": None, "max_ms": None, "total_ms": 0.0, "calls": 0,
+        "successes": 0, "failures": 0, "timeouts": 0, "cancellations": 0, "retries": 0,
+        "db_queries": 0, "db_query_seconds": 0.0, "db_pool_waits": 0,
+        "db_pool_wait_seconds": 0.0, "db_connection_acquisitions": 0,
+        "db_connection_releases": 0, "db_connection_timeouts": 0,
+        "last_db_queries": 0, "last_db_connection_acquisitions": 0,
+        "last_db_connection_releases": 0,
+    })
+
+
+def task_started(loop: str, task: str) -> float:
+    """Start one maintenance operation and count a retry after a failure."""
+    try:
+        sample = _task_sample(loop, task)
+        key = (_part(loop), _part(task))
+        if key in _task_retry_pending:
+            sample["retries"] += 1
+            _task_retry_pending.remove(key)
+    except Exception:
+        pass
+    return time.monotonic()
+
+
+def task_finished(loop: str, task: str, started: float, error: BaseException | None = None,
+                  db_stats=None) -> None:
+    """Record duration, outcome, retries, and database work for one operation."""
+    try:
+        sample = _task_sample(loop, task)
+        key = (_part(loop), _part(task))
+        elapsed = round((time.monotonic() - started) * 1000, 1)
+        sample["last_ms"] = elapsed
+        sample["max_ms"] = elapsed if sample["max_ms"] is None else max(sample["max_ms"], elapsed)
+        sample["total_ms"] = round(sample["total_ms"] + elapsed, 1)
+        sample["calls"] += 1
+        if db_stats is not None:
+            sample["db_queries"] += db_stats.queries
+            sample["db_query_seconds"] = round(sample["db_query_seconds"] + db_stats.query_seconds, 3)
+            sample["db_pool_waits"] += db_stats.pool_waits
+            sample["db_pool_wait_seconds"] = round(
+                sample["db_pool_wait_seconds"] + db_stats.pool_wait_seconds, 3)
+            sample["db_connection_acquisitions"] += db_stats.checkouts
+            sample["db_connection_releases"] += db_stats.checkins
+            sample["db_connection_timeouts"] += db_stats.pool_timeouts
+            sample["last_db_queries"] = db_stats.queries
+            sample["last_db_connection_acquisitions"] = db_stats.checkouts
+            sample["last_db_connection_releases"] = db_stats.checkins
+        if error is None:
+            sample["successes"] += 1
+            _task_retry_pending.discard(key)
+        elif isinstance(error, asyncio.CancelledError):
+            sample["cancellations"] += 1
+            if getattr(error, "retryable", False):
+                _task_retry_pending.add(key)
+        else:
+            sample["failures"] += 1
+            if isinstance(error, (asyncio.TimeoutError, TimeoutError)):
+                sample["timeouts"] += 1
+            _task_retry_pending.add(key)
+    except Exception:
+        pass
+
+
 def task_failed(loop: str, task: str, exc: Optional[BaseException] = None) -> None:
     """One task of a loop's pass raised. Only the exception's type is kept:
     its text can quote values from the failing row."""
@@ -177,6 +247,41 @@ def task_failed(loop: str, task: str, exc: Optional[BaseException] = None) -> No
         pass
 
 
+def lease_event(lease: str, mechanism: str, event: str,
+                exc: BaseException | None = None) -> None:
+    """Record one scheduler lease lifecycle event without retaining error text."""
+    try:
+        lease_key = _part(lease)
+        mechanism_key = _part(mechanism)
+        lease_state = _leases.setdefault(lease_key, {"mechanisms": {}})
+        state = lease_state["mechanisms"].setdefault(mechanism_key, {
+            "acquired": 0, "released": 0, "expired": 0, "failure": 0,
+            "contended": 0, "renewed": 0, "recovered": 0, "skipped": 0,
+            "last_event": None, "last_failure_type": None,
+        })
+        recovery_key = (lease_key, mechanism_key)
+        if event in {"failure", "expired"}:
+            _lease_recovery_pending.add(recovery_key)
+        elif event == "acquired" and recovery_key in _lease_recovery_pending:
+            state["recovered"] += 1
+            _lease_recovery_pending.discard(recovery_key)
+            incr(f"scheduler_lease.{mechanism_key}.recovered")
+        state[event] = state.get(event, 0) + 1
+        state["last_event"] = event
+        if exc is not None:
+            state["last_failure_type"] = _part(type(exc).__name__)
+        incr(f"scheduler_lease.{mechanism_key}.{event}")
+    except Exception:
+        pass
+
+
+def leases_snapshot() -> dict[str, dict]:
+    return {
+        lease: {"mechanisms": {name: dict(state) for name, state in value["mechanisms"].items()}}
+        for lease, value in _leases.items()
+    }
+
+
 def loops_snapshot() -> dict[str, dict]:
     return {name: dict(state) for name, state in _loops.items()}
 
@@ -184,3 +289,6 @@ def loops_snapshot() -> dict[str, dict]:
 def reset_for_tests() -> None:
     _counters.clear()
     _loops.clear()
+    _leases.clear()
+    _task_retry_pending.clear()
+    _lease_recovery_pending.clear()

@@ -8,8 +8,6 @@ test_admin_operations.py.
 from __future__ import annotations
 
 import asyncio
-import inspect
-import re
 
 import pytest
 from fastapi import FastAPI
@@ -217,10 +215,42 @@ class TestQueues:
         await asyncio.sleep(0)
 
 
-def test_every_sweep_task_reports_its_failure():
-    """Each task of the five-minute pass is in its own try; each except must
-    count the failure, or the operations page shows a failing task as healthy."""
-    source = inspect.getsource(workers._periodic_sweep_pass)
-    handlers = len(re.findall(r"except Exception as exc:", source))
-    counted = len(re.findall(r'ops_metrics\.task_failed\("periodic", "[a-z0-9_]+", exc\)', source))
-    assert handlers >= 18 and counted == handlers
+@pytest.mark.asyncio
+async def test_individual_maintenance_tasks_are_timed_even_when_they_fail():
+    async def fail():
+        raise RuntimeError("provider unavailable")
+
+    with pytest.raises(RuntimeError):
+        await workers._run_task_timed("periodic", "deal_timer_check", fail())
+    await workers._run_task_timed("periodic", "deal_timer_check", asyncio.sleep(0))
+
+    sample = ops_metrics.loops_snapshot()["periodic"]["tasks"]["deal_timer_check"]
+    assert sample["calls"] == 2
+    assert sample["last_ms"] is not None
+    assert sample["max_ms"] >= sample["last_ms"]
+    assert sample["total_ms"] >= sample["max_ms"]
+
+
+@pytest.mark.asyncio
+async def test_every_sweep_task_reports_its_failure(monkeypatch):
+    async def fail_task(loop, task, awaitable, **kwargs):
+        if hasattr(awaitable, "close"):
+            awaitable.close()
+        raise RuntimeError(task)
+
+    failed = []
+    monkeypatch.setattr(workers, "_run_task_timed", fail_task)
+    monkeypatch.setattr(
+        workers.ops_metrics, "task_failed",
+        lambda loop, task, exc: failed.append((loop, task)),
+    )
+
+    await workers._periodic_sweep_pass()
+
+    expected = {
+        label
+        for label, _ in (*workers._PERIODIC_CRITICAL_TASKS, *workers._PERIODIC_MAINTENANCE_TASKS)
+    }
+    assert len(expected) == 20
+    assert {task for _, task in failed} == expected
+    assert len(failed) == 20

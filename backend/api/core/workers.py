@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable, Coroutine, Optional
 
@@ -35,6 +36,125 @@ from api.core import ops_metrics
 
 logger = logging.getLogger(__name__)
 Task = Callable[..., Coroutine[Any, Any, None]]
+
+SCHEDULER_TASK_TIMEOUT_SECONDS = 240.0
+SCHEDULER_URGENT_TASK_TIMEOUT_SECONDS = 90.0
+SCHEDULER_ACQUIRE_TIMEOUT_SECONDS = 5.0
+SCHEDULER_CRITICAL_PASS_TIMEOUT_SECONDS = 600.0
+SCHEDULER_MAINTENANCE_PASS_TIMEOUT_SECONDS = 300.0
+SCHEDULER_CANCEL_GRACE_SECONDS = 5.0
+SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS = 10.0
+_URGENT_TASK_LOOPS = {
+    "nudge", "message_delivery", "notification_outbox", "service_communications", "payments",
+}
+_URGENT_PERIODIC_TASKS = {
+    "deal_timer_check", "e_confirm_reconciliation", "zetupay_reconciliation",
+    "m_pesa_reconciliation", "dispute_timer_check", "store_order_sweep", "expiry_sms_sweep",
+}
+
+
+class SchedulerLeaseLost(asyncio.CancelledError):
+    retryable = True
+
+
+def _cancel_count() -> int:
+    task = asyncio.current_task()
+    return int(getattr(task, "cancelling", lambda: 0)()) if task is not None else 0
+
+
+def _cancellation_requested(baseline: int = 0) -> bool:
+    return _cancel_count() > baseline
+
+
+async def _cancel_safe_wait_for(awaitable, timeout: float | None):
+    """asyncio.wait_for that never swallows cancellation of the calling task.
+
+    On Python 3.11, cancelling the caller after the inner future finishes (but
+    before wait_for's callback wakes the caller) makes wait_for return
+    `fut.result()` instead of raising CancelledError. A scheduler loop then
+    runs another pass and enters its 300s sleep while shutdown awaits it.
+    `wait_for` timeouts do not increment this task's cancel count, so timeouts
+    still raise TimeoutError while external cancellation always propagates.
+    """
+    baseline = _cancel_count()
+    try:
+        result = await asyncio.wait_for(awaitable, timeout=timeout)
+    except BaseException:
+        if _cancellation_requested(baseline):
+            raise asyncio.CancelledError() from None
+        raise
+    if _cancellation_requested(baseline):
+        raise asyncio.CancelledError()
+    return result
+
+
+_lease_lost_var: ContextVar[asyncio.Event | None] = ContextVar("broka_scheduler_lease_lost", default=None)
+
+
+async def _cancel_and_wait(task: asyncio.Task) -> None:
+    if not task.done():
+        task.cancel()
+    done, _ = await asyncio.wait({task}, timeout=SCHEDULER_CANCEL_GRACE_SECONDS)
+    if task in done and not task.cancelled():
+        # Retrieve any exception so asyncio does not log it as unhandled.
+        task.exception()
+
+
+async def _await_with_lease(awaitable: Coroutine[Any, Any, Any], timeout: float | None):
+    lost = _lease_lost_var.get()
+    if lost is None:
+        return await _cancel_safe_wait_for(awaitable, timeout=timeout)
+
+    task = asyncio.ensure_future(awaitable)
+    lost_waiter = asyncio.create_task(lost.wait())
+    try:
+        if lost.is_set():
+            raise SchedulerLeaseLost("scheduler lease expired before the task started")
+        done, _ = await asyncio.wait(
+            {task, lost_waiter}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED,
+        )
+        if lost_waiter in done:
+            await _cancel_and_wait(task)
+            raise SchedulerLeaseLost("scheduler lease expired during the task")
+        if task not in done:
+            await _cancel_and_wait(task)
+            raise asyncio.TimeoutError(f"scheduler task exceeded {timeout} seconds")
+        return await task
+    except BaseException:
+        await _cancel_and_wait(task)
+        raise
+    finally:
+        if not lost_waiter.done():
+            lost_waiter.cancel()
+        await asyncio.gather(lost_waiter, return_exceptions=True)
+
+
+async def _run_task_timed(loop: str, task: str, awaitable: Coroutine[Any, Any, Any],
+                          timeout: float | None = None):
+    from api import database
+
+    if timeout is None:
+        urgent = loop in _URGENT_TASK_LOOPS or (loop == "periodic" and task in _URGENT_PERIODIC_TASKS)
+        timeout = SCHEDULER_URGENT_TASK_TIMEOUT_SECONDS if urgent else SCHEDULER_TASK_TIMEOUT_SECONDS
+    started = ops_metrics.task_started(loop, task)
+    stats, stats_token = database.start_request_stats()
+    error: BaseException | None = None
+    try:
+        return await _await_with_lease(awaitable, timeout)
+    except SchedulerLeaseLost as exc:
+        error = exc
+        raise
+    except asyncio.CancelledError as exc:
+        error = exc
+        raise
+    except Exception as exc:
+        error = exc
+        raise
+    finally:
+        try:
+            database.end_request_stats(stats_token)
+        finally:
+            ops_metrics.task_finished(loop, task, started, error=error, db_stats=stats)
 
 
 # ── In-process asyncio worker (fallback) ─────────────────────────────────────
@@ -56,8 +176,8 @@ class BackgroundWorker:
 
     async def stop(self) -> None:
         self._running = False
-        for _ in self._tasks:
-            await self._queue.put(None)
+        for task in self._tasks:
+            task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         logger.info("[worker:%s] stopped", self.name)
 
@@ -75,8 +195,13 @@ class BackgroundWorker:
                 break
             fn, kwargs = item
             try:
-                await fn(**kwargs)
+                await _run_task_timed(self.name, fn.__name__, fn(**kwargs))
                 ops_metrics.queue_done(self.name)
+            except SchedulerLeaseLost as exc:
+                if _cancellation_requested():
+                    raise asyncio.CancelledError from exc
+                logger.error("[worker:%s-%d] task %s lease lost", self.name, wid, fn.__name__)
+                ops_metrics.queue_failed(self.name)
             except Exception as exc:
                 logger.error("[worker:%s-%d] task %s failed: %s", self.name, wid, fn.__name__, exc)
                 ops_metrics.queue_failed(self.name)
@@ -172,9 +297,105 @@ BUYER_FOLLOWUP_MINUTES = 45
 # lock, which all API replicas share; SQLite is single-process by design so
 # a set is sufficient for local development and the test suite.
 _local_scheduler_leases: set[str] = set()
+_POSTGRES_FALLBACK_TOTAL_LIMIT = 3
+_POSTGRES_FALLBACK_OPTIONAL_LIMIT = 1
+_URGENT_SCHEDULER_LEASES = {
+    "broka:scheduler:nudge",
+    "broka:scheduler:message_delivery",
+    "broka:scheduler:notification_outbox",
+    "broka:scheduler:service_communications",
+    "broka:scheduler:periodic",
+}
+
+
+@dataclass
+class _LeaseWaiter:
+    priority: int
+    sequence: int
+    granted: bool = False
+
+
+class _PostgresLeaseGate:
+    def __init__(self) -> None:
+        self._condition = asyncio.Condition()
+        self._waiters: list[_LeaseWaiter] = []
+        self._active = 0
+        self._active_optional = 0
+        self._sequence = 0
+
+    async def _release(self, waiter: _LeaseWaiter) -> None:
+        async with self._condition:
+            self._active -= 1
+            if waiter.priority:
+                self._active_optional -= 1
+            self._condition.notify_all()
+
+    async def _acquire(self, waiter: _LeaseWaiter) -> None:
+        async with self._condition:
+            self._waiters.append(waiter)
+            self._waiters.sort(key=lambda item: (item.priority, item.sequence))
+            self._condition.notify_all()
+            try:
+                while (
+                    self._waiters[0] is not waiter
+                    or self._active >= _POSTGRES_FALLBACK_TOTAL_LIMIT
+                    or (waiter.priority and self._active_optional >= _POSTGRES_FALLBACK_OPTIONAL_LIMIT)
+                ):
+                    await self._condition.wait()
+                self._waiters.remove(waiter)
+                self._active += 1
+                if waiter.priority:
+                    self._active_optional += 1
+                waiter.granted = True
+            except BaseException:
+                if waiter in self._waiters:
+                    self._waiters.remove(waiter)
+                    self._condition.notify_all()
+                raise
+
+    @asynccontextmanager
+    async def acquire(self, *, urgent: bool, timeout: float):
+        self._sequence += 1
+        waiter = _LeaseWaiter(priority=0 if urgent else 1, sequence=self._sequence)
+        try:
+            await _cancel_safe_wait_for(self._acquire(waiter), timeout=timeout)
+        except BaseException:
+            if waiter.granted:
+                await self._release(waiter)
+            raise
+        try:
+            yield
+        finally:
+            await self._release(waiter)
+
+
+_postgres_lease_gates: dict[asyncio.AbstractEventLoop, _PostgresLeaseGate] = {}
+
+
+def _get_postgres_lease_gate() -> _PostgresLeaseGate:
+    loop = asyncio.get_running_loop()
+    gate = _postgres_lease_gates.get(loop)
+    if gate is None:
+        gate = _PostgresLeaseGate()
+        _postgres_lease_gates[loop] = gate
+    return gate
+
+
+@asynccontextmanager
+async def _postgres_lease_slot(name: str, urgent: bool):
+    async with AsyncExitStack() as stack:
+        try:
+            await stack.enter_async_context(_get_postgres_lease_gate().acquire(
+                urgent=urgent, timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+            ))
+        except Exception as exc:
+            ops_metrics.lease_event(name, "postgresql", "failure", exc)
+            raise
+        yield
+
 
 # With Redis, a scheduler pass holds its lease there (2026-11-14), not on a
-# database connection: three loops each pinned one of the pool's connections
+# database connection: scheduler loops each pinned one of the pool's connections
 # for the whole of every pass on the replica that led - with the pool cut to
 # 5 so the app stays inside Supabase's 15 session-mode clients, that was
 # most of a replica's database. The lease lapses this long after a crashed
@@ -196,6 +417,7 @@ end
 return 0
 """
 _lease_redis = {"client": None, "loop": None}
+_REDIS_FAILED = object()
 
 
 async def _lease_client():
@@ -211,10 +433,21 @@ async def _lease_client():
     return _lease_redis["client"]
 
 
+async def _close_lease_client() -> None:
+    client = _lease_redis.get("client")
+    _lease_redis["client"] = None
+    _lease_redis["loop"] = None
+    if client is not None:
+        try:
+            await _cancel_safe_wait_for(
+                client.aclose(), timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            logger.warning("[scheduler] Redis lease client close failed type=%s", type(exc).__name__)
+
+
 async def _redis_lease(name: str):
-    """(client, token) when this replica now holds `name`'s lease, False when
-    another does, None when there is no Redis to decide it (not configured,
-    or unreachable - the database lease decides instead)."""
+    """Return a lease, False on contention, None when disabled, or failure sentinel."""
     from api.core.config import settings
     if not settings.redis_enabled:
         return None
@@ -225,14 +458,19 @@ async def _redis_lease(name: str):
         won = await client.set(f"{name}:lease", token, nx=True,
                                px=int(SCHEDULER_LEASE_TTL_SECONDS * 1000))
     except Exception as exc:
-        logger.warning("[scheduler] Redis lease unavailable name=%s err=%s - using the database lease",
+        ops_metrics.lease_event(name, "redis", "failure", exc)
+        logger.warning("[scheduler] Redis lease unavailable name=%s err=%s - skipping this pass",
                        name, type(exc).__name__)
-        return None
-    return (client, token) if won else False
+        return _REDIS_FAILED
+    if not won:
+        ops_metrics.lease_event(name, "redis", "contended")
+        return False
+    ops_metrics.lease_event(name, "redis", "acquired")
+    return (client, token)
 
 
-async def _keep_redis_lease(client, name: str, token: str, done: asyncio.Event) -> None:
-    # wait_for, not sleep: a pass's tests replace asyncio.sleep.
+async def _keep_redis_lease(client, name: str, token: str, done: asyncio.Event,
+                            lost: asyncio.Event) -> None:
     while True:
         try:
             await asyncio.wait_for(done.wait(), timeout=_SCHEDULER_LEASE_RENEW_SECONDS)
@@ -240,82 +478,182 @@ async def _keep_redis_lease(client, name: str, token: str, done: asyncio.Event) 
         except asyncio.TimeoutError:
             pass
         try:
-            kept = await client.eval(_LEASE_RENEW_SCRIPT, 1, f"{name}:lease", token,
-                                     int(SCHEDULER_LEASE_TTL_SECONDS * 1000))
+            kept = await asyncio.wait_for(
+                client.eval(_LEASE_RENEW_SCRIPT, 1, f"{name}:lease", token,
+                            int(SCHEDULER_LEASE_TTL_SECONDS * 1000)),
+                timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+            )
             if not kept:
-                logger.warning("[scheduler] lease lost name=%s - the pass carries on", name)
+                ops_metrics.lease_event(name, "redis", "expired")
+                lost.set()
                 return
+            ops_metrics.lease_event(name, "redis", "renewed")
         except Exception as exc:
+            ops_metrics.lease_event(name, "redis", "failure", exc)
+            ops_metrics.lease_event(name, "redis", "expired")
+            lost.set()
             logger.warning("[scheduler] lease renewal failed name=%s err=%s", name, type(exc).__name__)
+            return
+
+
+async def _keep_postgres_lease(conn, name: str, done: asyncio.Event,
+                               lost: asyncio.Event) -> None:
+    while True:
+        try:
+            await asyncio.wait_for(done.wait(), timeout=_SCHEDULER_LEASE_RENEW_SECONDS)
+            return
+        except asyncio.TimeoutError:
+            pass
+        try:
+            await asyncio.wait_for(conn.scalar(text("SELECT 1")), timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS)
+            ops_metrics.lease_event(name, "postgresql", "renewed")
+        except Exception as exc:
+            ops_metrics.lease_event(name, "postgresql", "failure", exc)
+            ops_metrics.lease_event(name, "postgresql", "expired")
+            lost.set()
+            return
+
+
+async def _stop_lease_keeper(keeper: asyncio.Task, done: asyncio.Event) -> asyncio.CancelledError | None:
+    """Stop the lease keeper without swallowing cancellation of the caller.
+
+    Returns an external CancelledError raised while waiting so the caller can
+    finish bounded lease release first and then re-raise it.
+    """
+    done.set()
+    try:
+        await _cancel_safe_wait_for(
+            asyncio.shield(keeper), timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+        )
+    except asyncio.CancelledError as exc:
+        if _cancellation_requested():
+            return exc
+    except Exception:
+        pass
+    return None
 
 
 @asynccontextmanager
-async def scheduler_lease(name: str):
+async def scheduler_lease(name: str, *, urgent: bool | None = None):
     """Run one scheduler pass across replicas, or skip this pass.
 
-    With Redis: a lease key there (SET NX, renewed while the pass runs,
-    released by its holder only) - no database connection held for it.
-    Without Redis, or when it can't be reached: session-level PostgreSQL
-    advisory locks, released automatically when the connection closes,
-    including after a crashed process. Holding the lock on a dedicated
-    connection means every task in the pass runs under one lease without
-    pinning a transaction open across network calls.
+    Redis is preferred and never holds a database connection. A configured
+    Redis outage skips the pass so replicas cannot mix lease mechanisms.
+    PostgreSQL fallback is used only when Redis is not configured, with a
+    bounded priority lane and an autocommit advisory-lock connection. A lost
+    lease cancels wrapped tasks instead of allowing duplicate work.
     """
+    if urgent is None:
+        urgent = name in _URGENT_SCHEDULER_LEASES
     from api import database
 
-    held = await _redis_lease(name)
+    try:
+        held = await _cancel_safe_wait_for(
+            _redis_lease(name), timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:
+        ops_metrics.lease_event(name, "redis", "failure", exc)
+        held = _REDIS_FAILED
+    if held is _REDIS_FAILED:
+        ops_metrics.lease_event(name, "redis", "skipped")
+        yield False
+        return
     if held is False:
         yield False
         return
     if held is not None:
         client, token = held
         done = asyncio.Event()
-        keeper = asyncio.create_task(_keep_redis_lease(client, name, token, done))
+        lost = asyncio.Event()
+        context_token = _lease_lost_var.set(lost)
+        keeper = asyncio.create_task(_keep_redis_lease(client, name, token, done, lost))
         try:
             yield True
         finally:
-            done.set()
+            _lease_lost_var.reset(context_token)
+            pending_cancel = await _stop_lease_keeper(keeper, done)
             try:
-                await keeper
-            except Exception:
-                pass
-            try:
-                await client.eval(_LEASE_RELEASE_SCRIPT, 1, f"{name}:lease", token)
+                released = await _cancel_safe_wait_for(
+                    client.eval(_LEASE_RELEASE_SCRIPT, 1, f"{name}:lease", token),
+                    timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+                )
+            except asyncio.CancelledError as exc:
+                if _cancellation_requested():
+                    pending_cancel = pending_cancel or exc
             except Exception as exc:
-                # It lapses by itself in SCHEDULER_LEASE_TTL_SECONDS.
+                ops_metrics.lease_event(name, "redis", "failure", exc)
+                if not lost.is_set():
+                    ops_metrics.lease_event(name, "redis", "expired")
                 logger.warning("[scheduler] lease release failed name=%s err=%s",
                                name, type(exc).__name__)
+            else:
+                if released:
+                    ops_metrics.lease_event(name, "redis", "released")
+                elif not lost.is_set():
+                    ops_metrics.lease_event(name, "redis", "expired")
+            if pending_cancel is not None:
+                raise pending_cancel
         return
 
     if database.engine.dialect.name != "postgresql":
         if name in _local_scheduler_leases:
+            ops_metrics.lease_event(name, "local", "contended")
             yield False
             return
         _local_scheduler_leases.add(name)
+        ops_metrics.lease_event(name, "local", "acquired")
         try:
             yield True
         finally:
             _local_scheduler_leases.discard(name)
+            ops_metrics.lease_event(name, "local", "released")
         return
 
-    async with database.engine.connect() as conn:
-        acquired = bool(await conn.scalar(
-            text("SELECT pg_try_advisory_lock(hashtext(:name))"), {"name": name},
-        ))
-        if not acquired:
-            yield False
-            return
-        try:
-            yield True
-        finally:
+    async with _postgres_lease_slot(name, urgent):
+        async with AsyncExitStack() as stack:
             try:
-                await conn.execute(
-                    text("SELECT pg_advisory_unlock(hashtext(:name))"), {"name": name},
+                conn = await _cancel_safe_wait_for(
+                    stack.enter_async_context(database.engine.connect()),
+                    timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
                 )
-            except Exception:
-                # Closing the connection releases it even if the explicit
-                # unlock loses the connection during shutdown.
-                logger.warning("[scheduler] advisory unlock failed; connection close will release it")
+                conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+                acquired = bool(await _cancel_safe_wait_for(
+                    conn.scalar(text("SELECT pg_try_advisory_lock(hashtext(:name))"), {"name": name}),
+                    timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+                ))
+            except Exception as exc:
+                ops_metrics.lease_event(name, "postgresql", "failure", exc)
+                raise
+            if not acquired:
+                ops_metrics.lease_event(name, "postgresql", "contended")
+                yield False
+                return
+            ops_metrics.lease_event(name, "postgresql", "acquired")
+            done = asyncio.Event()
+            lost = asyncio.Event()
+            context_token = _lease_lost_var.set(lost)
+            keeper = asyncio.create_task(_keep_postgres_lease(conn, name, done, lost))
+            try:
+                yield True
+            finally:
+                _lease_lost_var.reset(context_token)
+                pending_cancel = await _stop_lease_keeper(keeper, done)
+                try:
+                    await _cancel_safe_wait_for(
+                        conn.execute(text("SELECT pg_advisory_unlock(hashtext(:name))"), {"name": name}),
+                        timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+                    )
+                except asyncio.CancelledError as exc:
+                    if _cancellation_requested():
+                        pending_cancel = pending_cancel or exc
+                except Exception as exc:
+                    ops_metrics.lease_event(name, "postgresql", "failure", exc)
+                    logger.warning("[scheduler] advisory unlock failed name=%s err=%s",
+                                   name, type(exc).__name__)
+                else:
+                    ops_metrics.lease_event(name, "postgresql", "released")
+                if pending_cancel is not None:
+                    raise pending_cancel
 
 
 async def _nudge_loop(interval_seconds: int = NUDGE_SWEEP_SECONDS) -> None:
@@ -331,43 +669,54 @@ async def _nudge_loop(interval_seconds: int = NUDGE_SWEEP_SECONDS) -> None:
     logger.info("[nudge] availability sweep started (every %ds)", interval_seconds)
     while _nudge_running:
         ops_metrics.loop_alive("nudge")
-        async with scheduler_lease("broka:scheduler:nudge") as acquired:
-            if acquired:
-                pass_started = ops_metrics.pass_started("nudge")
-                try:
-                    await task_check_interest_nudges({})
-                except Exception as exc:
-                    logger.error("[nudge] availability sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "availability_sweep", exc)
-                # A seller whose listing a buyer marked unavailable is texted
-                # as the report lands; this retries a text that didn't go.
-                # The listing is hidden from every buyer meanwhile, so it
-                # rides the one-minute loop (listings/sold_out.py).
-                try:
-                    from api.domains.listings.sold_out import send_due_texts
-                    await send_due_texts()
-                except Exception as exc:
-                    logger.error("[nudge] unavailable-report text sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "unavailable_report_text_sweep", exc)
-                # Auctions ride this 60s loop rather than the 300s sweep - an
-                # auction end is a deadline bidders are watching in real time. See
-                # task_close_due_auctions.
-                try:
-                    await task_close_due_auctions({})
-                except Exception as exc:
-                    logger.error("[nudge] auction close sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "auction_close_sweep", exc)
-                try:
-                    await task_notify_auctions_ending_soon({})
-                except Exception as exc:
-                    logger.error("[nudge] auction ending-soon sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "auction_ending_soon_sweep", exc)
-                try:
-                    await task_lapse_unpaid_auction_wins({})
-                except Exception as exc:
-                    logger.error("[nudge] auction payment-lapse sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "auction_payment_lapse_sweep", exc)
-                ops_metrics.pass_finished("nudge", pass_started)
+        try:
+            async with scheduler_lease("broka:scheduler:nudge") as acquired:
+                if acquired:
+                    pass_started = ops_metrics.pass_started("nudge")
+                    try:
+                        await _run_task_timed("nudge", "availability_sweep", task_check_interest_nudges({}))
+                    except Exception as exc:
+                        logger.error("[nudge] availability sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "availability_sweep", exc)
+                    # A seller whose listing a buyer marked unavailable is texted
+                    # as the report lands; this retries a text that didn't go.
+                    # The listing is hidden from every buyer meanwhile, so it
+                    # rides the one-minute loop (listings/sold_out.py).
+                    try:
+                        from api.domains.listings.sold_out import send_due_texts
+                        await _run_task_timed("nudge", "unavailable_report_text_sweep", send_due_texts())
+                    except Exception as exc:
+                        logger.error("[nudge] unavailable-report text sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "unavailable_report_text_sweep", exc)
+                    # Auctions ride this 60s loop rather than the 300s sweep - an
+                    # auction end is a deadline bidders are watching in real time. See
+                    # task_close_due_auctions.
+                    try:
+                        await _run_task_timed("nudge", "auction_close_sweep", task_close_due_auctions({}))
+                    except Exception as exc:
+                        logger.error("[nudge] auction close sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "auction_close_sweep", exc)
+                    try:
+                        await _run_task_timed("nudge", "auction_ending_soon_sweep", task_notify_auctions_ending_soon({}))
+                    except Exception as exc:
+                        logger.error("[nudge] auction ending-soon sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "auction_ending_soon_sweep", exc)
+                    try:
+                        await _run_task_timed("nudge", "auction_payment_lapse_sweep", task_lapse_unpaid_auction_wins({}))
+                    except Exception as exc:
+                        logger.error("[nudge] auction payment-lapse sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "auction_payment_lapse_sweep", exc)
+                    ops_metrics.pass_finished("nudge", pass_started)
+        except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
+            logger.error("[nudge] lease lost; skipping pass")
+            ops_metrics.task_failed("nudge", "pass", exc)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[nudge] pass failed type=%s", type(exc).__name__)
+            ops_metrics.task_failed("nudge", "pass", exc)
         await asyncio.sleep(interval_seconds)
 
 
@@ -388,33 +737,44 @@ async def _message_delivery_loop(interval_seconds: int = MESSAGE_DELIVERY_SWEEP_
     last_summary = None
     while _message_delivery_running:
         ops_metrics.loop_alive("message_delivery")
-        async with scheduler_lease("broka:scheduler:message_delivery") as acquired:
-            if acquired:
-                pass_started = ops_metrics.pass_started("message_delivery")
-                try:
-                    await message_delivery.retry_due_pushes()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.error("[delivery] retry sweep failed type=%s", type(exc).__name__)
-                    ops_metrics.task_failed("message_delivery", "retry_sweep", exc)
-                if (last_summary is None
-                        or time.monotonic() - last_summary >= MESSAGE_DELIVERY_SUMMARY_SECONDS):
-                    last_summary = time.monotonic()
+        try:
+            async with scheduler_lease("broka:scheduler:message_delivery") as acquired:
+                if acquired:
+                    pass_started = ops_metrics.pass_started("message_delivery")
                     try:
-                        await message_delivery.delivery_summary()
-                        await message_delivery.prune()
-                        # Phones not seen for months (api/core/device_sync.py).
-                        # Never raises: a database without the table yet
-                        # logs DEVICE_SYNC_UNAVAILABLE and goes on.
-                        from api.core import device_sync
-                        await device_sync.prune()
+                        await _run_task_timed("message_delivery", "retry_sweep", message_delivery.retry_due_pushes())
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
-                        logger.error("[delivery] summary failed type=%s", type(exc).__name__)
-                        ops_metrics.task_failed("message_delivery", "summary", exc)
-                ops_metrics.pass_finished("message_delivery", pass_started)
+                        logger.error("[delivery] retry sweep failed type=%s", type(exc).__name__)
+                        ops_metrics.task_failed("message_delivery", "retry_sweep", exc)
+                    if (last_summary is None
+                            or time.monotonic() - last_summary >= MESSAGE_DELIVERY_SUMMARY_SECONDS):
+                        last_summary = time.monotonic()
+                        try:
+                            await _run_task_timed("message_delivery", "summary", message_delivery.delivery_summary())
+                            await _run_task_timed("message_delivery", "prune", message_delivery.prune())
+                            # Phones not seen for months (api/core/device_sync.py).
+                            # Never raises: a database without the table yet
+                            # logs DEVICE_SYNC_UNAVAILABLE and goes on.
+                            from api.core import device_sync
+                            await _run_task_timed("message_delivery", "device_sync_prune", device_sync.prune())
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            logger.error("[delivery] summary failed type=%s", type(exc).__name__)
+                            ops_metrics.task_failed("message_delivery", "summary", exc)
+                    ops_metrics.pass_finished("message_delivery", pass_started)
+        except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
+            logger.error("[delivery] lease lost; skipping pass")
+            ops_metrics.task_failed("message_delivery", "pass", exc)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[delivery] pass failed type=%s", type(exc).__name__)
+            ops_metrics.task_failed("message_delivery", "pass", exc)
         await asyncio.sleep(interval_seconds)
 
 
@@ -427,14 +787,14 @@ async def notification_outbox_pass(*, cleanup: bool = False) -> dict:
 
     report: dict = {}
     try:
-        report["reminders"] = await conversation_reminders.process_due()
+        report["reminders"] = await _run_task_timed("notification_outbox", "reminder_sweep", conversation_reminders.process_due())
     except asyncio.CancelledError:
         raise
     except Exception as exc:
         logger.error("[notify] reminder sweep failed type=%s", type(exc).__name__)
         ops_metrics.task_failed("notification_outbox", "reminder_sweep", exc)
     try:
-        report["deliveries"] = await notification_outbox.process_due()
+        report["deliveries"] = await _run_task_timed("notification_outbox", "delivery_sweep", notification_outbox.process_due())
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -442,8 +802,8 @@ async def notification_outbox_pass(*, cleanup: bool = False) -> dict:
         ops_metrics.task_failed("notification_outbox", "delivery_sweep", exc)
     if cleanup:
         try:
-            report["subscriptions"] = await notification_outbox.cleanup_subscriptions()
-            report["pruned"] = await notification_outbox.prune()
+            report["subscriptions"] = await _run_task_timed("notification_outbox", "subscriptions", notification_outbox.cleanup_subscriptions())
+            report["pruned"] = await _run_task_timed("notification_outbox", "pruned", notification_outbox.prune())
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -471,6 +831,11 @@ async def _notification_outbox_loop(interval_seconds: int = NOTIFICATION_OUTBOX_
                         last_cleanup = time.monotonic()
                     await notification_outbox_pass(cleanup=cleanup)
                     ops_metrics.pass_finished("notification_outbox", pass_started)
+        except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
+            logger.error("[notify] lease lost; skipping pass")
+            ops_metrics.task_failed("notification_outbox", "pass", exc)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -482,156 +847,95 @@ async def _notification_outbox_loop(interval_seconds: int = NOTIFICATION_OUTBOX_
 
 
 async def _periodic_sweep_loop(interval_seconds: int = 300) -> None:
-    """Runs deal timer sweep + dispute timer sweep every interval_seconds."""
+    """Run critical reconciliation separately from optional maintenance."""
     global _sweep_running
     _sweep_running = True
     while _sweep_running:
-        # Heartbeat. Production logs for a full session showed no sweep
-        # output at all, which made "is the sweep even running?" and "is the
-        # sweep running and finding nothing?" indistinguishable from the
-        # outside - and the answer mattered, because the availability nudge
-        # was silently finding nothing on every pass for weeks. DEBUG so it
-        # costs nothing at the default level, but it is there when needed.
         logger.debug("[sweep] pass starting")
         ops_metrics.loop_alive("periodic")
-        try:
-            async with scheduler_lease("broka:scheduler:periodic") as acquired:
-                if acquired:
-                    pass_started = ops_metrics.pass_started("periodic")
-                    await _periodic_sweep_pass()
-                    ops_metrics.pass_finished("periodic", pass_started)
-        except Exception as exc:
-            # A pass that could not take or give back its lease - the
-            # database unreachable for the advisory lock, the pool timed
-            # out - used to end this loop for good: the error left the
-            # while, nothing restarts a finished task, and every deadline
-            # the sweep enforces waited for the next deploy - deal timers,
-            # disputes, and store orders past their deadline still holding
-            # the units they reserved (STORE_ORDERS.md). The pass is
-            # skipped instead, and the next one tries again. CancelledError
-            # is not an Exception: stop_periodic_sweep still ends the loop.
-            logger.error("[sweep] pass skipped - %s: %s", type(exc).__name__, exc)
-            ops_metrics.task_failed("periodic", "pass", exc)
+        groups = (
+            ("critical", "broka:scheduler:periodic", "periodic"),
+            ("maintenance", "broka:scheduler:periodic:maintenance", "periodic_maintenance"),
+        )
+        for group, lease_name, loop_name in groups:
+            try:
+                async with scheduler_lease(lease_name) as acquired:
+                    if acquired:
+                        pass_started = ops_metrics.pass_started(loop_name)
+                        pass_timeout = (
+                            SCHEDULER_CRITICAL_PASS_TIMEOUT_SECONDS
+                            if group == "critical" else SCHEDULER_MAINTENANCE_PASS_TIMEOUT_SECONDS
+                        )
+                        await _cancel_safe_wait_for(_periodic_sweep_pass(group), timeout=pass_timeout)
+                        ops_metrics.pass_finished(loop_name, pass_started)
+            except SchedulerLeaseLost as exc:
+                if _cancellation_requested():
+                    raise asyncio.CancelledError from exc
+                logger.error("[sweep] %s lease lost; skipping group", group)
+                ops_metrics.task_failed(loop_name, "pass", exc)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error("[sweep] %s pass skipped - %s: %s", group, type(exc).__name__, exc)
+                ops_metrics.task_failed(loop_name, "pass", exc)
         await asyncio.sleep(interval_seconds)
 
 
-async def _periodic_sweep_pass() -> None:
-    """One pass of the sweep, run under its lease. Each task on its own:
-    one that fails is logged and the next still runs."""
-    try:
-        await task_check_deal_timers({})
-    except Exception as exc:
-        logger.error("[sweep] deal timer check failed: %s", exc)
-        ops_metrics.task_failed("periodic", "deal_timer_check", exc)
-    try:
-        await task_reconcile_econfirm_escrows({})
-    except Exception as exc:
-        logger.error("[sweep] E-Confirm reconciliation failed: %s", exc)
-        ops_metrics.task_failed("periodic", "e_confirm_reconciliation", exc)
-    try:
-        await task_reconcile_zetupay_payments({})
-    except Exception as exc:
-        logger.error("[sweep] ZetuPay reconciliation failed: %s", exc)
-        ops_metrics.task_failed("periodic", "zetupay_reconciliation", exc)
-    try:
-        # This task existed but was registered only with ARQ and never
-        # called by the in-app sweep, so in-process deployments never
-        # reconciled a lost STK callback or an ambiguous push.
-        from api.database import DATABASE_URL
-        await task_reconcile_mpesa({}, DATABASE_URL)
-    except Exception as exc:
-        logger.error("[sweep] M-Pesa reconciliation failed: %s", exc)
-        ops_metrics.task_failed("periodic", "m_pesa_reconciliation", exc)
-    try:
-        await task_check_dispute_timers()
-    except Exception as exc:
-        logger.error("[sweep] dispute timer check failed: %s", exc)
-        ops_metrics.task_failed("periodic", "dispute_timer_check", exc)
-    try:
-        await task_refresh_dispute_summary_cache()
-    except Exception as exc:
-        logger.error("[sweep] dispute summary cache refresh failed: %s", exc)
-        ops_metrics.task_failed("periodic", "dispute_summary_cache_refresh", exc)
-    try:
-        await task_recompute_dcr_and_leaks()
-    except Exception as exc:
-        logger.error("[sweep] DCR/leak recompute failed: %s", exc)
-        ops_metrics.task_failed("periodic", "dcr_leak_recompute", exc)
-    try:
-        await task_refresh_store_ratings()
-    except Exception as exc:
-        logger.error("[sweep] store rating refresh failed: %s", exc)
-        ops_metrics.task_failed("periodic", "store_rating_refresh", exc)
-    try:
-        await task_retrain_ml_models()
-    except Exception as exc:
-        logger.error("[sweep] ML retrain failed: %s", exc)
-        ops_metrics.task_failed("periodic", "ml_retrain", exc)
-    try:
-        await task_cleanup_admin_zeno_conversations()
-    except Exception as exc:
-        logger.error("[sweep] admin Zeno retention failed: %s", exc)
-        ops_metrics.task_failed("periodic", "admin_zeno_retention", exc)
-    try:
-        await task_check_call_expiry()
-    except Exception as exc:
-        logger.error("[sweep] call expiry check failed: %s", exc)
-        ops_metrics.task_failed("periodic", "call_expiry_check", exc)
-    try:
-        await task_backfill_media()
-    except Exception as exc:
-        logger.error("[sweep] media backfill failed: %s", exc)
-        ops_metrics.task_failed("periodic", "media_backfill", exc)
-    try:
-        await task_collect_abandoned_media()
-    except Exception as exc:
-        logger.error("[sweep] media clean-up failed: %s", exc)
-        ops_metrics.task_failed("periodic", "media_clean_up", exc)
-    try:
-        await task_expire_buy_agent_watches()
-    except Exception as exc:
-        logger.error("[sweep] buy-agent watch expiry failed: %s", exc)
-        ops_metrics.task_failed("periodic", "buy_agent_watch_expiry", exc)
-    try:
-        await task_sync_listing_stock()
-    except Exception as exc:
-        logger.error("[sweep] listing stock sync failed: %s", exc)
-        ops_metrics.task_failed("periodic", "listing_stock_sync", exc)
-    try:
-        await task_store_order_sweep()
-    except Exception as exc:
-        logger.error("[sweep] store order sweep failed: %s", exc)
-        ops_metrics.task_failed("periodic", "store_order_sweep", exc)
-    try:
-        await task_notify_expiry_alerts({})
-    except Exception as exc:
-        logger.error("[sweep] expiry SMS sweep failed: %s", exc)
-        ops_metrics.task_failed("periodic", "expiry_sms_sweep", exc)
-    try:
-        # Flush buffered usage writes, roll old events into daily
-        # totals, and sample provider-exposed infrastructure
-        # metrics. Best-effort: accounting never stops the sweep.
-        from api.domains.service_costs.service import run_cost_maintenance
-        await run_cost_maintenance()
-    except Exception as exc:
-        logger.error("[sweep] service-cost maintenance failed: %s", exc)
-        ops_metrics.task_failed("periodic", "service_cost_maintenance", exc)
-    try:
-        # Founder briefs for the day, week and month that just
-        # closed, written once per period (api/core/admin_reports.py).
-        from api.core.admin_reports import generate_due_reports
-        await generate_due_reports()
-    except Exception as exc:
-        logger.error("[sweep] founder report generation failed: %s", exc)
-        ops_metrics.task_failed("periodic", "founder_report_generation", exc)
-    try:
-        # Saved custom reports whose schedule is due, emailed to their
-        # administrators after each run's commit (api/core/report_builder.py).
-        from api.core.report_builder import run_due_schedules
-        await run_due_schedules()
-    except Exception as exc:
-        logger.error("[sweep] scheduled report builder runs failed: %s", exc)
-        ops_metrics.task_failed("periodic", "report_builder_schedules", exc)
+def _imported_task(module: str, name: str, *args, **kwargs):
+    imported = __import__(module, fromlist=[name])
+    return getattr(imported, name)(*args, **kwargs)
+
+
+def _mpesa_reconciliation_task():
+    from api.database import DATABASE_URL
+    return task_reconcile_mpesa({}, DATABASE_URL)
+
+
+_PERIODIC_CRITICAL_TASKS = (
+    ("deal_timer_check", lambda: task_check_deal_timers({})),
+    ("e_confirm_reconciliation", lambda: task_reconcile_econfirm_escrows({})),
+    ("zetupay_reconciliation", lambda: task_reconcile_zetupay_payments({})),
+    ("m_pesa_reconciliation", _mpesa_reconciliation_task),
+    ("dispute_timer_check", lambda: task_check_dispute_timers()),
+    ("store_order_sweep", lambda: task_store_order_sweep()),
+    ("expiry_sms_sweep", lambda: task_notify_expiry_alerts({})),
+)
+
+_PERIODIC_MAINTENANCE_TASKS = (
+    ("dispute_summary_cache_refresh", lambda: task_refresh_dispute_summary_cache()),
+    ("dcr_leak_recompute", lambda: task_recompute_dcr_and_leaks()),
+    ("store_rating_refresh", lambda: task_refresh_store_ratings()),
+    ("ml_retrain", lambda: task_retrain_ml_models()),
+    ("admin_zeno_retention", lambda: task_cleanup_admin_zeno_conversations()),
+    ("call_expiry_check", lambda: task_check_call_expiry()),
+    ("media_backfill", lambda: task_backfill_media()),
+    ("media_clean_up", lambda: task_collect_abandoned_media()),
+    ("buy_agent_watch_expiry", lambda: task_expire_buy_agent_watches()),
+    ("listing_stock_sync", lambda: task_sync_listing_stock()),
+    ("service_cost_maintenance", lambda: _imported_task(
+        "api.domains.service_costs.service", "run_cost_maintenance")),
+    ("founder_report_generation", lambda: _imported_task(
+        "api.core.admin_reports", "generate_due_reports")),
+    ("report_builder_schedules", lambda: _imported_task(
+        "api.core.report_builder", "run_due_schedules")),
+)
+
+
+async def _run_periodic_task_group(tasks, loop_name: str) -> None:
+    for label, factory in tasks:
+        try:
+            await _run_task_timed(loop_name, label, factory())
+        except Exception as exc:
+            logger.error("[sweep] %s failed: %s", label, exc)
+            ops_metrics.task_failed(loop_name, label, exc)
+
+
+async def _periodic_sweep_pass(group: str | None = None) -> None:
+    """Run all tasks, or only the requested critical/maintenance group."""
+    if group in (None, "critical"):
+        await _run_periodic_task_group(_PERIODIC_CRITICAL_TASKS, "periodic")
+    if group in (None, "maintenance"):
+        await _run_periodic_task_group(_PERIODIC_MAINTENANCE_TASKS, "periodic_maintenance")
 
 
 async def task_notify_expiry_alerts(ctx: dict | None = None) -> None:
@@ -789,28 +1093,39 @@ async def _activity_loop(interval_seconds: int = 60) -> None:
     logger.info("[activity] session sweep started (every %ds)", interval_seconds)
     while _activity_running:
         ops_metrics.loop_alive("activity")
-        async with scheduler_lease("broka:scheduler:activity") as acquired:
-            if acquired:
-                pass_started = ops_metrics.pass_started("activity")
-                try:
-                    from api.core import activity
-                    await activity.run_sweep()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.error("[activity] session sweep failed type=%s", type(exc).__name__)
-                    ops_metrics.task_failed("activity", "session_sweep", exc)
-                # Enforcement never depends on this (a suspension reads as ended
-                # from its own time); the sweep writes the expiry to the history.
-                try:
-                    from api.core import account_status
-                    await account_status.expire_due_suspensions()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.error("[activity] suspension expiry sweep failed type=%s", type(exc).__name__)
-                    ops_metrics.task_failed("activity", "suspension_expiry_sweep", exc)
-                ops_metrics.pass_finished("activity", pass_started)
+        try:
+            async with scheduler_lease("broka:scheduler:activity") as acquired:
+                if acquired:
+                    pass_started = ops_metrics.pass_started("activity")
+                    try:
+                        from api.core import activity
+                        await _run_task_timed("activity", "session_sweep", activity.run_sweep())
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.error("[activity] session sweep failed type=%s", type(exc).__name__)
+                        ops_metrics.task_failed("activity", "session_sweep", exc)
+                    # Enforcement never depends on this (a suspension reads as ended
+                    # from its own time); the sweep writes the expiry to the history.
+                    try:
+                        from api.core import account_status
+                        await _run_task_timed("activity", "suspension_expiry_sweep", account_status.expire_due_suspensions())
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.error("[activity] suspension expiry sweep failed type=%s", type(exc).__name__)
+                        ops_metrics.task_failed("activity", "suspension_expiry_sweep", exc)
+                    ops_metrics.pass_finished("activity", pass_started)
+        except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
+            logger.error("[activity] lease lost; skipping pass")
+            ops_metrics.task_failed("activity", "pass", exc)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[activity] pass failed type=%s", type(exc).__name__)
+            ops_metrics.task_failed("activity", "pass", exc)
         await asyncio.sleep(interval_seconds)
 
 
@@ -854,14 +1169,29 @@ async def stop_periodic_sweep() -> None:
     _notification_outbox_running = False
     from api.core import ops_sampler
     ops_sampler.stop()
-    for task in (_sweep_task, _nudge_task, _service_communications_task, _message_delivery_task,
-                 _activity_task, _ops_sample_task, _notification_outbox_task):
-        if task:
+    tasks = [
+        task for task in (
+            _sweep_task, _nudge_task, _service_communications_task, _message_delivery_task,
+            _activity_task, _ops_sample_task, _notification_outbox_task,
+        ) if task is not None
+    ]
+    _sweep_task = _nudge_task = _service_communications_task = None
+    _message_delivery_task = _activity_task = _ops_sample_task = _notification_outbox_task = None
+    # Cancel every loop before awaiting any of them: one slow loop must never
+    # leave the others running (and holding leases) while shutdown blocks on it.
+    for task in tasks:
+        if not task.done():
             task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                pass
+    if tasks:
+        _done, pending = await asyncio.wait(tasks, timeout=SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS)
+        if pending:
+            logger.warning(
+                "[sweep] %d background loop(s) still running after %.1fs shutdown grace",
+                len(pending), SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS,
+            )
+    await _close_lease_client()
+    _postgres_lease_gates.pop(asyncio.get_running_loop(), None)
+    _local_scheduler_leases.clear()
     logger.info("[sweep] periodic deal-timer sweep stopped")
 
 
@@ -1006,10 +1336,20 @@ async def _service_communications_loop(interval_seconds: int) -> None:
     )
     while _service_communications_running:
         ops_metrics.loop_alive("service_communications")
-        pass_started = ops_metrics.pass_started("service_communications")
         try:
-            await task_process_service_communications({})
-            ops_metrics.pass_finished("service_communications", pass_started)
+            async with scheduler_lease("broka:scheduler:service_communications") as acquired:
+                if acquired:
+                    pass_started = ops_metrics.pass_started("service_communications")
+                    await _run_task_timed(
+                        "service_communications", "pass", task_process_service_communications({}),
+                        timeout=SCHEDULER_URGENT_TASK_TIMEOUT_SECONDS,
+                    )
+                    ops_metrics.pass_finished("service_communications", pass_started)
+        except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
+            logger.error("[service_communications] lease lost; skipping pass")
+            ops_metrics.task_failed("service_communications", "pass", exc)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -1129,6 +1469,7 @@ async def task_check_deal_timers(ctx: dict) -> None:
                 Deal.timer_fired_at.is_(None),
                 Deal.status.in_(open_statuses),
             )
+            .order_by(Deal.timer_deadline)
         )
         due_deal_ids = list(result.scalars().all())
 
@@ -1147,6 +1488,7 @@ async def task_check_deal_timers(ctx: dict) -> None:
                 Deal.buyer_delivery_silence_started_at.is_(None),  # not already started
                 Deal.seller_claimed_delivery_at.is_(None),          # seller hasn't claimed yet
             )
+            .order_by(Deal.expected_delivery_date)
         )
         delivery_due_deals = delivery_check_result.scalars().all()
         for deal in delivery_due_deals:
@@ -1698,6 +2040,7 @@ async def task_check_interest_nudges(ctx: dict) -> None:
                 Interest.nudge_sent_at.is_(None),
                 Interest.nudge_cancelled_at.is_(None),
             )
+            .order_by(Interest.nudge_deadline)
         )
         due = result.scalars().all()
 
@@ -1768,6 +2111,7 @@ async def _tell_buyers_still_waiting(session, now) -> None:
             Interest.buyer_followup_at.is_(None),
             Interest.nudge_cancelled_at.is_(None),
         )
+        .order_by(Interest.nudge_sent_at)
     )).scalars().all()
     if not due:
         return
@@ -2332,10 +2676,12 @@ async def task_check_dispute_timers() -> None:
     from api.models.dispute import DisputeCase, DisputeTimer, TimerKind, CaseState, EventType
     from api.domains.disputes.service import DisputeEngineService
     from api.core.config import settings as _settings
+    from api.core.after_commit import defer_sends, run_sends, send_after_commit, take_sends
 
     now = _dt.utcnow()
 
     async with AsyncSessionLocal() as session:
+        defer_sends(session)
         # Find all unfired, uncancelled timers that are due
         result = await session.execute(
             _select(DisputeTimer).where(
@@ -2343,6 +2689,7 @@ async def task_check_dispute_timers() -> None:
                 DisputeTimer.cancelled_at.is_(None),
                 DisputeTimer.fires_at <= now,
             )
+            .order_by(DisputeTimer.fires_at)
         )
         due_timers = result.scalars().all()
         if not due_timers:
@@ -2475,14 +2822,16 @@ async def task_check_dispute_timers() -> None:
                             f"(Reminder {timer.checkin_index + 1}/{timer.total_checkins})"
                         )
                         if send_sms and buyer and buyer.phone:
-                            try:
-                                from api.core.push import send_sms as _sms
-                                await _sms(buyer.phone,
+                            from api.core.sms import get_sms_provider
+                            send_after_commit(
+                                session, f"dispute.checkin_buyer.sms.{timer.id}",
+                                lambda phone=buyer.phone: get_sms_provider().send(
+                                    phone,
                                     f"BROKA: {b_first}, have your goods arrived? "
                                     f"Please respond in the BROKA app urgently. "
-                                    f"Funds will be released if no reply received.")
-                            except Exception as e:
-                                logger.warning("[dispute_sweep] SMS failed: %s", e)
+                                    f"Funds will be released if no reply received.",
+                                ),
+                            )
                         if buyer:
                             msg = NegotiationMessage(
                                 listing_id=deal.listing_id, sender_id="broker",
@@ -2515,13 +2864,15 @@ async def task_check_dispute_timers() -> None:
                             f"(Reminder {timer.checkin_index + 1}/{timer.total_checkins})"
                         )
                         if send_sms and seller and seller.phone:
-                            try:
-                                from api.core.push import send_sms as _sms
-                                await _sms(seller.phone,
+                            from api.core.sms import get_sms_provider
+                            send_after_commit(
+                                session, f"dispute.checkin_seller.sms.{timer.id}",
+                                lambda phone=seller.phone: get_sms_provider().send(
+                                    phone,
                                     f"BROKA: {s_first}, a buyer says their goods haven't arrived. "
-                                    f"Please respond in the BROKA app urgently.")
-                            except Exception as e:
-                                logger.warning("[dispute_sweep] SMS to seller failed: %s", e)
+                                    f"Please respond in the BROKA app urgently.",
+                                ),
+                            )
                         if seller:
                             msg = NegotiationMessage(
                                 listing_id=deal.listing_id, sender_id="broker",
@@ -2541,10 +2892,12 @@ async def task_check_dispute_timers() -> None:
 
                 timer.fired_at = now
                 await session.commit()
+                await run_sends(take_sends(session))
 
             except Exception as exc:
                 logger.error("[dispute_sweep] error processing timer %s: %s", timer.id, exc)
                 await session.rollback()
+                take_sends(session)
 
 
 def _queue_after_commit(session, event) -> None:
