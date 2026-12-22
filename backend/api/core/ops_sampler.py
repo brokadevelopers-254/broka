@@ -125,6 +125,14 @@ async def prune(*, now: Optional[datetime] = None) -> int:
     return int(result.rowcount or 0)
 
 
+async def _run_task_timed(task: str, awaitable):
+    started = ops_metrics.task_started("ops", task)
+    try:
+        return await awaitable
+    finally:
+        ops_metrics.task_finished("ops", task, started)
+
+
 async def run_loop(interval_seconds: Optional[int] = None) -> None:
     global _running
     _running = True
@@ -134,7 +142,7 @@ async def run_loop(interval_seconds: Optional[int] = None) -> None:
     while _running:
         await asyncio.sleep(interval)
         try:
-            await sample_once()
+            await _run_task_timed("sample", sample_once())
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -142,7 +150,7 @@ async def run_loop(interval_seconds: Optional[int] = None) -> None:
         passes += 1
         if passes % PRUNE_EVERY_PASSES == 1:
             try:
-                await prune()
+                await _run_task_timed("prune", prune())
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

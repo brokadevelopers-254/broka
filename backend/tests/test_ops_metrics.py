@@ -217,6 +217,22 @@ class TestQueues:
         await asyncio.sleep(0)
 
 
+@pytest.mark.asyncio
+async def test_individual_maintenance_tasks_are_timed_even_when_they_fail():
+    async def fail():
+        raise RuntimeError("provider unavailable")
+
+    with pytest.raises(RuntimeError):
+        await workers._run_task_timed("periodic", "deal_timer_check", fail())
+    await workers._run_task_timed("periodic", "deal_timer_check", asyncio.sleep(0))
+
+    sample = ops_metrics.loops_snapshot()["periodic"]["tasks"]["deal_timer_check"]
+    assert sample["calls"] == 2
+    assert sample["last_ms"] is not None
+    assert sample["max_ms"] >= sample["last_ms"]
+    assert sample["total_ms"] >= sample["max_ms"]
+
+
 def test_every_sweep_task_reports_its_failure():
     """Each task of the five-minute pass is in its own try; each except must
     count the failure, or the operations page shows a failing task as healthy."""

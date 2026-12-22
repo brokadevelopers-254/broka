@@ -3,6 +3,7 @@ BROKA - Database Layer
 SQLite for local dev; PostgreSQL for production (Render).
 """
 
+import asyncio
 import logging
 import os
 import re
@@ -548,6 +549,7 @@ def reset_engine() -> None:
     global DATABASE_URL, engine, _session_factory
     DATABASE_URL = _build_db_url()
     engine, _session_factory = _build_engine_and_factory(DATABASE_URL)
+    reset_schema_validation_cache()
 
 
 async def dispose_engine() -> None:
@@ -560,6 +562,7 @@ async def dispose_engine() -> None:
     the database's connection limit.
     """
     await engine.dispose()
+    reset_schema_validation_cache()
 
 
 # ─── Enums ───────────────────────────────────────────────────────────────────
@@ -2267,22 +2270,85 @@ async def schema_status() -> dict:
         return await conn.run_sync(_inspect_schema)
 
 
-async def require_current_schema() -> dict:
-    status = await schema_status()
-    if not status["current"]:
-        detail = (
-            f"database schema is version {status['current_version']}, "
-            f"required {status['required_version']}"
-        )
-        if status["missing"]:
-            detail += f"; missing: {status['missing']}"
-        if status["missing_indexes"]:
-            detail += f"; missing indexes: {status['missing_indexes']}"
-        raise RuntimeError(
-            f"{detail}. Run `python -m api.migrate` as the release step; "
-            "the API process does not repair schemas."
-        )
+_schema_validation_cache: dict | None = None
+_schema_validation_error: BaseException | None = None
+_schema_validation_lock: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
+
+
+def _get_schema_validation_lock() -> asyncio.Lock:
+    global _schema_validation_lock
+    loop = asyncio.get_running_loop()
+    if _schema_validation_lock is None or _schema_validation_lock[0] is not loop:
+        _schema_validation_lock = (loop, asyncio.Lock())
+    return _schema_validation_lock[1]
+
+
+def _failed_schema_status() -> dict:
+    return {
+        "current_version": None,
+        "required_version": SCHEMA_VERSION,
+        "versions": [],
+        "missing": {},
+        "missing_indexes": {},
+        "current": False,
+    }
+
+
+def reset_schema_validation_cache() -> None:
+    global _schema_validation_cache, _schema_validation_error, _schema_validation_lock
+    _schema_validation_cache = None
+    _schema_validation_error = None
+    _schema_validation_lock = None
+
+
+async def _validate_schema() -> dict:
+    global _schema_validation_cache, _schema_validation_error
+    _schema_validation_cache = None
+    _schema_validation_error = None
+    try:
+        status = await schema_status()
+        if not status["current"]:
+            detail = (
+                f"database schema is version {status['current_version']}, "
+                f"required {status['required_version']}"
+            )
+            if status["missing"]:
+                detail += f"; missing: {status['missing']}"
+            if status["missing_indexes"]:
+                detail += f"; missing indexes: {status['missing_indexes']}"
+            raise RuntimeError(
+                f"{detail}. Run `python -m api.migrate` as the release step; "
+                "the API process does not repair schemas."
+            )
+    except Exception as exc:
+        _schema_validation_error = exc
+        raise
+    _schema_validation_cache = status
     return status
+
+
+async def require_current_schema() -> dict:
+    """Validate explicitly at startup or migration and cache the result."""
+    async with _get_schema_validation_lock():
+        return await _validate_schema()
+
+
+async def cached_schema_status() -> dict:
+    """Return the process's validation result without repeating introspection.
+
+    A failed validation stays fail-closed until explicit revalidation or an
+    engine reset; startup validation normally prevents serving that state.
+    """
+    if _schema_validation_cache is not None:
+        return _schema_validation_cache
+    if _schema_validation_error is not None:
+        return _failed_schema_status()
+    async with _get_schema_validation_lock():
+        if _schema_validation_cache is not None:
+            return _schema_validation_cache
+        if _schema_validation_error is not None:
+            return _failed_schema_status()
+        return await _validate_schema()
 
 
 async def _init_db_impl():

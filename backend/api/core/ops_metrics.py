@@ -126,6 +126,7 @@ def _loop(name: str) -> dict:
             "alive_at": None, "pass_started_at": None, "pass_finished_at": None,
             "pass_ms": None, "passes": 0, "failures": 0,
             "last_failure_task": None, "last_failure_type": None, "last_failure_at": None,
+            "tasks": {},
         }
     return state
 
@@ -158,6 +159,33 @@ def pass_finished(name: str, started: float) -> None:
         state["pass_ms"] = round((time.monotonic() - started) * 1000, 1)
         state["passes"] += 1
         incr(f"loop.{_part(name)}.passes")
+    except Exception:
+        pass
+
+
+def task_started(loop: str, task: str) -> float:
+    """Start one maintenance operation's duration sample."""
+    try:
+        _loop(loop)
+        _part(task)
+    except Exception:
+        pass
+    return time.monotonic()
+
+
+def task_finished(loop: str, task: str, started: float) -> None:
+    """Record last, maximum and total durations for one operation."""
+    try:
+        state = _loop(loop)
+        name = _part(task)
+        elapsed = round((time.monotonic() - started) * 1000, 1)
+        sample = state["tasks"].setdefault(name, {
+            "last_ms": None, "max_ms": None, "total_ms": 0.0, "calls": 0,
+        })
+        sample["last_ms"] = elapsed
+        sample["max_ms"] = elapsed if sample["max_ms"] is None else max(sample["max_ms"], elapsed)
+        sample["total_ms"] = round(sample["total_ms"] + elapsed, 1)
+        sample["calls"] += 1
     except Exception:
         pass
 

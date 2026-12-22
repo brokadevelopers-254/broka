@@ -37,6 +37,14 @@ logger = logging.getLogger(__name__)
 Task = Callable[..., Coroutine[Any, Any, None]]
 
 
+async def _run_task_timed(loop: str, task: str, awaitable: Coroutine[Any, Any, Any]):
+    started = ops_metrics.task_started(loop, task)
+    try:
+        return await awaitable
+    finally:
+        ops_metrics.task_finished(loop, task, started)
+
+
 # ── In-process asyncio worker (fallback) ─────────────────────────────────────
 
 class BackgroundWorker:
@@ -172,9 +180,19 @@ BUYER_FOLLOWUP_MINUTES = 45
 # lock, which all API replicas share; SQLite is single-process by design so
 # a set is sufficient for local development and the test suite.
 _local_scheduler_leases: set[str] = set()
+_postgres_lease_lock: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
+
+
+def _get_postgres_lease_lock() -> asyncio.Lock:
+    global _postgres_lease_lock
+    loop = asyncio.get_running_loop()
+    if _postgres_lease_lock is None or _postgres_lease_lock[0] is not loop:
+        _postgres_lease_lock = (loop, asyncio.Lock())
+    return _postgres_lease_lock[1]
+
 
 # With Redis, a scheduler pass holds its lease there (2026-11-14), not on a
-# database connection: three loops each pinned one of the pool's connections
+# database connection: scheduler loops each pinned one of the pool's connections
 # for the whole of every pass on the replica that led - with the pool cut to
 # 5 so the app stays inside Supabase's 15 session-mode clients, that was
 # most of a replica's database. The lease lapses this long after a crashed
@@ -259,7 +277,9 @@ async def scheduler_lease(name: str):
     advisory locks, released automatically when the connection closes,
     including after a crashed process. Holding the lock on a dedicated
     connection means every task in the pass runs under one lease without
-    pinning a transaction open across network calls.
+    pinning a transaction open across network calls. The fallback is
+    serialized within this process so concurrent loops cannot each pin a
+    pooled connection while Redis is unavailable.
     """
     from api import database
 
@@ -298,24 +318,25 @@ async def scheduler_lease(name: str):
             _local_scheduler_leases.discard(name)
         return
 
-    async with database.engine.connect() as conn:
-        acquired = bool(await conn.scalar(
-            text("SELECT pg_try_advisory_lock(hashtext(:name))"), {"name": name},
-        ))
-        if not acquired:
-            yield False
-            return
-        try:
-            yield True
-        finally:
+    async with _get_postgres_lease_lock():
+        async with database.engine.connect() as conn:
+            acquired = bool(await conn.scalar(
+                text("SELECT pg_try_advisory_lock(hashtext(:name))"), {"name": name},
+            ))
+            if not acquired:
+                yield False
+                return
             try:
-                await conn.execute(
-                    text("SELECT pg_advisory_unlock(hashtext(:name))"), {"name": name},
-                )
-            except Exception:
-                # Closing the connection releases it even if the explicit
-                # unlock loses the connection during shutdown.
-                logger.warning("[scheduler] advisory unlock failed; connection close will release it")
+                yield True
+            finally:
+                try:
+                    await conn.execute(
+                        text("SELECT pg_advisory_unlock(hashtext(:name))"), {"name": name},
+                    )
+                except Exception:
+                    # Closing the connection releases it even if the explicit
+                    # unlock loses the connection during shutdown.
+                    logger.warning("[scheduler] advisory unlock failed; connection close will release it")
 
 
 async def _nudge_loop(interval_seconds: int = NUDGE_SWEEP_SECONDS) -> None:
@@ -331,43 +352,49 @@ async def _nudge_loop(interval_seconds: int = NUDGE_SWEEP_SECONDS) -> None:
     logger.info("[nudge] availability sweep started (every %ds)", interval_seconds)
     while _nudge_running:
         ops_metrics.loop_alive("nudge")
-        async with scheduler_lease("broka:scheduler:nudge") as acquired:
-            if acquired:
-                pass_started = ops_metrics.pass_started("nudge")
-                try:
-                    await task_check_interest_nudges({})
-                except Exception as exc:
-                    logger.error("[nudge] availability sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "availability_sweep", exc)
-                # A seller whose listing a buyer marked unavailable is texted
-                # as the report lands; this retries a text that didn't go.
-                # The listing is hidden from every buyer meanwhile, so it
-                # rides the one-minute loop (listings/sold_out.py).
-                try:
-                    from api.domains.listings.sold_out import send_due_texts
-                    await send_due_texts()
-                except Exception as exc:
-                    logger.error("[nudge] unavailable-report text sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "unavailable_report_text_sweep", exc)
-                # Auctions ride this 60s loop rather than the 300s sweep - an
-                # auction end is a deadline bidders are watching in real time. See
-                # task_close_due_auctions.
-                try:
-                    await task_close_due_auctions({})
-                except Exception as exc:
-                    logger.error("[nudge] auction close sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "auction_close_sweep", exc)
-                try:
-                    await task_notify_auctions_ending_soon({})
-                except Exception as exc:
-                    logger.error("[nudge] auction ending-soon sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "auction_ending_soon_sweep", exc)
-                try:
-                    await task_lapse_unpaid_auction_wins({})
-                except Exception as exc:
-                    logger.error("[nudge] auction payment-lapse sweep failed: %s", exc)
-                    ops_metrics.task_failed("nudge", "auction_payment_lapse_sweep", exc)
-                ops_metrics.pass_finished("nudge", pass_started)
+        try:
+            async with scheduler_lease("broka:scheduler:nudge") as acquired:
+                if acquired:
+                    pass_started = ops_metrics.pass_started("nudge")
+                    try:
+                        await _run_task_timed("nudge", "availability_sweep", task_check_interest_nudges({}))
+                    except Exception as exc:
+                        logger.error("[nudge] availability sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "availability_sweep", exc)
+                    # A seller whose listing a buyer marked unavailable is texted
+                    # as the report lands; this retries a text that didn't go.
+                    # The listing is hidden from every buyer meanwhile, so it
+                    # rides the one-minute loop (listings/sold_out.py).
+                    try:
+                        from api.domains.listings.sold_out import send_due_texts
+                        await _run_task_timed("nudge", "unavailable_report_text_sweep", send_due_texts())
+                    except Exception as exc:
+                        logger.error("[nudge] unavailable-report text sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "unavailable_report_text_sweep", exc)
+                    # Auctions ride this 60s loop rather than the 300s sweep - an
+                    # auction end is a deadline bidders are watching in real time. See
+                    # task_close_due_auctions.
+                    try:
+                        await _run_task_timed("nudge", "auction_close_sweep", task_close_due_auctions({}))
+                    except Exception as exc:
+                        logger.error("[nudge] auction close sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "auction_close_sweep", exc)
+                    try:
+                        await _run_task_timed("nudge", "auction_ending_soon_sweep", task_notify_auctions_ending_soon({}))
+                    except Exception as exc:
+                        logger.error("[nudge] auction ending-soon sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "auction_ending_soon_sweep", exc)
+                    try:
+                        await _run_task_timed("nudge", "auction_payment_lapse_sweep", task_lapse_unpaid_auction_wins({}))
+                    except Exception as exc:
+                        logger.error("[nudge] auction payment-lapse sweep failed: %s", exc)
+                        ops_metrics.task_failed("nudge", "auction_payment_lapse_sweep", exc)
+                    ops_metrics.pass_finished("nudge", pass_started)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[nudge] pass failed type=%s", type(exc).__name__)
+            ops_metrics.task_failed("nudge", "pass", exc)
         await asyncio.sleep(interval_seconds)
 
 
@@ -388,33 +415,39 @@ async def _message_delivery_loop(interval_seconds: int = MESSAGE_DELIVERY_SWEEP_
     last_summary = None
     while _message_delivery_running:
         ops_metrics.loop_alive("message_delivery")
-        async with scheduler_lease("broka:scheduler:message_delivery") as acquired:
-            if acquired:
-                pass_started = ops_metrics.pass_started("message_delivery")
-                try:
-                    await message_delivery.retry_due_pushes()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.error("[delivery] retry sweep failed type=%s", type(exc).__name__)
-                    ops_metrics.task_failed("message_delivery", "retry_sweep", exc)
-                if (last_summary is None
-                        or time.monotonic() - last_summary >= MESSAGE_DELIVERY_SUMMARY_SECONDS):
-                    last_summary = time.monotonic()
+        try:
+            async with scheduler_lease("broka:scheduler:message_delivery") as acquired:
+                if acquired:
+                    pass_started = ops_metrics.pass_started("message_delivery")
                     try:
-                        await message_delivery.delivery_summary()
-                        await message_delivery.prune()
-                        # Phones not seen for months (api/core/device_sync.py).
-                        # Never raises: a database without the table yet
-                        # logs DEVICE_SYNC_UNAVAILABLE and goes on.
-                        from api.core import device_sync
-                        await device_sync.prune()
+                        await _run_task_timed("message_delivery", "retry_sweep", message_delivery.retry_due_pushes())
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
-                        logger.error("[delivery] summary failed type=%s", type(exc).__name__)
-                        ops_metrics.task_failed("message_delivery", "summary", exc)
-                ops_metrics.pass_finished("message_delivery", pass_started)
+                        logger.error("[delivery] retry sweep failed type=%s", type(exc).__name__)
+                        ops_metrics.task_failed("message_delivery", "retry_sweep", exc)
+                    if (last_summary is None
+                            or time.monotonic() - last_summary >= MESSAGE_DELIVERY_SUMMARY_SECONDS):
+                        last_summary = time.monotonic()
+                        try:
+                            await _run_task_timed("message_delivery", "summary", message_delivery.delivery_summary())
+                            await _run_task_timed("message_delivery", "prune", message_delivery.prune())
+                            # Phones not seen for months (api/core/device_sync.py).
+                            # Never raises: a database without the table yet
+                            # logs DEVICE_SYNC_UNAVAILABLE and goes on.
+                            from api.core import device_sync
+                            await _run_task_timed("message_delivery", "device_sync_prune", device_sync.prune())
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            logger.error("[delivery] summary failed type=%s", type(exc).__name__)
+                            ops_metrics.task_failed("message_delivery", "summary", exc)
+                    ops_metrics.pass_finished("message_delivery", pass_started)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[delivery] pass failed type=%s", type(exc).__name__)
+            ops_metrics.task_failed("message_delivery", "pass", exc)
         await asyncio.sleep(interval_seconds)
 
 
@@ -427,14 +460,14 @@ async def notification_outbox_pass(*, cleanup: bool = False) -> dict:
 
     report: dict = {}
     try:
-        report["reminders"] = await conversation_reminders.process_due()
+        report["reminders"] = await _run_task_timed("notification_outbox", "reminder_sweep", conversation_reminders.process_due())
     except asyncio.CancelledError:
         raise
     except Exception as exc:
         logger.error("[notify] reminder sweep failed type=%s", type(exc).__name__)
         ops_metrics.task_failed("notification_outbox", "reminder_sweep", exc)
     try:
-        report["deliveries"] = await notification_outbox.process_due()
+        report["deliveries"] = await _run_task_timed("notification_outbox", "delivery_sweep", notification_outbox.process_due())
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -442,8 +475,8 @@ async def notification_outbox_pass(*, cleanup: bool = False) -> dict:
         ops_metrics.task_failed("notification_outbox", "delivery_sweep", exc)
     if cleanup:
         try:
-            report["subscriptions"] = await notification_outbox.cleanup_subscriptions()
-            report["pruned"] = await notification_outbox.prune()
+            report["subscriptions"] = await _run_task_timed("notification_outbox", "subscriptions", notification_outbox.cleanup_subscriptions())
+            report["pruned"] = await _run_task_timed("notification_outbox", "pruned", notification_outbox.prune())
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -519,17 +552,17 @@ async def _periodic_sweep_pass() -> None:
     """One pass of the sweep, run under its lease. Each task on its own:
     one that fails is logged and the next still runs."""
     try:
-        await task_check_deal_timers({})
+        await _run_task_timed("periodic", "deal_timer_check", task_check_deal_timers({}))
     except Exception as exc:
         logger.error("[sweep] deal timer check failed: %s", exc)
         ops_metrics.task_failed("periodic", "deal_timer_check", exc)
     try:
-        await task_reconcile_econfirm_escrows({})
+        await _run_task_timed("periodic", "e_confirm_reconciliation", task_reconcile_econfirm_escrows({}))
     except Exception as exc:
         logger.error("[sweep] E-Confirm reconciliation failed: %s", exc)
         ops_metrics.task_failed("periodic", "e_confirm_reconciliation", exc)
     try:
-        await task_reconcile_zetupay_payments({})
+        await _run_task_timed("periodic", "zetupay_reconciliation", task_reconcile_zetupay_payments({}))
     except Exception as exc:
         logger.error("[sweep] ZetuPay reconciliation failed: %s", exc)
         ops_metrics.task_failed("periodic", "zetupay_reconciliation", exc)
@@ -538,72 +571,72 @@ async def _periodic_sweep_pass() -> None:
         # called by the in-app sweep, so in-process deployments never
         # reconciled a lost STK callback or an ambiguous push.
         from api.database import DATABASE_URL
-        await task_reconcile_mpesa({}, DATABASE_URL)
+        await _run_task_timed("periodic", "m_pesa_reconciliation", task_reconcile_mpesa({}, DATABASE_URL))
     except Exception as exc:
         logger.error("[sweep] M-Pesa reconciliation failed: %s", exc)
         ops_metrics.task_failed("periodic", "m_pesa_reconciliation", exc)
     try:
-        await task_check_dispute_timers()
+        await _run_task_timed("periodic", "dispute_timer_check", task_check_dispute_timers())
     except Exception as exc:
         logger.error("[sweep] dispute timer check failed: %s", exc)
         ops_metrics.task_failed("periodic", "dispute_timer_check", exc)
     try:
-        await task_refresh_dispute_summary_cache()
+        await _run_task_timed("periodic", "dispute_summary_cache_refresh", task_refresh_dispute_summary_cache())
     except Exception as exc:
         logger.error("[sweep] dispute summary cache refresh failed: %s", exc)
         ops_metrics.task_failed("periodic", "dispute_summary_cache_refresh", exc)
     try:
-        await task_recompute_dcr_and_leaks()
+        await _run_task_timed("periodic", "dcr_leak_recompute", task_recompute_dcr_and_leaks())
     except Exception as exc:
         logger.error("[sweep] DCR/leak recompute failed: %s", exc)
         ops_metrics.task_failed("periodic", "dcr_leak_recompute", exc)
     try:
-        await task_refresh_store_ratings()
+        await _run_task_timed("periodic", "store_rating_refresh", task_refresh_store_ratings())
     except Exception as exc:
         logger.error("[sweep] store rating refresh failed: %s", exc)
         ops_metrics.task_failed("periodic", "store_rating_refresh", exc)
     try:
-        await task_retrain_ml_models()
+        await _run_task_timed("periodic", "ml_retrain", task_retrain_ml_models())
     except Exception as exc:
         logger.error("[sweep] ML retrain failed: %s", exc)
         ops_metrics.task_failed("periodic", "ml_retrain", exc)
     try:
-        await task_cleanup_admin_zeno_conversations()
+        await _run_task_timed("periodic", "admin_zeno_retention", task_cleanup_admin_zeno_conversations())
     except Exception as exc:
         logger.error("[sweep] admin Zeno retention failed: %s", exc)
         ops_metrics.task_failed("periodic", "admin_zeno_retention", exc)
     try:
-        await task_check_call_expiry()
+        await _run_task_timed("periodic", "call_expiry_check", task_check_call_expiry())
     except Exception as exc:
         logger.error("[sweep] call expiry check failed: %s", exc)
         ops_metrics.task_failed("periodic", "call_expiry_check", exc)
     try:
-        await task_backfill_media()
+        await _run_task_timed("periodic", "media_backfill", task_backfill_media())
     except Exception as exc:
         logger.error("[sweep] media backfill failed: %s", exc)
         ops_metrics.task_failed("periodic", "media_backfill", exc)
     try:
-        await task_collect_abandoned_media()
+        await _run_task_timed("periodic", "media_clean_up", task_collect_abandoned_media())
     except Exception as exc:
         logger.error("[sweep] media clean-up failed: %s", exc)
         ops_metrics.task_failed("periodic", "media_clean_up", exc)
     try:
-        await task_expire_buy_agent_watches()
+        await _run_task_timed("periodic", "buy_agent_watch_expiry", task_expire_buy_agent_watches())
     except Exception as exc:
         logger.error("[sweep] buy-agent watch expiry failed: %s", exc)
         ops_metrics.task_failed("periodic", "buy_agent_watch_expiry", exc)
     try:
-        await task_sync_listing_stock()
+        await _run_task_timed("periodic", "listing_stock_sync", task_sync_listing_stock())
     except Exception as exc:
         logger.error("[sweep] listing stock sync failed: %s", exc)
         ops_metrics.task_failed("periodic", "listing_stock_sync", exc)
     try:
-        await task_store_order_sweep()
+        await _run_task_timed("periodic", "store_order_sweep", task_store_order_sweep())
     except Exception as exc:
         logger.error("[sweep] store order sweep failed: %s", exc)
         ops_metrics.task_failed("periodic", "store_order_sweep", exc)
     try:
-        await task_notify_expiry_alerts({})
+        await _run_task_timed("periodic", "expiry_sms_sweep", task_notify_expiry_alerts({}))
     except Exception as exc:
         logger.error("[sweep] expiry SMS sweep failed: %s", exc)
         ops_metrics.task_failed("periodic", "expiry_sms_sweep", exc)
@@ -612,7 +645,7 @@ async def _periodic_sweep_pass() -> None:
         # totals, and sample provider-exposed infrastructure
         # metrics. Best-effort: accounting never stops the sweep.
         from api.domains.service_costs.service import run_cost_maintenance
-        await run_cost_maintenance()
+        await _run_task_timed("periodic", "service_cost_maintenance", run_cost_maintenance())
     except Exception as exc:
         logger.error("[sweep] service-cost maintenance failed: %s", exc)
         ops_metrics.task_failed("periodic", "service_cost_maintenance", exc)
@@ -620,7 +653,7 @@ async def _periodic_sweep_pass() -> None:
         # Founder briefs for the day, week and month that just
         # closed, written once per period (api/core/admin_reports.py).
         from api.core.admin_reports import generate_due_reports
-        await generate_due_reports()
+        await _run_task_timed("periodic", "founder_report_generation", generate_due_reports())
     except Exception as exc:
         logger.error("[sweep] founder report generation failed: %s", exc)
         ops_metrics.task_failed("periodic", "founder_report_generation", exc)
@@ -628,7 +661,7 @@ async def _periodic_sweep_pass() -> None:
         # Saved custom reports whose schedule is due, emailed to their
         # administrators after each run's commit (api/core/report_builder.py).
         from api.core.report_builder import run_due_schedules
-        await run_due_schedules()
+        await _run_task_timed("periodic", "report_builder_schedules", run_due_schedules())
     except Exception as exc:
         logger.error("[sweep] scheduled report builder runs failed: %s", exc)
         ops_metrics.task_failed("periodic", "report_builder_schedules", exc)
@@ -789,28 +822,34 @@ async def _activity_loop(interval_seconds: int = 60) -> None:
     logger.info("[activity] session sweep started (every %ds)", interval_seconds)
     while _activity_running:
         ops_metrics.loop_alive("activity")
-        async with scheduler_lease("broka:scheduler:activity") as acquired:
-            if acquired:
-                pass_started = ops_metrics.pass_started("activity")
-                try:
-                    from api.core import activity
-                    await activity.run_sweep()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.error("[activity] session sweep failed type=%s", type(exc).__name__)
-                    ops_metrics.task_failed("activity", "session_sweep", exc)
-                # Enforcement never depends on this (a suspension reads as ended
-                # from its own time); the sweep writes the expiry to the history.
-                try:
-                    from api.core import account_status
-                    await account_status.expire_due_suspensions()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.error("[activity] suspension expiry sweep failed type=%s", type(exc).__name__)
-                    ops_metrics.task_failed("activity", "suspension_expiry_sweep", exc)
-                ops_metrics.pass_finished("activity", pass_started)
+        try:
+            async with scheduler_lease("broka:scheduler:activity") as acquired:
+                if acquired:
+                    pass_started = ops_metrics.pass_started("activity")
+                    try:
+                        from api.core import activity
+                        await _run_task_timed("activity", "session_sweep", activity.run_sweep())
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.error("[activity] session sweep failed type=%s", type(exc).__name__)
+                        ops_metrics.task_failed("activity", "session_sweep", exc)
+                    # Enforcement never depends on this (a suspension reads as ended
+                    # from its own time); the sweep writes the expiry to the history.
+                    try:
+                        from api.core import account_status
+                        await _run_task_timed("activity", "suspension_expiry_sweep", account_status.expire_due_suspensions())
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.error("[activity] suspension expiry sweep failed type=%s", type(exc).__name__)
+                        ops_metrics.task_failed("activity", "suspension_expiry_sweep", exc)
+                    ops_metrics.pass_finished("activity", pass_started)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[activity] pass failed type=%s", type(exc).__name__)
+            ops_metrics.task_failed("activity", "pass", exc)
         await asyncio.sleep(interval_seconds)
 
 
@@ -1008,7 +1047,7 @@ async def _service_communications_loop(interval_seconds: int) -> None:
         ops_metrics.loop_alive("service_communications")
         pass_started = ops_metrics.pass_started("service_communications")
         try:
-            await task_process_service_communications({})
+            await _run_task_timed("service_communications", "pass", task_process_service_communications({}))
             ops_metrics.pass_finished("service_communications", pass_started)
         except asyncio.CancelledError:
             raise
