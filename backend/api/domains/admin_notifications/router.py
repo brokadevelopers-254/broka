@@ -149,6 +149,17 @@ def _sender_dict(row: AdminNotificationSender) -> dict:
     }
 
 
+def _broadcast_fingerprint(
+    *, channel: str, body: str, subject: Optional[str], audience: AudienceIn,
+    sender_email: Optional[str],
+) -> tuple[dict, str]:
+    normalized = normalize_audience(audience.model_dump())
+    fingerprint = service.request_fingerprint(
+        channel=channel, body=body, subject=subject, audience=normalized, sender=sender_email,
+    )
+    return normalized, fingerprint
+
+
 async def _existing_broadcast(
     db: AsyncSession, admin: User, path: str, key: str, fingerprint: str,
 ) -> Optional[AdminNotificationBroadcast]:
@@ -163,6 +174,21 @@ async def _existing_broadcast(
     return row
 
 
+async def _cached_broadcast_response(
+    db: AsyncSession, *, admin: User, path: str, idempotency: IdempotencyResult,
+    channel: str, body: str, subject: Optional[str], audience: AudienceIn,
+    sender_email: Optional[str],
+) -> dict:
+    key = _require_key(idempotency)
+    _, fingerprint = _broadcast_fingerprint(
+        channel=channel, body=body, subject=subject, audience=audience, sender_email=sender_email,
+    )
+    existing = await _existing_broadcast(db, admin, path, key, fingerprint)
+    if existing is None:
+        raise HTTPException(status_code=409, detail="This idempotency key is no longer available")
+    return idempotency.response
+
+
 async def _create_broadcast(
     db: AsyncSession, *, admin: User, channel: str, body: str, subject: Optional[str],
     audience: AudienceIn, sender_email: Optional[str], idempotency: IdempotencyResult,
@@ -170,9 +196,8 @@ async def _create_broadcast(
 ) -> tuple[AdminNotificationBroadcast, bool]:
     key = _require_key(idempotency)
     await admin_notification_send_limiter.check_and_record(admin.id)
-    normalized = normalize_audience(audience.model_dump())
-    fingerprint = service.request_fingerprint(
-        channel=channel, body=body, subject=subject, audience=normalized, sender=sender_email,
+    normalized, fingerprint = _broadcast_fingerprint(
+        channel=channel, body=body, subject=subject, audience=audience, sender_email=sender_email,
     )
     existing = await _existing_broadcast(db, admin, path, key, fingerprint)
     if existing is not None:
@@ -320,7 +345,10 @@ async def send_sms(
     db: AsyncSession = Depends(get_db),
 ):
     if idempotency.cached:
-        return idempotency.response
+        return await _cached_broadcast_response(
+            db, admin=admin, path=request.url.path, idempotency=idempotency,
+            channel="sms", body=body.message, subject=None, audience=body.audience, sender_email=None,
+        )
     if settings.is_production and not (settings.texin_api_key or (settings.at_username and settings.at_api_key)):
         raise HTTPException(status_code=503, detail="SMS sending is not configured on this server")
     row, created = await _create_broadcast(
@@ -344,7 +372,15 @@ async def send_email(
     db: AsyncSession = Depends(get_db),
 ):
     if idempotency.cached:
-        return idempotency.response
+        try:
+            _, sender_email = await service.resolve_sender(db, body.sender)
+        except service.SenderValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return await _cached_broadcast_response(
+            db, admin=admin, path=request.url.path, idempotency=idempotency,
+            channel="email", body=body.message, subject=body.subject,
+            audience=body.audience, sender_email=sender_email,
+        )
     if not email_module.settings.resend_api_key:
         raise HTTPException(status_code=503, detail="Email sending is not configured on this server")
     try:

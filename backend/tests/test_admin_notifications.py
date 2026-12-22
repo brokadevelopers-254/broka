@@ -16,6 +16,7 @@ import api.core.notification_outbox as outbox
 import api.domains.auth.service as auth_service
 from api.core.config import settings
 from api.core.email import ConsoleEmail
+from api.core.idempotency import IdempotencyResult
 from api.database import (
     AsyncSessionLocal, AuditLog, EmailOtp, PhoneOtp, User, init_db, reset_engine,
 )
@@ -305,6 +306,41 @@ async def test_sms_broadcast_is_idempotent_and_delivered_once(client, monkeypatc
         assert (await db.execute(select(func.count(AdminNotificationBroadcast.id)))).scalar_one() == 1
         assert (await db.execute(select(func.count(NotificationDelivery.id)))).scalar_one() == 1
     assert bob.phone == "0712345678"
+
+
+@pytest.mark.asyncio
+async def test_cached_idempotency_replay_validates_the_payload(client):
+    admin = await _user(admin=True)
+    await _user(name="Bob Otieno", phone="0712345678", email="bob@example.net")
+    body = {
+        "message": "Your BROKA appointment is confirmed.",
+        "audience": {"kind": "selected", "phone": "+254712345678"},
+    }
+    key = _key()
+    first = await _post(client, admin, "/admin/notifications/sms", body, key)
+    assert first.status_code == 202, first.text
+
+    guard = notification_router.idempotency_guard
+    previous = app.dependency_overrides.get(guard)
+
+    async def cached_guard():
+        yield IdempotencyResult(key=key, cached=True, response=first.json())
+
+    app.dependency_overrides[guard] = cached_guard
+    try:
+        repeated = await _post(client, admin, "/admin/notifications/sms", body, key)
+        assert repeated.status_code == 202, repeated.text
+        assert repeated.json()["id"] == first.json()["id"]
+
+        changed = await _post(
+            client, admin, "/admin/notifications/sms", {**body, "message": "Changed"}, key,
+        )
+        assert changed.status_code == 409, changed.text
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(guard, None)
+        else:
+            app.dependency_overrides[guard] = previous
 
 
 @pytest.mark.asyncio
