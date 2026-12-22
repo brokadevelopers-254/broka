@@ -11,21 +11,26 @@ a sign-in wall.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.core.client_ip import client_ip
+from api.core.audit import record_audit
+from api.core.client_ip import client_ip, client_ip_or_none
 from api.core.config import settings
 from api.core.idempotency import IdempotencyResult, idempotency_guard
 from api.core.rate_limit import (
-    marketing_event_limiter, marketing_generation_limiter, marketing_sidekick_limiter,
-    otp_request_limiter, otp_verify_limiter, store_counter_limiter,
-    store_name_check_limiter, stk_limiter,
+    feedback_submit_limiter, marketing_event_limiter, marketing_generation_limiter,
+    marketing_sidekick_limiter, otp_request_limiter, otp_verify_limiter,
+    store_counter_limiter, store_name_check_limiter, stk_limiter,
 )
 from api.database import OtpPurpose, get_db
+from api.domains.feedback.router import raise_complaint_alert
 from api.domains.reviews.router import PublicReviewOut, ReviewSummaryOut
+from api.models.feedback import UserFeedback
+from api.models.store import Store
 from api.security import get_current_user, get_current_user_optional
 from . import billing as store_billing
 from . import stats as store_stats
@@ -179,6 +184,20 @@ class StorePatch(BaseModel):
 
 class StoreStatusIn(BaseModel):
     is_active: bool
+
+
+class StoreOwnerReportIn(BaseModel):
+    category: Literal["seller_conduct", "safety", "other"] = "seller_conduct"
+    description: str = Field(min_length=10, max_length=5000)
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, value: str) -> str:
+        cleaned = (value or "").strip().replace("\x00", "")
+        cleaned = "".join(ch for ch in cleaned if ch >= " " or ch in "\n\t")
+        if len(cleaned) < 10:
+            raise ValueError("description must be at least 10 characters")
+        return cleaned
 
 
 class EmailCodeIn(BaseModel):
@@ -541,6 +560,51 @@ async def get_store(
     return await StoreService(db).get_store(
         store_id, viewer_id=current_user["id"] if current_user else None,
     )
+
+
+@router.post("/{store_id}/reports", status_code=201)
+async def report_store_owner(
+    store_id: str,
+    body: StoreOwnerReportIn,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    idempotency: IdempotencyResult = Depends(idempotency_guard),
+    db: AsyncSession = Depends(get_db),
+):
+    if idempotency.cached:
+        return idempotency.response
+    await feedback_submit_limiter.check_and_record(current_user["id"])
+    store = await db.get(Store, store_id)
+    if store is None or store.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Store not found")
+    if store.owner_id == current_user["id"]:
+        raise HTTPException(status_code=422, detail="You cannot report your own store.")
+
+    now = datetime.utcnow()
+    severity = "high" if body.category == "safety" else "normal"
+    row = UserFeedback(
+        user_id=current_user["id"], kind="complaint", category=body.category,
+        severity=severity, subject=f"Store owner report: {store.name}"[:160],
+        body=body.description, related_store_id=store.id,
+        related_user_id=store.owner_id, status="open", created_at=now, updated_at=now,
+    )
+    db.add(row)
+    await db.flush()
+    await record_audit(
+        db, current_user["id"], "store_owner_report_filed", "user_feedback", row.id,
+        detail=f"store={store.id} category={body.category}",
+        ip_address=client_ip_or_none(request),
+    )
+    await db.commit()
+    await db.refresh(row)
+    if row.severity in ("urgent", "high") or row.category == "safety":
+        await raise_complaint_alert(row.id, row.severity, row.category)
+    result = {
+        "id": row.id, "status": row.status,
+        "message": "Thank you. The BROKA team will review this report.",
+    }
+    await idempotency.store(result)
+    return result
 
 
 @router.patch("/{store_id}")

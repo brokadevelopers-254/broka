@@ -38,6 +38,7 @@ from api.models.feedback import (
     FEEDBACK_CATEGORIES, FEEDBACK_KINDS, FEEDBACK_SEVERITIES,
     FEEDBACK_STATUSES, UserFeedback,
 )
+from api.models.store import Store
 from api.security import get_current_user
 
 customer_router = APIRouter()
@@ -134,6 +135,7 @@ class FeedbackOut(BaseModel):
     body: str
     related_listing_id: Optional[str]
     related_deal_id: Optional[str]
+    related_store_id: Optional[str]
     related_user_id: Optional[str]
     status: str
     admin_response: Optional[str]
@@ -188,6 +190,15 @@ class RelatedListingOut(BaseModel):
     seller_id: Optional[str]
 
 
+class RelatedStoreOut(BaseModel):
+    id: str
+    name: str
+    slug: str
+    owner_id: str
+    is_active: bool
+    store_type: str
+
+
 class RelatedUserOut(BaseModel):
     id: str
     name: Optional[str]
@@ -221,6 +232,7 @@ class ReporterHistoryOut(BaseModel):
 
 class FeedbackAdminDetailOut(FeedbackAdminItemOut):
     related_listing: Optional[RelatedListingOut]
+    related_store: Optional[RelatedStoreOut]
     related_user: Optional[RelatedUserOut]
     related_deal: Optional[RelatedDealOut]
     reporter_history: ReporterHistoryOut
@@ -254,6 +266,7 @@ def _out(row: UserFeedback) -> dict:
         "severity": row.severity, "subject": row.subject, "body": row.body,
         "related_listing_id": row.related_listing_id,
         "related_deal_id": row.related_deal_id,
+        "related_store_id": row.related_store_id,
         "related_user_id": row.related_user_id,
         "status": row.status, "admin_response": row.admin_response,
         "responded_at": _iso(row.responded_at),
@@ -300,7 +313,7 @@ async def _users_by_id(db: AsyncSession, ids: set[str]) -> dict[str, User]:
     return {user.id: user for user in rows}
 
 
-async def _raise_complaint_alert(row_id: str, severity: str, category: str) -> None:
+async def raise_complaint_alert(row_id: str, severity: str, category: str) -> None:
     """Page the Alert Centre for a complaint that cannot wait for the queue.
     Its own session, after the complaint is committed: a failed alert must
     never lose the complaint. No user text goes into the alert."""
@@ -397,7 +410,7 @@ async def submit_feedback(
         "[feedback] event=submitted id=%s kind=%s category=%s severity=%s",
         row.id, row.kind, row.category, row.severity)
     if row.kind == "complaint" and (row.severity in ("urgent", "high") or row.category == "safety"):
-        await _raise_complaint_alert(row.id, row.severity, row.category)
+        await raise_complaint_alert(row.id, row.severity, row.category)
     return _out(row)
 
 
@@ -488,6 +501,7 @@ async def list_feedback(
     search: Optional[str] = Query(None, max_length=100),
     user_id: Optional[str] = Query(None, max_length=64),
     related_user_id: Optional[str] = Query(None, max_length=64),
+    related_store_id: Optional[str] = Query(None, max_length=64),
     queue: Optional[Literal["open", "unanswered", "overdue", "closed"]] = Query(None),
     sort: Literal["newest", "oldest", "priority"] = Query("newest"),
     limit: int = Query(50, ge=1, le=_MAX_PAGE),
@@ -522,6 +536,8 @@ async def list_feedback(
         conditions.append(UserFeedback.user_id == user_id)
     if related_user_id:
         conditions.append(UserFeedback.related_user_id == related_user_id)
+    if related_store_id:
+        conditions.append(UserFeedback.related_store_id == related_store_id)
     if queue == "open":
         conditions.append(UserFeedback.status.in_(OPEN_FEEDBACK_STATUSES))
     elif queue == "unanswered":
@@ -613,6 +629,16 @@ async def _detail(db: AsyncSession, row: UserFeedback, now: datetime) -> dict:
                 "price": float(listing.price) if listing.price is not None else None,
                 "seller_id": listing.seller_id,
             }
+    related_store = None
+    if row.related_store_id:
+        store = (await db.execute(
+            select(Store).where(Store.id == row.related_store_id))).scalar_one_or_none()
+        if store is not None:
+            related_store = {
+                "id": store.id, "name": store.name, "slug": store.slug,
+                "owner_id": store.owner_id, "is_active": bool(store.is_active),
+                "store_type": store.store_type or "physical",
+            }
     related_user = None
     target = users.get(row.related_user_id) if row.related_user_id else None
     if target is not None:
@@ -658,6 +684,7 @@ async def _detail(db: AsyncSession, row: UserFeedback, now: datetime) -> dict:
     return {
         **item,
         "related_listing": related_listing,
+        "related_store": related_store,
         "related_user": related_user,
         "related_deal": related_deal,
         "reporter_history": {

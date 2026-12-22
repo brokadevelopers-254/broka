@@ -98,6 +98,7 @@ describe('store details page', () => {
     expect(buyer.textContent).toContain('2 reviews')
     expect(screen.getByText('Amina W.')).toBeTruthy()
     expect(screen.getByText('Phone exactly as described.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Report store owner' })).toBeTruthy()
   })
 
   it('takes the store score card count from the reviews, not a stale payload', async () => {
