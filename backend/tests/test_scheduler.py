@@ -1,6 +1,7 @@
 import asyncio
 import os
 import uuid
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -229,6 +230,42 @@ async def test_lease_loss_aborts_the_remaining_task_group(monkeypatch):
             (("first", noop), ("second", noop)), "periodic",
         )
     assert calls == ["first"]
+
+
+@pytest.mark.asyncio
+async def test_periodic_shutdown_cancellation_precedes_lease_loss(monkeypatch):
+    entered = asyncio.Event()
+    calls = 0
+
+    @asynccontextmanager
+    async def lease(_name):
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            yield False
+            return
+        try:
+            yield True
+        except asyncio.CancelledError as exc:
+            raise workers.SchedulerLeaseLost("lost during shutdown") from exc
+
+    async def pass_group(_group=None):
+        entered.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(workers, "scheduler_lease", lease)
+    monkeypatch.setattr(workers, "_periodic_sweep_pass", pass_group)
+    task = asyncio.create_task(workers._periodic_sweep_loop(300))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        task.cancel()
+        done, _ = await asyncio.wait({task}, timeout=0.2)
+        assert task in done, "lease loss swallowed shutdown cancellation"
+        assert task.cancelled()
+    finally:
+        workers._sweep_running = False
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 @pytest.mark.asyncio

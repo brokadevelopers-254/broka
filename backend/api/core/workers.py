@@ -55,6 +55,11 @@ class SchedulerLeaseLost(asyncio.CancelledError):
     retryable = True
 
 
+def _cancellation_requested() -> bool:
+    task = asyncio.current_task()
+    return bool(task is not None and getattr(task, "cancelling", lambda: 0)())
+
+
 _lease_lost_var: ContextVar[asyncio.Event | None] = ContextVar("broka_scheduler_lease_lost", default=None)
 
 
@@ -161,7 +166,9 @@ class BackgroundWorker:
             try:
                 await _run_task_timed(self.name, fn.__name__, fn(**kwargs))
                 ops_metrics.queue_done(self.name)
-            except SchedulerLeaseLost:
+            except SchedulerLeaseLost as exc:
+                if _cancellation_requested():
+                    raise asyncio.CancelledError from exc
                 logger.error("[worker:%s-%d] task %s lease lost", self.name, wid, fn.__name__)
                 ops_metrics.queue_failed(self.name)
             except Exception as exc:
@@ -647,6 +654,8 @@ async def _nudge_loop(interval_seconds: int = NUDGE_SWEEP_SECONDS) -> None:
                         ops_metrics.task_failed("nudge", "auction_payment_lapse_sweep", exc)
                     ops_metrics.pass_finished("nudge", pass_started)
         except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
             logger.error("[nudge] lease lost; skipping pass")
             ops_metrics.task_failed("nudge", "pass", exc)
         except asyncio.CancelledError:
@@ -703,6 +712,8 @@ async def _message_delivery_loop(interval_seconds: int = MESSAGE_DELIVERY_SWEEP_
                             ops_metrics.task_failed("message_delivery", "summary", exc)
                     ops_metrics.pass_finished("message_delivery", pass_started)
         except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
             logger.error("[delivery] lease lost; skipping pass")
             ops_metrics.task_failed("message_delivery", "pass", exc)
         except asyncio.CancelledError:
@@ -767,6 +778,8 @@ async def _notification_outbox_loop(interval_seconds: int = NOTIFICATION_OUTBOX_
                     await notification_outbox_pass(cleanup=cleanup)
                     ops_metrics.pass_finished("notification_outbox", pass_started)
         except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
             logger.error("[notify] lease lost; skipping pass")
             ops_metrics.task_failed("notification_outbox", "pass", exc)
         except asyncio.CancelledError:
@@ -802,6 +815,8 @@ async def _periodic_sweep_loop(interval_seconds: int = 300) -> None:
                         await asyncio.wait_for(_periodic_sweep_pass(group), timeout=pass_timeout)
                         ops_metrics.pass_finished(loop_name, pass_started)
             except SchedulerLeaseLost as exc:
+                if _cancellation_requested():
+                    raise asyncio.CancelledError from exc
                 logger.error("[sweep] %s lease lost; skipping group", group)
                 ops_metrics.task_failed(loop_name, "pass", exc)
             except asyncio.CancelledError:
@@ -1048,6 +1063,8 @@ async def _activity_loop(interval_seconds: int = 60) -> None:
                         ops_metrics.task_failed("activity", "suspension_expiry_sweep", exc)
                     ops_metrics.pass_finished("activity", pass_started)
         except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
             logger.error("[activity] lease lost; skipping pass")
             ops_metrics.task_failed("activity", "pass", exc)
         except asyncio.CancelledError:
@@ -1263,6 +1280,8 @@ async def _service_communications_loop(interval_seconds: int) -> None:
                     )
                     ops_metrics.pass_finished("service_communications", pass_started)
         except SchedulerLeaseLost as exc:
+            if _cancellation_requested():
+                raise asyncio.CancelledError from exc
             logger.error("[service_communications] lease lost; skipping pass")
             ops_metrics.task_failed("service_communications", "pass", exc)
         except asyncio.CancelledError:
