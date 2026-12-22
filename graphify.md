@@ -53,14 +53,14 @@ Where things usually are:
 
 ## Backend endpoints
 
-460 endpoints served by `backend/main.py`. **Auth** is read from each
+468 endpoints served by `backend/main.py`. **Auth** is read from each
 handler's dependencies: `public` (none), `optional` (a token is used if sent),
 `user` (sign-in required), `admin`, `token` (WebSocket, checks its own token).
-Counts: admin 132, optional 7, public 75, token 6, user 240.
+Counts: admin 132, optional 7, public 83, token 6, user 240.
 
 | Method | Path | Auth | Handler |
 |---|---|---|---|
-| GET | `/` | public | `root` (backend/main.py:621) |
+| GET | `/` | public | `root` (backend/main.py:623) |
 | GET | `/admin/activity/engagement` | admin | `activity_engagement` (backend/api/domains/admin/activity.py:41) |
 | GET | `/admin/activity/live` | admin | `activity_live` (backend/api/domains/admin/activity.py:32) |
 | GET | `/admin/activity/retention` | admin | `activity_retention` (backend/api/domains/admin/activity.py:53) |
@@ -131,6 +131,14 @@ Counts: admin 132, optional 7, public 75, token 6, user 240.
 | GET | `/admin/listings` | admin | `admin_listings` (backend/api/domains/admin/router.py:1066) |
 | GET | `/admin/listings/{listing_id}` | admin | `admin_listing_detail` (backend/api/domains/admin/alerts_revenue.py:322) |
 | POST | `/admin/media/backfill` | admin | `run_media_backfill` (backend/api/domains/admin/router.py:2119) |
+| GET | `/admin/notifications` | public | `list_notifications` (backend/api/domains/admin_notifications/router.py:405) |
+| POST | `/admin/notifications/email` | public | `send_email` (backend/api/domains/admin_notifications/router.py:367) |
+| POST | `/admin/notifications/preview` | public | `preview_audience` (backend/api/domains/admin_notifications/router.py:330) |
+| GET | `/admin/notifications/senders` | public | `list_senders` (backend/api/domains/admin_notifications/router.py:255) |
+| POST | `/admin/notifications/senders/request` | public | `request_sender` (backend/api/domains/admin_notifications/router.py:276) |
+| POST | `/admin/notifications/senders/verify` | public | `verify_sender` (backend/api/domains/admin_notifications/router.py:298) |
+| POST | `/admin/notifications/sms` | public | `send_sms` (backend/api/domains/admin_notifications/router.py:340) |
+| GET | `/admin/notifications/{broadcast_id}` | public | `get_notification` (backend/api/domains/admin_notifications/router.py:415) |
 | GET | `/admin/operations` | admin | `admin_operations` (backend/api/domains/admin/operations.py:19) |
 | GET | `/admin/operations/anomalies` | admin | `admin_operations_anomalies` (backend/api/domains/admin/operations.py:30) |
 | GET | `/admin/ops-snapshot` | admin | `ops_snapshot` (backend/api/domains/admin/router.py:376) |
@@ -298,7 +306,7 @@ Counts: admin 132, optional 7, public 75, token 6, user 240.
 | GET | `/feedback` | user | `list_my_feedback` (backend/api/domains/feedback/router.py:418) |
 | POST | `/feedback` | user | `submit_feedback` (backend/api/domains/feedback/router.py:387) |
 | GET | `/feedback/{feedback_id}` | user | `get_my_feedback` (backend/api/domains/feedback/router.py:446) |
-| GET | `/health` | public | `health` (backend/main.py:649) |
+| GET | `/health` | public | `health` (backend/main.py:651) |
 | GET | `/listings/` | public | `list_listings` (backend/api/domains/listings/router.py:226) |
 | POST | `/listings/` | user | `create_listing` (backend/api/domains/listings/router.py:295) |
 | GET | `/listings/reported-unavailable` | user | `reported_unavailable` (backend/api/domains/listings/router.py:210) |
@@ -328,7 +336,7 @@ Counts: admin 132, optional 7, public 75, token 6, user 240.
 | DELETE | `/listings/{listing_id}/sold-out` | user | `revoke_sold_out` (backend/api/domains/listings/router.py:1239) |
 | POST | `/listings/{listing_id}/store` | user | `set_listing_store` (backend/api/domains/listings/router.py:1191) |
 | DELETE | `/listings/{listing_id}/store` | user | `remove_listing_store` (backend/api/domains/listings/router.py:1203) |
-| GET | `/live` | public | `live` (backend/main.py:743) |
+| GET | `/live` | public | `live` (backend/main.py:745) |
 | GET | `/media/chat-files/{file_id}` | user | `download_chat_file` (backend/api/routers/media.py:771) |
 | GET | `/media/i/{key:path}` | public | `serve_image` (backend/api/domains/media/router.py:85) |
 | POST | `/media/images` | user | `upload_image` (backend/api/domains/media/router.py:52) |
@@ -431,7 +439,7 @@ Counts: admin 132, optional 7, public 75, token 6, user 240.
 | GET | `/pricing/plans` | public | `pricing_plans` (backend/api/domains/pricing/router.py:197) |
 | GET | `/pricing/safe-payment` | public | `safe_payment_info` (backend/api/domains/pricing/router.py:229) |
 | GET | `/pricing/store-plan` | public | `store_plan` (backend/api/domains/pricing/router.py:203) |
-| GET | `/ready` | public | `ready` (backend/main.py:655) |
+| GET | `/ready` | public | `ready` (backend/main.py:657) |
 | POST | `/reviews/` | user | `submit_review` (backend/api/domains/reviews/router.py:48) |
 | GET | `/reviews/my-deals` | user | `my_reviewable_deals` (backend/api/domains/reviews/router.py:82) |
 | GET | `/reviews/seller/{seller_id}` | public | `get_seller_reviews` (backend/api/domains/reviews/router.py:63) |
@@ -540,6 +548,13 @@ Counts: admin 132, optional 7, public 75, token 6, user 240.
 
 - `__init__.py` — Admin Email Reply: one message to one address, from BROKA's admin address.
 - `router.py` — POST /admin/email/send: the admin dashboard's Email Reply tool.
+
+### `backend/api/domains/admin_notifications/`
+
+- `__init__.py` — Administrative SMS and email broadcasts.
+- `audience.py`
+- `router.py`
+- `service.py`
 
 ### `backend/api/domains/admin_zeno/`
 
@@ -895,6 +910,7 @@ Counts: admin 132, optional 7, public 75, token 6, user 240.
 - `account_moderation.py` — Account status changes as an append-only log (see api/core/account_status.py).
 - `admin.py` — AuditLog and FraudEvent models — re-exported from api.database (duplicate-table fix, see models/user.py).
 - `admin_alert.py` — AdminAlert model — persisted operational alerts for the admin dashboard.
+- `admin_notification.py`
 - `admin_report.py` — AdminReport - a stored founder report (daily, weekly or monthly brief).
 - `auth.py` — RefreshToken model — re-exported from api.database (duplicate-table fix, see models/user.py).
 - `chat_file.py` — Documents shared in a direct chat (2026-11-09): a PDF, a Word or Excel file, a text file - what buyers and sellers swap as invoices, receip…
@@ -963,65 +979,67 @@ Counts: admin 132, optional 7, public 75, token 6, user 240.
 | `account_restrictions` | `AccountRestriction` | backend/api/models/scam_report.py:75 |
 | `activity_samples` | `ActivitySample` | backend/api/models/user_activity.py:64 |
 | `admin_alerts` | `AdminAlert` | backend/api/models/admin_alert.py:32 |
+| `admin_notification_broadcasts` | `AdminNotificationBroadcast` | backend/api/models/admin_notification.py:29 |
+| `admin_notification_senders` | `AdminNotificationSender` | backend/api/models/admin_notification.py:19 |
 | `admin_reports` | `AdminReport` | backend/api/models/admin_report.py:26 |
-| `auction_meta` | `AuctionMeta` | backend/api/database.py:1186 |
-| `audit_logs` | `AuditLog` | backend/api/database.py:1830 |
-| `bids` | `Bid` | backend/api/database.py:1175 |
-| `buy_agent_requests` | `BuyAgentRequest` | backend/api/database.py:1333 |
-| `categories` | `Category` | backend/api/database.py:781 |
-| `category_filters` | `CategoryFilter` | backend/api/database.py:789 |
+| `auction_meta` | `AuctionMeta` | backend/api/database.py:1187 |
+| `audit_logs` | `AuditLog` | backend/api/database.py:1831 |
+| `bids` | `Bid` | backend/api/database.py:1176 |
+| `buy_agent_requests` | `BuyAgentRequest` | backend/api/database.py:1334 |
+| `categories` | `Category` | backend/api/database.py:782 |
+| `category_filters` | `CategoryFilter` | backend/api/database.py:790 |
 | `chat_files` | `ChatFile` | backend/api/models/chat_file.py:29 |
 | `conversation_reminders` | `ConversationReminder` | backend/api/models/notification.py:201 |
-| `deals` | `Deal` | backend/api/database.py:1385 |
+| `deals` | `Deal` | backend/api/database.py:1386 |
 | `device_sync_states` | `DeviceSyncState` | backend/api/models/device_sync.py:42 |
 | `dispute_cases` | `DisputeCase` | backend/api/models/dispute.py:282 |
 | `dispute_events` | `DisputeEvent` | backend/api/models/dispute.py:358 |
 | `dispute_evidence` | `DisputeEvidence` | backend/api/models/dispute.py:389 |
 | `dispute_timers` | `DisputeTimer` | backend/api/models/dispute.py:417 |
-| `disputes` | `Dispute` | backend/api/database.py:1729 |
-| `email_otps` | `EmailOtp` | backend/api/database.py:758 |
+| `disputes` | `Dispute` | backend/api/database.py:1730 |
+| `email_otps` | `EmailOtp` | backend/api/database.py:759 |
 | `escrow_provider_revisions` | `EscrowProviderRevision` | backend/api/models/escrow_provider.py:61 |
 | `escrow_providers` | `EscrowProviderRow` | backend/api/models/escrow_provider.py:40 |
 | `expiry_notifications` | `ExpiryNotification` | backend/api/models/expiry_notification.py:34 |
 | `external_escrows` | `ExternalEscrow` | backend/api/models/external_escrow.py:75 |
 | `feature_usage` | `FeatureUsage` | backend/api/models/subscription.py:86 |
-| `featured_payments` | `FeaturedPayment` | backend/api/database.py:1778 |
-| `fraud_events` | `FraudEvent` | backend/api/database.py:1849 |
-| `interests` | `Interest` | backend/api/database.py:958 |
+| `featured_payments` | `FeaturedPayment` | backend/api/database.py:1779 |
+| `fraud_events` | `FraudEvent` | backend/api/database.py:1850 |
+| `interests` | `Interest` | backend/api/database.py:959 |
 | `launch_offer_claims` | `LaunchOfferClaim` | backend/api/models/launch_offer.py:38 |
 | `ledger_entries` | `LedgerEntry` | backend/api/models/escrow_ledger.py:20 |
 | `legal_acceptances` | `LegalAcceptance` | backend/api/models/legal.py:24 |
-| `listing_likes` | `ListingLike` | backend/api/database.py:1303 |
-| `listing_metric_snapshots` | `ListingMetricSnapshot` | backend/api/database.py:1619 |
+| `listing_likes` | `ListingLike` | backend/api/database.py:1304 |
+| `listing_metric_snapshots` | `ListingMetricSnapshot` | backend/api/database.py:1620 |
 | `listing_payments` | `ListingPayment` | backend/api/models/listing_payment.py:33 |
-| `listing_price_changes` | `ListingPriceChange` | backend/api/database.py:1595 |
-| `listing_views` | `ListingView` | backend/api/database.py:1273 |
-| `listings` | `Listing` | backend/api/database.py:798 |
+| `listing_price_changes` | `ListingPriceChange` | backend/api/database.py:1596 |
+| `listing_views` | `ListingView` | backend/api/database.py:1274 |
+| `listings` | `Listing` | backend/api/database.py:799 |
 | `marketing_campaign_events` | `MarketingCampaignEvent` | backend/api/models/marketing.py:138 |
 | `marketing_campaigns` | `MarketingCampaign` | backend/api/models/marketing.py:51 |
 | `marketing_creatives` | `MarketingCreative` | backend/api/models/marketing.py:100 |
 | `media_assets` | `MediaAsset` | backend/api/models/media.py:74 |
 | `media_blobs` | `MediaBlob` | backend/api/models/media.py:108 |
 | `message_deliveries` | `MessageDelivery` | backend/api/models/message_delivery.py:59 |
-| `mpesa_transactions` | `MpesaTransaction` | backend/api/database.py:1654 |
-| `negotiation_messages` | `NegotiationMessage` | backend/api/database.py:986 |
+| `mpesa_transactions` | `MpesaTransaction` | backend/api/database.py:1655 |
+| `negotiation_messages` | `NegotiationMessage` | backend/api/database.py:987 |
 | `notification_consent_events` | `NotificationConsentEvent` | backend/api/models/notification.py:70 |
 | `notification_deliveries` | `NotificationDelivery` | backend/api/models/notification.py:131 |
 | `notification_preferences` | `NotificationPreference` | backend/api/models/notification.py:51 |
 | `ops_samples` | `OpsSample` | backend/api/models/ops_sample.py:23 |
 | `payment_callbacks` | `PaymentCallback` | backend/api/models/payment_callback.py:30 |
-| `phone_otps` | `PhoneOtp` | backend/api/database.py:739 |
+| `phone_otps` | `PhoneOtp` | backend/api/database.py:740 |
 | `platform_costs` | `PlatformCost` | backend/api/models/platform_cost.py:28 |
 | `push_devices` | `PushDevice` | backend/api/models/push_device.py:28 |
-| `refresh_tokens` | `RefreshToken` | backend/api/database.py:1694 |
+| `refresh_tokens` | `RefreshToken` | backend/api/database.py:1695 |
 | `report_definitions` | `ReportDefinition` | backend/api/models/report_builder.py:36 |
 | `report_runs` | `ReportRun` | backend/api/models/report_builder.py:77 |
 | `restriction_appeals` | `RestrictionAppeal` | backend/api/models/scam_report.py:100 |
-| `reviews` | `Review` | backend/api/database.py:1744 |
+| `reviews` | `Review` | backend/api/database.py:1745 |
 | `scam_report_details` | `ScamReportDetail` | backend/api/models/scam_report.py:33 |
 | `scam_report_evidence` | `ScamReportEvidence` | backend/api/models/scam_report.py:60 |
-| `seller_metric_snapshots` | `SellerMetricSnapshot` | backend/api/database.py:1545 |
-| `seller_metrics` | `SellerMetrics` | backend/api/database.py:1524 |
+| `seller_metric_snapshots` | `SellerMetricSnapshot` | backend/api/database.py:1546 |
+| `seller_metrics` | `SellerMetrics` | backend/api/database.py:1525 |
 | `service_catalog` | `ServiceCatalog` | backend/api/models/service_cost.py:142 |
 | `service_communication_device_deliveries` | `ServiceCommunicationDeviceDelivery` | backend/api/models/service_communication.py:175 |
 | `service_communication_recipients` | `ServiceCommunicationRecipient` | backend/api/models/service_communication.py:123 |
@@ -1050,18 +1068,18 @@ Counts: admin 132, optional 7, public 75, token 6, user 240.
 | `subscription_payments` | `SubscriptionPayment` | backend/api/models/subscription.py:53 |
 | `subscriptions` | `Subscription` | backend/api/models/subscription.py:35 |
 | `thread_clears` | `ThreadClear` | backend/api/models/thread_clear.py:25 |
-| `thread_read_state` | `ThreadReadState` | backend/api/database.py:1077 |
+| `thread_read_state` | `ThreadReadState` | backend/api/database.py:1078 |
 | `user_activity_days` | `UserActivityDay` | backend/api/models/user_activity.py:50 |
 | `user_feedback` | `UserFeedback` | backend/api/models/feedback.py:35 |
 | `user_sessions` | `UserSession` | backend/api/models/user_activity.py:28 |
-| `user_specializations` | `UserSpecialization` | backend/api/database.py:1318 |
+| `user_specializations` | `UserSpecialization` | backend/api/database.py:1319 |
 | `users` | `User` | backend/api/database.py:622 |
-| `verification_payments` | `VerificationPayment` | backend/api/database.py:1798 |
+| `verification_payments` | `VerificationPayment` | backend/api/database.py:1799 |
 | `web_push_subscriptions` | `WebPushSubscription` | backend/api/models/notification.py:87 |
-| `wishlists` | `Wishlist` | backend/api/database.py:1291 |
-| `zeno_conversations` | `ZenoConversation` | backend/api/database.py:1121 |
+| `wishlists` | `Wishlist` | backend/api/database.py:1292 |
+| `zeno_conversations` | `ZenoConversation` | backend/api/database.py:1122 |
 | `zeno_sessions` | `ZenoSession` | backend/api/models/zeno_session.py:27 |
-| `zeno_turns` | `ZenoTurn` | backend/api/database.py:1148 |
+| `zeno_turns` | `ZenoTurn` | backend/api/database.py:1149 |
 | `zetupay_payments` | `ZetuPayPayment` | backend/api/models/zetupay.py:52 |
 | `zetupay_transactions` | `ZetuPayTransaction` | backend/api/models/zetupay.py:81 |
 
@@ -1073,6 +1091,7 @@ of a change.
 
 - **admin** — domains: escrow, listings, media; core: account_status, activity, admin_alerts, admin_reports, ai_cost, analytics, assistant, audit, client_ip, command_center, config, econfirm_client, email, event_catalog, fraud, insights, intelligence, ledger, market_intel, market_models, money, observability, operations, ops_anomalies, permissions, rate_limit, report_builder, report_pdf, revenue, timeutil, workflow; database
 - **admin_email** — core: audit, client_ip, email, idempotency, observability, permissions, rate_limit; database
+- **admin_notifications** — domains: auth; core: audit, client_ip, config, email, idempotency, notification_outbox, permissions, rate_limit, sms, timeutil; database
 - **admin_zeno** — core: activity, admin_alerts, circuit_breaker, command_center, config, cost_ledger, gemini, insights, intelligence, market_intel, market_models, operations, ops_anomalies, permissions, rate_limit, revenue; database
 - **ai_broker** — domains: categories, listings, pricing; core: circuit_breaker, config, cost_ledger, gemini, ml, rate_limit; database, security
 - **auction_ws** — core: auction_hub; security
@@ -1150,7 +1169,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ## Backend tests
 
-204 files in `backend/tests/`.
+205 files in `backend/tests/`.
 
 - `test_account_moderation.py` — Restriction, suspension and reinstatement, enforced by the backend.
 - `test_admin_additions.py` — Admin additions: SMS cost hook, timeseries, detail reads, users search.
@@ -1161,6 +1180,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_admin_hardening_v2.py` — Admin endpoints that answered wrongly, each with the case that exposed it.
 - `test_admin_intelligence.py` — Founder intelligence and reports: the figures, the advice and the archive.
 - `test_admin_market_intel.py` — Listing / marketplace intelligence, anomaly detection and models.
+- `test_admin_notifications.py`
 - `test_admin_operations.py` — The operations workspace: samples added across processes, durable rows for payments, delivery and calls, and what is unavailable before sam…
 - `test_admin_revenue.py` — Revenue endpoint: income/cost/profit math, grouping, buckets, no double count.
 - `test_admin_zeno.py` — Administrative Zeno (Jarvis Mode) - Phase 1.
