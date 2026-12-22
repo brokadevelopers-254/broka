@@ -1,5 +1,6 @@
 import asyncio
 import os
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -535,3 +536,194 @@ async def test_postgres_two_competing_instances(redis_url_override):
     assert snapshot["postgresql"]["acquired"] >= 2
     assert snapshot["postgresql"]["contended"] == 1
     assert snapshot["postgresql"]["released"] >= 2
+
+
+
+@pytest.mark.asyncio
+async def test_scheduler_lease_preserves_cancel_across_redis_acquire_race(
+    monkeypatch, redis_url_override,
+):
+    """Cancel landing as the Redis lease SET completes must still cancel the loop.
+
+    asyncio.wait_for on Python 3.11 returns fut.result() when `fut` finished
+    before its waiter callback ran, silently swallowing task.cancel(). The loop
+    then entered its next pass / 300s sleep while stop_periodic_sweep awaited it.
+    """
+    redis_url_override("redis://localhost:6379/0")
+    loop = asyncio.get_running_loop()
+    cancel_calls = []
+    caller = None
+
+    def cancel_caller():
+        cancel_calls.append(1)
+        if caller is not None:
+            caller.cancel()
+
+    class RaceRedis(_FakeRedis):
+        async def set(self, *_args, **_kwargs):
+            # Queued before wait_for's `_release_waiter` callback (which is
+            # added when `_redis_lease` returns immediately after `set`).
+            loop.call_soon(cancel_caller)
+            return True
+
+    _fake_redis(monkeypatch, RaceRedis())
+    body_ran = []
+
+    async def loop_body():
+        async with workers.scheduler_lease("broka:scheduler:nudge") as acquired:
+            if acquired:
+                body_ran.append(True)
+        await asyncio.sleep(300)
+
+    task = asyncio.create_task(loop_body())
+    caller = task
+    try:
+        await asyncio.wait({task}, timeout=1.0)
+        assert task.done(), "scheduler loop swallowed cancellation and entered its 300s sleep"
+        assert task.cancelled(), "loop finished normally instead of cancelled"
+        assert body_ran == []
+        assert cancel_calls == [1]
+    finally:
+        for _ in range(5):
+            if task.done():
+                break
+            task.cancel()
+            await asyncio.sleep(0.01)
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_scheduler_lease_cleanup_does_not_swallow_caller_cancellation(
+    monkeypatch, redis_url_override,
+):
+    """Cancelling the loop while it awaits its lease keeper must propagate."""
+    redis_url_override("redis://localhost:6379/0")
+    _fake_redis(monkeypatch, _FakeRedis())
+    keeper_waiting = asyncio.Event()
+    keepers = []
+
+    async def slow_keeper(client, name, token, done, lost):
+        keepers.append(asyncio.current_task())
+        await done.wait()
+        keeper_waiting.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(workers, "_keep_redis_lease", slow_keeper)
+    body_finished = False
+    after_lease = False
+
+    async def loop_body():
+        nonlocal body_finished, after_lease
+        async with workers.scheduler_lease("broka:scheduler:nudge"):
+            body_finished = True
+        after_lease = True
+        await asyncio.sleep(60)
+
+    task = asyncio.create_task(loop_body())
+    try:
+        await asyncio.wait_for(keeper_waiting.wait(), timeout=1)
+        task.cancel()
+        await asyncio.wait({task}, timeout=1)
+        assert task.done(), "cancellation was swallowed while awaiting the lease keeper"
+        assert task.cancelled()
+        assert body_finished is True
+        assert after_lease is False
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        for keeper in keepers:
+            keeper.cancel()
+        await asyncio.gather(*keepers, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_stop_periodic_sweep_cancels_all_loops_before_waiting(monkeypatch):
+    """A stalled first loop must not stop later loops from being cancelled."""
+    monkeypatch.setattr(workers, "SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS", 0.2)
+    stubborn_entered = asyncio.Event()
+    release_stubborn = asyncio.Event()
+    second_cancelled = asyncio.Event()
+
+    async def stubborn():
+        stubborn_entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            try:
+                await release_stubborn.wait()
+            except asyncio.CancelledError:
+                pass
+
+    async def second():
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            second_cancelled.set()
+            raise
+
+    first = asyncio.create_task(stubborn())
+    second_task = asyncio.create_task(second())
+    monkeypatch.setattr(workers, "_sweep_task", first)
+    monkeypatch.setattr(workers, "_nudge_task", second_task)
+    for name in (
+        "_service_communications_task", "_message_delivery_task", "_activity_task",
+        "_ops_sample_task", "_notification_outbox_task",
+    ):
+        monkeypatch.setattr(workers, name, None)
+
+    try:
+        await asyncio.wait_for(stubborn_entered.wait(), timeout=1)
+        await asyncio.sleep(0)
+        await asyncio.wait_for(workers.stop_periodic_sweep(), timeout=1.5)
+        assert second_cancelled.is_set(), "later loops were never cancelled"
+        assert second_task.cancelled()
+        assert first.done() is False, "expected bounded shutdown grace to return early"
+    finally:
+        release_stubborn.set()
+        first.cancel()
+        second_task.cancel()
+        await asyncio.gather(first, second_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_cancel_safe_wait_for_propagates_swallowed_cancel_and_keeps_timeouts():
+    # Direct unit check of the wrapper's two contracts: swallowed external cancel
+    # re-raises CancelledError; genuine timeout still raises TimeoutError.
+    loop = asyncio.get_running_loop()
+    inner = loop.create_future()
+
+    async def waiting():
+        return await workers._cancel_safe_wait_for(inner, timeout=10)
+
+    task = asyncio.create_task(waiting())
+    await asyncio.sleep(0)
+    inner.set_result("ok")
+    task.cancel()
+    try:
+        await asyncio.wait_for(task, timeout=0.5)
+        raise AssertionError("expected CancelledError")
+    except asyncio.CancelledError:
+        assert task.cancelled()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    with pytest.raises(asyncio.TimeoutError):
+        await workers._cancel_safe_wait_for(asyncio.sleep(5), timeout=0.01)
+
+
+def test_repeated_testclient_lifespans_shut_down_promptly():
+    """End-to-end regression for CI hangs in TestClient.__exit__/wait_shutdown."""
+    from starlette.testclient import TestClient
+    import main as app_main
+
+    def run_sessions():
+        for _ in range(6):
+            with TestClient(app_main.app):
+                pass
+
+    worker_thread = threading.Thread(target=run_sessions, daemon=True)
+    worker_thread.start()
+    worker_thread.join(timeout=30.0)
+    assert not worker_thread.is_alive(), "repeated TestClient lifespan shutdown stalled"

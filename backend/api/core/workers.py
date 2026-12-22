@@ -42,6 +42,8 @@ SCHEDULER_URGENT_TASK_TIMEOUT_SECONDS = 90.0
 SCHEDULER_ACQUIRE_TIMEOUT_SECONDS = 5.0
 SCHEDULER_CRITICAL_PASS_TIMEOUT_SECONDS = 600.0
 SCHEDULER_MAINTENANCE_PASS_TIMEOUT_SECONDS = 300.0
+SCHEDULER_CANCEL_GRACE_SECONDS = 5.0
+SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS = 10.0
 _URGENT_TASK_LOOPS = {
     "nudge", "message_delivery", "notification_outbox", "service_communications", "payments",
 }
@@ -55,9 +57,35 @@ class SchedulerLeaseLost(asyncio.CancelledError):
     retryable = True
 
 
-def _cancellation_requested() -> bool:
+def _cancel_count() -> int:
     task = asyncio.current_task()
-    return bool(task is not None and getattr(task, "cancelling", lambda: 0)())
+    return int(getattr(task, "cancelling", lambda: 0)()) if task is not None else 0
+
+
+def _cancellation_requested(baseline: int = 0) -> bool:
+    return _cancel_count() > baseline
+
+
+async def _cancel_safe_wait_for(awaitable, timeout: float | None):
+    """asyncio.wait_for that never swallows cancellation of the calling task.
+
+    On Python 3.11, cancelling the caller after the inner future finishes (but
+    before wait_for's callback wakes the caller) makes wait_for return
+    `fut.result()` instead of raising CancelledError. A scheduler loop then
+    runs another pass and enters its 300s sleep while shutdown awaits it.
+    `wait_for` timeouts do not increment this task's cancel count, so timeouts
+    still raise TimeoutError while external cancellation always propagates.
+    """
+    baseline = _cancel_count()
+    try:
+        result = await asyncio.wait_for(awaitable, timeout=timeout)
+    except BaseException:
+        if _cancellation_requested(baseline):
+            raise asyncio.CancelledError() from None
+        raise
+    if _cancellation_requested(baseline):
+        raise asyncio.CancelledError()
+    return result
 
 
 _lease_lost_var: ContextVar[asyncio.Event | None] = ContextVar("broka_scheduler_lease_lost", default=None)
@@ -66,13 +94,16 @@ _lease_lost_var: ContextVar[asyncio.Event | None] = ContextVar("broka_scheduler_
 async def _cancel_and_wait(task: asyncio.Task) -> None:
     if not task.done():
         task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
+    done, _ = await asyncio.wait({task}, timeout=SCHEDULER_CANCEL_GRACE_SECONDS)
+    if task in done and not task.cancelled():
+        # Retrieve any exception so asyncio does not log it as unhandled.
+        task.exception()
 
 
 async def _await_with_lease(awaitable: Coroutine[Any, Any, Any], timeout: float | None):
     lost = _lease_lost_var.get()
     if lost is None:
-        return await asyncio.wait_for(awaitable, timeout=timeout)
+        return await _cancel_safe_wait_for(awaitable, timeout=timeout)
 
     task = asyncio.ensure_future(awaitable)
     lost_waiter = asyncio.create_task(lost.wait())
@@ -327,7 +358,7 @@ class _PostgresLeaseGate:
         self._sequence += 1
         waiter = _LeaseWaiter(priority=0 if urgent else 1, sequence=self._sequence)
         try:
-            await asyncio.wait_for(self._acquire(waiter), timeout=timeout)
+            await _cancel_safe_wait_for(self._acquire(waiter), timeout=timeout)
         except BaseException:
             if waiter.granted:
                 await self._release(waiter)
@@ -408,7 +439,9 @@ async def _close_lease_client() -> None:
     _lease_redis["loop"] = None
     if client is not None:
         try:
-            await client.aclose()
+            await _cancel_safe_wait_for(
+                client.aclose(), timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+            )
         except Exception as exc:
             logger.warning("[scheduler] Redis lease client close failed type=%s", type(exc).__name__)
 
@@ -481,6 +514,25 @@ async def _keep_postgres_lease(conn, name: str, done: asyncio.Event,
             return
 
 
+async def _stop_lease_keeper(keeper: asyncio.Task, done: asyncio.Event) -> asyncio.CancelledError | None:
+    """Stop the lease keeper without swallowing cancellation of the caller.
+
+    Returns an external CancelledError raised while waiting so the caller can
+    finish bounded lease release first and then re-raise it.
+    """
+    done.set()
+    try:
+        await _cancel_safe_wait_for(
+            asyncio.shield(keeper), timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
+        )
+    except asyncio.CancelledError as exc:
+        if _cancellation_requested():
+            return exc
+    except Exception:
+        pass
+    return None
+
+
 @asynccontextmanager
 async def scheduler_lease(name: str, *, urgent: bool | None = None):
     """Run one scheduler pass across replicas, or skip this pass.
@@ -496,7 +548,7 @@ async def scheduler_lease(name: str, *, urgent: bool | None = None):
     from api import database
 
     try:
-        held = await asyncio.wait_for(
+        held = await _cancel_safe_wait_for(
             _redis_lease(name), timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
         )
     except Exception as exc:
@@ -519,16 +571,15 @@ async def scheduler_lease(name: str, *, urgent: bool | None = None):
             yield True
         finally:
             _lease_lost_var.reset(context_token)
-            done.set()
+            pending_cancel = await _stop_lease_keeper(keeper, done)
             try:
-                await keeper
-            except (Exception, asyncio.CancelledError):
-                pass
-            try:
-                released = await asyncio.wait_for(
+                released = await _cancel_safe_wait_for(
                     client.eval(_LEASE_RELEASE_SCRIPT, 1, f"{name}:lease", token),
                     timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
                 )
+            except asyncio.CancelledError as exc:
+                if _cancellation_requested():
+                    pending_cancel = pending_cancel or exc
             except Exception as exc:
                 ops_metrics.lease_event(name, "redis", "failure", exc)
                 if not lost.is_set():
@@ -540,6 +591,8 @@ async def scheduler_lease(name: str, *, urgent: bool | None = None):
                     ops_metrics.lease_event(name, "redis", "released")
                 elif not lost.is_set():
                     ops_metrics.lease_event(name, "redis", "expired")
+            if pending_cancel is not None:
+                raise pending_cancel
         return
 
     if database.engine.dialect.name != "postgresql":
@@ -559,12 +612,12 @@ async def scheduler_lease(name: str, *, urgent: bool | None = None):
     async with _postgres_lease_slot(name, urgent):
         async with AsyncExitStack() as stack:
             try:
-                conn = await asyncio.wait_for(
+                conn = await _cancel_safe_wait_for(
                     stack.enter_async_context(database.engine.connect()),
                     timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
                 )
                 conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-                acquired = bool(await asyncio.wait_for(
+                acquired = bool(await _cancel_safe_wait_for(
                     conn.scalar(text("SELECT pg_try_advisory_lock(hashtext(:name))"), {"name": name}),
                     timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
                 ))
@@ -584,22 +637,23 @@ async def scheduler_lease(name: str, *, urgent: bool | None = None):
                 yield True
             finally:
                 _lease_lost_var.reset(context_token)
-                done.set()
+                pending_cancel = await _stop_lease_keeper(keeper, done)
                 try:
-                    await keeper
-                except (Exception, asyncio.CancelledError):
-                    pass
-                try:
-                    await asyncio.wait_for(
+                    await _cancel_safe_wait_for(
                         conn.execute(text("SELECT pg_advisory_unlock(hashtext(:name))"), {"name": name}),
                         timeout=SCHEDULER_ACQUIRE_TIMEOUT_SECONDS,
                     )
+                except asyncio.CancelledError as exc:
+                    if _cancellation_requested():
+                        pending_cancel = pending_cancel or exc
                 except Exception as exc:
                     ops_metrics.lease_event(name, "postgresql", "failure", exc)
                     logger.warning("[scheduler] advisory unlock failed name=%s err=%s",
                                    name, type(exc).__name__)
                 else:
                     ops_metrics.lease_event(name, "postgresql", "released")
+                if pending_cancel is not None:
+                    raise pending_cancel
 
 
 async def _nudge_loop(interval_seconds: int = NUDGE_SWEEP_SECONDS) -> None:
@@ -812,7 +866,7 @@ async def _periodic_sweep_loop(interval_seconds: int = 300) -> None:
                             SCHEDULER_CRITICAL_PASS_TIMEOUT_SECONDS
                             if group == "critical" else SCHEDULER_MAINTENANCE_PASS_TIMEOUT_SECONDS
                         )
-                        await asyncio.wait_for(_periodic_sweep_pass(group), timeout=pass_timeout)
+                        await _cancel_safe_wait_for(_periodic_sweep_pass(group), timeout=pass_timeout)
                         ops_metrics.pass_finished(loop_name, pass_started)
             except SchedulerLeaseLost as exc:
                 if _cancellation_requested():
@@ -1115,14 +1169,26 @@ async def stop_periodic_sweep() -> None:
     _notification_outbox_running = False
     from api.core import ops_sampler
     ops_sampler.stop()
-    for task in (_sweep_task, _nudge_task, _service_communications_task, _message_delivery_task,
-                 _activity_task, _ops_sample_task, _notification_outbox_task):
-        if task:
+    tasks = [
+        task for task in (
+            _sweep_task, _nudge_task, _service_communications_task, _message_delivery_task,
+            _activity_task, _ops_sample_task, _notification_outbox_task,
+        ) if task is not None
+    ]
+    _sweep_task = _nudge_task = _service_communications_task = None
+    _message_delivery_task = _activity_task = _ops_sample_task = _notification_outbox_task = None
+    # Cancel every loop before awaiting any of them: one slow loop must never
+    # leave the others running (and holding leases) while shutdown blocks on it.
+    for task in tasks:
+        if not task.done():
             task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                pass
+    if tasks:
+        _done, pending = await asyncio.wait(tasks, timeout=SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS)
+        if pending:
+            logger.warning(
+                "[sweep] %d background loop(s) still running after %.1fs shutdown grace",
+                len(pending), SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS,
+            )
     await _close_lease_client()
     _postgres_lease_gates.pop(asyncio.get_running_loop(), None)
     _local_scheduler_leases.clear()
