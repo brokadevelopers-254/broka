@@ -33,11 +33,11 @@ collected to make it look like one.
 | | Terms of Use and Service | Privacy Policy |
 |---|---|---|
 | Bundled text | `flutter_app/assets/legal/terms.md` | `flutter_app/assets/legal/privacy.md` |
-| Version | `2026-10-12` | `unpublished` |
+| Version | `2026-12-21` | `unpublished` |
 | App constant | `flutter_app/lib/core/legal/legal_documents.dart` | same |
 | Backend registry | `backend/api/core/legal_documents.py` | same |
 | Published URL | none claimed | none claimed |
-| Status | agreed, dated 12 October 2026 | **not supplied** |
+| Status | agreed, dated 21 December 2026 | **not supplied** |
 
 `TERMS.md` points at the Terms asset. The website's
 `https://www.broka.co.ke/terms` and `/privacy` pages are **the website's**

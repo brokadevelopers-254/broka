@@ -8,7 +8,7 @@ the same ids and versions so a request can be checked without trusting the
 client's claim that some text was read.
 
   * `version` is the document's own "last updated" date, not a number this
-    code invents. The Terms already carry one (12 October 2026); editing
+    code invents. The Terms already carry one (21 December 2026); editing
     the text without changing that date is a new revision under the same
     name, so `tests/test_legal_documents.py` also pins the SHA-256 of every
     asset. Change the text, and that test fails until the version and
@@ -53,10 +53,10 @@ TERMS = LegalDocument(
     key="terms",
     acceptance_type="terms_accepted",
     document_id="terms_of_use_and_service",
-    # From the document's own "_Last updated: 12 October 2026_" line.
-    version="2026-10-12",
+    # From the document's own "_Last updated: 21 December 2026_" line.
+    version="2026-12-21",
     asset_path="flutter_app/assets/legal/terms.md",
-    digest="e0b88719d600037f99ed6ca6b2e80bf0e9a8cbfa25e6f2074b040b3c7387ec88",
+    digest="377f8cf58f5372a7ad920fa543451e3a400f5015d2abead236c12faa8fb489b5",
     # The public www.broka.co.ke/terms page is the WEBSITE's terms and says
     # so: "Using the BROKA mobile app is covered by the terms you accept
     # when you sign up there." It is not this document, so no URL is

@@ -1,4 +1,4 @@
-// BROKA - Terms of Use and Service (2026-10-12).
+// BROKA - Terms of Use and Service (2026-12-21).
 //
 // The text is assets/legal/terms.md, the one copy of the Terms: what the app
 // shows is what the repository holds (TERMS.md points there). The renderer
