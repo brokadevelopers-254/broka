@@ -8,8 +8,6 @@ test_admin_operations.py.
 from __future__ import annotations
 
 import asyncio
-import inspect
-import re
 
 import pytest
 from fastapi import FastAPI
@@ -233,10 +231,26 @@ async def test_individual_maintenance_tasks_are_timed_even_when_they_fail():
     assert sample["total_ms"] >= sample["max_ms"]
 
 
-def test_every_sweep_task_reports_its_failure():
-    """Each task of the five-minute pass is in its own try; each except must
-    count the failure, or the operations page shows a failing task as healthy."""
-    source = inspect.getsource(workers._periodic_sweep_pass)
-    handlers = len(re.findall(r"except Exception as exc:", source))
-    counted = len(re.findall(r'ops_metrics\.task_failed\("periodic", "[a-z0-9_]+", exc\)', source))
-    assert handlers >= 18 and counted == handlers
+@pytest.mark.asyncio
+async def test_every_sweep_task_reports_its_failure(monkeypatch):
+    async def fail_task(loop, task, awaitable, **kwargs):
+        if hasattr(awaitable, "close"):
+            awaitable.close()
+        raise RuntimeError(task)
+
+    failed = []
+    monkeypatch.setattr(workers, "_run_task_timed", fail_task)
+    monkeypatch.setattr(
+        workers.ops_metrics, "task_failed",
+        lambda loop, task, exc: failed.append((loop, task)),
+    )
+
+    await workers._periodic_sweep_pass()
+
+    expected = {
+        label
+        for label, _ in (*workers._PERIODIC_CRITICAL_TASKS, *workers._PERIODIC_MAINTENANCE_TASKS)
+    }
+    assert len(expected) == 20
+    assert {task for _, task in failed} == expected
+    assert len(failed) == 20

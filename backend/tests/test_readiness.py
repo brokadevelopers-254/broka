@@ -121,6 +121,19 @@ async def test_ready_database_timeout_is_bounded_and_closes_session(client, monk
 
 
 @pytest.mark.asyncio
+async def test_ready_is_bounded_under_database_connection_pressure(client, monkeypatch):
+    sessions = _install_database(monkeypatch, "hang")
+    schema_calls = _install_schema(monkeypatch)
+    monkeypatch.setattr(app_main, "READY_DB_TIMEOUT_SECONDS", 0.02)
+
+    responses = await asyncio.gather(*(client.get("/ready") for _ in range(5)))
+
+    assert all(response.status_code == 503 for response in responses)
+    assert len(sessions) == 5 and all(session.exited for session in sessions)
+    assert schema_calls == []
+
+
+@pytest.mark.asyncio
 async def test_failed_schema_validation_is_not_repeated_on_every_probe(client, monkeypatch):
     _install_database(monkeypatch)
     schema_calls = _install_schema(monkeypatch, error=RuntimeError(" incompatible schema "))

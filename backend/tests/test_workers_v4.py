@@ -30,6 +30,21 @@ class TestBackgroundWorker:
         assert ok
 
     @pytest.mark.asyncio
+    async def test_stop_cancels_a_running_job(self):
+        w = BackgroundWorker("t", concurrency=1, max_queue=10)
+        await w.start()
+        started = asyncio.Event()
+
+        async def hanging(**_kwargs):
+            started.set()
+            await asyncio.Event().wait()
+
+        await w.enqueue(hanging)
+        await asyncio.wait_for(started.wait(), timeout=1)
+        await asyncio.wait_for(w.stop(), timeout=1)
+        assert w._running is False
+
+    @pytest.mark.asyncio
     async def test_multiple_concurrent_tasks(self):
         results = []
         w = BackgroundWorker("t", concurrency=4, max_queue=50)
@@ -93,10 +108,12 @@ class TestTheSweepOutlivesAFailedPass:
             "task_refresh_store_ratings", "task_retrain_ml_models", "task_check_call_expiry",
             "task_backfill_media", "task_collect_abandoned_media", "task_expire_buy_agent_watches",
             "task_sync_listing_stock", "task_notify_expiry_alerts",
+            "task_cleanup_admin_zeno_conversations",
         ):
             monkeypatch.setattr(workers, name, noop)
         monkeypatch.setattr("api.domains.service_costs.service.run_cost_maintenance", noop)
         monkeypatch.setattr("api.core.admin_reports.generate_due_reports", noop)
+        monkeypatch.setattr("api.core.report_builder.run_due_schedules", noop)
         monkeypatch.setattr(workers, "task_store_order_sweep", store_order_sweep)
         monkeypatch.setattr(workers, "scheduler_lease", flaky_lease)
 
@@ -110,7 +127,10 @@ class TestTheSweepOutlivesAFailedPass:
         monkeypatch.setattr(workers.asyncio, "sleep", two_passes)
         await workers._periodic_sweep_loop(300)
 
-        assert leases == ["broka:scheduler:periodic"] * 2
+        assert leases == [
+            "broka:scheduler:periodic", "broka:scheduler:periodic:maintenance",
+            "broka:scheduler:periodic", "broka:scheduler:periodic:maintenance",
+        ]
         assert sleeps == [300, 300]
         assert ran == ["store_orders"]
 
@@ -176,6 +196,9 @@ class TestPostgresFallbackLease:
             async def __aexit__(self, exc_type, exc, traceback):
                 nonlocal active
                 active -= 1
+
+            async def execution_options(self, **_kwargs):
+                return self
 
             async def scalar(self, *_args):
                 return True

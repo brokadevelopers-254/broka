@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 # Cumulative counters in api/database.pool_status(), sampled as differences.
 DB_COUNTERS = ("queries", "slow_queries", "query_failures", "pool_waits", "slow_pool_waits",
+               "connection_acquisitions", "connection_releases", "connection_timeouts",
                "saturations", "slow_holds")
 PRUNE_EVERY_PASSES = 60
 
@@ -60,6 +61,7 @@ def _gauges() -> dict:
     return {
         "queues": queues,
         "loops": ops_metrics.loops_snapshot(),
+        "scheduler_leases": ops_metrics.leases_snapshot(),
         "process_started_at": ops_metrics.STARTED_AT.isoformat() + "Z",
     }
 
@@ -126,11 +128,8 @@ async def prune(*, now: Optional[datetime] = None) -> int:
 
 
 async def _run_task_timed(task: str, awaitable):
-    started = ops_metrics.task_started("ops", task)
-    try:
-        return await awaitable
-    finally:
-        ops_metrics.task_finished("ops", task, started)
+    from api.core.workers import _run_task_timed as timed_task
+    return await timed_task("ops", task, awaitable)
 
 
 async def run_loop(interval_seconds: Optional[int] = None) -> None:

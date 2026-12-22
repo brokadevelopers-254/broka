@@ -139,6 +139,10 @@ def _instrument_pool(eng) -> None:
     @event.listens_for(sync_engine, "checkout")
     def _on_checkout(dbapi_connection, connection_record, connection_proxy):  # pragma: no cover - needs a real pool
         connection_record.info["broka_checked_out_at"] = time.monotonic()
+        _timing_stats["connection_acquisitions"] += 1
+        stats = _current_stats()
+        if stats is not None:
+            stats.checkouts += 1
         pool = sync_engine.pool
         try:
             out, limit = pool.checkedout(), pool.size() + max(pool._max_overflow, 0)
@@ -155,6 +159,10 @@ def _instrument_pool(eng) -> None:
 
     @event.listens_for(sync_engine, "checkin")
     def _on_checkin(dbapi_connection, connection_record):  # pragma: no cover - needs a real pool
+        _timing_stats["connection_releases"] += 1
+        stats = _current_stats()
+        if stats is not None:
+            stats.checkins += 1
         started = connection_record.info.pop("broka_checked_out_at", None)
         if started is None:
             return
@@ -200,19 +208,24 @@ def _request_id() -> str:
 SLOW_QUERY_MS = max(0.0, float(os.getenv("DB_SLOW_QUERY_MS", "500")))
 POOL_WAIT_WARN_MS = max(0.0, float(os.getenv("DB_POOL_WAIT_WARN_MS", "250")))
 _timing_stats = {"queries": 0, "slow_queries": 0, "pool_waits": 0, "slow_pool_waits": 0,
-                 "query_failures": 0}
+                 "query_failures": 0, "connection_acquisitions": 0, "connection_releases": 0,
+                 "connection_timeouts": 0}
 
 
 class DbStats:
-    """One request's database work, as LatencyLogMiddleware reports it."""
+    """Database work attributed to one request or background task."""
 
-    __slots__ = ("queries", "query_seconds", "pool_waits", "pool_wait_seconds", "closed")
+    __slots__ = ("queries", "query_seconds", "pool_waits", "pool_wait_seconds", "pool_timeouts",
+                 "checkouts", "checkins", "closed")
 
     def __init__(self) -> None:
         self.queries = 0
         self.query_seconds = 0.0
         self.pool_waits = 0
         self.pool_wait_seconds = 0.0
+        self.pool_timeouts = 0
+        self.checkouts = 0
+        self.checkins = 0
         # Set when the request is answered. A task the request started keeps
         # its context (and so this object), and must not swell the request's
         # figures after they were logged.
@@ -308,6 +321,11 @@ def _record_pool_wait(seconds: float, pool) -> None:
     if stats is not None:
         stats.pool_waits += 1
         stats.pool_wait_seconds += seconds
+    timeout = getattr(pool, "_timeout", None)
+    if isinstance(timeout, (int, float)) and seconds >= timeout:
+        _timing_stats["connection_timeouts"] += 1
+        if stats is not None:
+            stats.pool_timeouts += 1
     if seconds * 1000.0 < POOL_WAIT_WARN_MS:
         return
     _timing_stats["slow_pool_waits"] += 1

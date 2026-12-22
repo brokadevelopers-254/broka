@@ -12,6 +12,7 @@ BROKA holds it, and tell the ledger.
     Neither published the ledger event, and a release gave the seller an
     unearned +0.05 rating for the buyer's silence.
 """
+import asyncio
 import uuid
 from datetime import datetime, timedelta
 
@@ -20,6 +21,7 @@ import pytest_asyncio
 from sqlalchemy import select
 
 import api.core.workers as workers
+from api import database
 from api.core.config import settings
 from api.database import (
     AsyncSessionLocal, AuditLog, Deal, DealStatus, Listing, ListingStatus, User,
@@ -195,3 +197,46 @@ class TestDealTimerSettlement:
         assert deal.timer_fired_at is not None  # consumed, not re-fired every tick
         assert await _audits(f"econfirm_auto_{action}_blocked", deal_id)
         assert not [e for e in published if getattr(e, "deal_id", None) == deal_id]
+
+
+@pytest.mark.asyncio
+async def test_dispute_checkin_sms_runs_after_the_timer_commit(monkeypatch):
+    deal_id, buyer_id, _ = await _paid_deal()
+    async with AsyncSessionLocal() as db:
+        case = DisputeCase(
+            deal_id=deal_id, opener_id=buyer_id,
+            state=CaseState.waiting_seller_explanation,
+        )
+        db.add(case)
+        await db.commit()
+        db.add(DisputeTimer(
+            case_id=case.id, deal_id=deal_id,
+            timer_kind=TimerKind.checkin_buyer,
+            fires_at=datetime.utcnow() - timedelta(minutes=1),
+            checkin_index=0, total_checkins=2, send_sms_on_index=0,
+        ))
+        await db.commit()
+
+    sessions = []
+    real_factory = database._session_factory
+    current_task = asyncio.current_task()
+
+    def recording_factory():
+        session = real_factory()
+        if asyncio.current_task() is current_task:
+            sessions.append(session)
+        return session
+
+    monkeypatch.setattr(database, "_session_factory", recording_factory)
+    calls = []
+
+    class Provider:
+        async def send(self, phone, _message):
+            calls.append([session.in_transaction() for session in sessions])
+            return True
+
+    monkeypatch.setattr("api.core.sms.get_sms_provider", lambda: Provider())
+    await workers.task_check_dispute_timers()
+
+    assert calls
+    assert not any(any(states) for states in calls)
