@@ -1985,7 +1985,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2078,6 +2078,10 @@ SCHEMA_REVISIONS = (
     # renewing a session and registering read it; a replica must not issue
     # tokens against a database that cannot say who is a guest.
     (24, "guest_buyers"),
+    # Store-owner reports link a complaint to its store (the ALTER below).
+    # A replica must not accept or triage those reports against a database
+    # that cannot store the store reference.
+    (25, "store_owner_reports"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2717,6 +2721,9 @@ async def _init_db_impl():
             # Guest buyers (api/core/guest_scope.py, schema revision 24).
             # Every existing account stays a full account.
             "ALTER TABLE users ADD COLUMN is_guest BOOLEAN DEFAULT FALSE NOT NULL",
+            # Store-owner reports (schema revision 25). The complaint keeps
+            # its store pointer even if the store is later deleted.
+            "ALTER TABLE user_feedback ADD COLUMN related_store_id VARCHAR(36)",
             "ALTER TABLE featured_payments ADD COLUMN last_error TEXT",
             "ALTER TABLE verification_payments ADD COLUMN client_ref VARCHAR(200)",
             "ALTER TABLE verification_payments ADD COLUMN request_fingerprint VARCHAR(64)",

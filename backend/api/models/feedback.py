@@ -43,10 +43,11 @@ class UserFeedback(Base):
     subject = Column(String(160), nullable=False)
     body = Column(Text, nullable=False)
     # Optional pointers at what the report is about. Free ids, not foreign
-    # keys: the listing/deal/user may be deleted before triage, and the
+    # keys: the listing/deal/store/user may be deleted before triage, and the
     # report must survive that.
     related_listing_id = Column(String(36), nullable=True)
     related_deal_id = Column(String(36), nullable=True)
+    related_store_id = Column(String(36), nullable=True)
     related_user_id = Column(String(36), nullable=True)
     status = Column(String(24), nullable=False, default="open")
     admin_response = Column(Text, nullable=True)

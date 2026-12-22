@@ -27,6 +27,7 @@ import { HeroCarousel, type HeroSlide } from './HeroCarousel'
 import { Icon } from './Icon'
 import { Stars } from './Stars'
 import { StoreDistance } from './StoreDistance'
+import { StoreOwnerReport } from './StoreOwnerReport'
 import styles from './store.module.css'
 
 export function StoreDetails({
@@ -265,6 +266,7 @@ export function StoreDetails({
                   </dd>
                 </div>
               </dl>
+              <StoreOwnerReport storeId={store.id} storeName={store.name} />
             </div>
           </section>
 
