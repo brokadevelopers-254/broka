@@ -73,6 +73,7 @@ class Permission(str, enum.Enum):
     # capability so it can be narrowed without touching MANAGE_COMMUNICATIONS
     # (in-app and push announcements).
     SEND_ADMIN_EMAIL      = "can_send_admin_email"
+    SEND_ADMIN_NOTIFICATIONS = "can_send_admin_notifications"
 
     # AI
     USE_AI_BROKER         = "can_use_ai_broker"
@@ -122,6 +123,7 @@ _ADMIN_PERMISSIONS: set[Permission] = _USER_PERMISSIONS | {
     Permission.MANAGE_COSTS,
     Permission.MANAGE_ESCROW_PROVIDERS,
     Permission.SEND_ADMIN_EMAIL,
+    Permission.SEND_ADMIN_NOTIFICATIONS,
 }
 
 # Permissions blocked for suspended/fraud-flagged users
