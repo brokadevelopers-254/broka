@@ -227,6 +227,9 @@ class StoreService:
                 store.lat, store.lng = coords
             if email is not None:
                 store.official_email, store.business_email_verified = email
+            # Opt-in public business phone (StoreIn validates and normalises
+            # it); NULL/empty means the storefront publishes no number.
+            store.public_phone = data.get("public_phone") or None
             for field, value in text_values.items():
                 setattr(store, field, value)
             for column, value in image_columns.items():
@@ -496,8 +499,8 @@ class StoreService:
         # grouped count and, for a signed-in viewer, one Following lookup
         # for the page.
         counts = await self._listing_counts_for([s.id for s in stores])
-        assets = await self._assets_for(stores)
         owners = await self._owners_for(stores)
+        assets = await self._assets_for(stores, owners.values())
         links = await self._categories_for([s.id for s in stores])
         follow_counts = await self._follow_counts_for([s.id for s in stores])
         viewer_following = (
@@ -900,10 +903,11 @@ class StoreService:
         if store.deleted_at is not None:
             raise HTTPException(status_code=404, detail="Store not found")
         if viewer_id and store.owner_id == viewer_id:
-            return await self._store_dict(store, owner_view=True, viewer_id=viewer_id)
+            return await self._store_dict(
+                store, owner_view=True, viewer_id=viewer_id, live_rating=True)
         if store_billing.enabled() and not await store_billing.store_live(self.db, store):
             raise HTTPException(status_code=404, detail="Store not found")
-        return await self._store_dict(store, viewer_id=viewer_id)
+        return await self._store_dict(store, viewer_id=viewer_id, live_rating=True)
 
     async def find_by_slug(self, slug: str) -> Optional[Store]:
         # Links are case-insensitive: someone typing BROKA.co.ke/store/Clanix
@@ -1484,6 +1488,8 @@ class StoreService:
         if "orders_pause_note" in data:
             note = (data.get("orders_pause_note") or "").strip()
             store.orders_pause_note = note[:160] or None
+        if "public_phone" in data:
+            store.public_phone = data.get("public_phone") or None
 
         if "business_email" in data or "official_email" in data:
             owner = await self.db.get(User, requester_id)
@@ -1892,12 +1898,18 @@ class StoreService:
             out["photo_ids"] = dump_id_list(ids[:MAX_STORE_PHOTOS]) if ids else None
         return out
 
-    async def _assets_for(self, stores) -> dict:
-        from api.domains.media.service import load_assets, parse_id_list
+    async def _assets_for(self, stores, owners=None) -> dict:
+        from api.domains.media.service import load_assets, own_asset_id, parse_id_list
         ids: set[str] = set()
         for store in stores:
             ids.update(i for i in (store.logo_id, store.cover_id) if i)
             ids.update(parse_id_list(store.photo_ids))
+        # Owner avatars ride the same one query as the shop's own images,
+        # so the directory does not add a read per shop for the selfie.
+        for owner in (owners or ()):
+            avatar_id = self._owner_avatar_asset_id(owner)
+            if avatar_id:
+                ids.add(avatar_id)
         return await load_assets(self.db, ids)
 
     async def _owners_for(self, stores) -> dict[str, User]:
@@ -1908,9 +1920,25 @@ class StoreService:
         return {u.id: u for u in rows}
 
     @staticmethod
+    def _owner_avatar_asset_id(owner: Optional[User]) -> Optional[str]:
+        """The asset id behind an owner's profile photo, or None.
+
+        Only a stored image asset, or a legacy value that is one of BROKA's
+        own asset URLs, qualifies. A legacy base64 selfie is megabytes and
+        must never be inlined into a public store payload - clients fall
+        back to the store logo or initial instead.
+        """
+        if owner is None:
+            return None
+        from api.domains.media.service import own_asset_id
+        legacy_head = (owner.profile_photo or "")[:512] if owner.profile_photo else None
+        return owner.profile_photo_id or own_asset_id(legacy_head)
+
+    @staticmethod
     def _owner_facts(
         owner: Optional[User],
         review: tuple[int, Optional[float]] = (0, None),
+        profile_photo: Optional[str] = None,
     ) -> Optional[dict]:
         if owner is None:
             return None
@@ -1929,6 +1957,7 @@ class StoreService:
         review_count, review_avg = review
         return {
             "name": (owner.name or "").strip() or None,
+            "profile_photo": profile_photo,
             "verified": bool(owner.is_verified),
             "rating": round(review_avg, 1) if review_avg is not None else None,
             "review_count": review_count,
@@ -1953,6 +1982,7 @@ class StoreService:
         viewer_id: Optional[str] = None,
         follow_counts: Optional[dict[str, int]] = None,
         viewer_following: Optional[set[str]] = None,
+        live_rating: bool = False,
     ) -> dict:
         """The store payload. owner_view=True only for responses to the
         owner themselves (create, update, status, /stores/mine); every other
@@ -1979,11 +2009,21 @@ class StoreService:
             follow_counts = await self._follow_counts_for([store.id])
         if viewer_id is not None and viewer_following is None:
             viewer_following = await self._followed_ids_for([store.id], viewer_id)
-        from api.domains.media.service import asset_urls, legacy_image_or_none, parse_id_list
-        if assets is None:
-            assets = await self._assets_for([store])
+        from api.domains.media.service import (
+            asset_urls, legacy_image_or_none, load_assets, parse_id_list,
+        )
         if owner is None:
             owner = await self.db.get(User, store.owner_id)
+        if assets is None:
+            assets = await self._assets_for([store], [owner] if owner else None)
+        owner_photo = None
+        avatar_id = self._owner_avatar_asset_id(owner)
+        if avatar_id:
+            avatar_asset = assets.get(avatar_id)
+            if avatar_asset is None:
+                avatar_asset = (await load_assets(self.db, [avatar_id])).get(avatar_id)
+            urls = asset_urls(avatar_asset) if avatar_asset else None
+            owner_photo = urls.get("thumb") if urls else None
         if owner_reviews is not None:
             owner_review = owner_reviews.get(owner.id, (0, None)) if owner else (0, None)
         elif owner is not None:
@@ -2035,7 +2075,8 @@ class StoreService:
         # The store's own rating (stores/rating.py). Stored values, so a
         # directory page costs one row read per shop, not an aggregate.
         from .rating import rating_payload
-        rating_block = await rating_payload(self.db, store, owner_view=owner_view)
+        rating_block = await rating_payload(
+            self.db, store, owner_view=owner_view, live=live_rating)
 
         return {
             "id": store.id,
@@ -2113,7 +2154,10 @@ class StoreService:
                 if owner_view or store.business_email_verified else None
             ),
             "business_email_verified": bool(store.business_email_verified),
-            "owner": self._owner_facts(owner, owner_review),
+            # Opt-in public business phone only: never the owner's account
+            # phone and never the legacy official_phone column.
+            "phone": store.public_phone or None,
+            "owner": self._owner_facts(owner, owner_review, owner_photo),
             "rating": rating_block["rating"],
             "review_count": rating_block["review_count"],
             "response_minutes": rating_block["response_minutes"],

@@ -160,6 +160,18 @@ class TestRenderConfig:
         web = [s for s in cfg["services"] if s.get("type") == "web"][0]
         assert web["dockerfilePath"] == "./backend/Dockerfile"
 
+    def test_render_enables_message_reminder_sms_for_web_buyers(self):
+        """Buyers without the Android app rely on SMS when browser push can't
+        reach them. Leaving MESSAGE_REMINDER_SMS_ENABLED at sync:false turns
+        it OFF in production unless STORE_ORDERS_ENABLED is also enabled, so
+        the reply fallback silently never fires for web enquiries."""
+        cfg = yaml.safe_load((REPO_ROOT / "render.yaml").read_text())
+        values = [e for s in cfg["services"] if s.get("type") == "web"
+                  for e in s.get("envVars", [])
+                  if e.get("key") == "MESSAGE_REMINDER_SMS_ENABLED"]
+        assert len(values) == 1, values
+        assert values[0].get("value") == "true" and values[0].get("sync") is not True
+
     def test_render_does_not_advertise_auto_migrations(self):
         """The header claimed "Alembic auto-migrations" it never performed.
 

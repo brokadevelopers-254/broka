@@ -85,3 +85,64 @@ After implementing any subset of the above:
 1. Run the **full** backend test suite (`pytest`), not just the modified module.
 2. Verify CI passes (including `test_legal_documents.py`, `test_store_setup.py`, `test_stores.py`, and any new review/owner tests).
 3. In `web/`, run `npm run lint && npm run typecheck && npx vitest run && npm run build`.
+
+---
+
+## Implementation Status (store backend handoff pass)
+
+Implemented in `feat/store-details-backend-handoff`:
+
+1. **Owner selfie (`owner.profile_photo`)** — Published in `_store_dict` via `_owner_facts` as the
+   public `thumb` URL of the owner's image asset (`profile_photo_id`, or a BROKA asset URL in legacy
+   `profile_photo`), served by `GET /media/i/<key>` (no auth headers) or public R2, the same storage
+   pattern as store logos. Directory loads batch these assets in one query. Unconverted legacy
+   base64 selfies are never inlined into store payloads (they can be ~1 MB each on a directory page);
+   clients already fall back to store logo or initial on `null`. No `owner.id`, `owner.phone` or
+   `owner.email` is added.
+2. **`response_minutes`** — `store_response_minutes` now measures both listing threads of the shop
+   and its listing-less shop threads (`NegotiationMessage.store_id`, `listing_id IS NULL`).
+   `thread_rows_clause` now keys `opened_before` by `store_id` when `listing_id IS NULL` (previously
+   `listing_id = NULL` never matched, which would have restarted pre-window shop threads mid-thread).
+   Single-store reads (`GET /stores/{id}`, `GET /stores/slug/{slug}`) return a live measurement
+   instead of the cached rating column, and stay `null` below `MIN_OBSERVATIONS` (3 threads).
+   `online` / `last_active` on `owner` were already present and use the 5-minute heartbeat rule.
+3. **Web push + SMS fallback** — VAPID config and subscription endpoints and Next.js proxies were
+   already live (`GET /api/stores/push/config`, `POST /api/stores/push/subscription` ->
+   `/notifications/web-push/...`), and `sw.js` / `manifest.webmanifest` already serve correct
+   `Content-Type`, `Service-Worker-Allowed` and `Cache-Control` headers. SMS reminders were off by
+   default in production (`MESSAGE_REMINDER_SMS_ENABLED` followed `STORE_ORDERS_ENABLED`, off in
+   `render.yaml`); `render.yaml` now sets `MESSAGE_REMINDER_SMS_ENABLED: "true"` explicitly so an
+   unanswered, unread buyer message (or store reply) triggers one SMS after 5 minutes whether or not
+   the buyer has Web Push or push delivery failed. Outbox re-checks read watermark and replies right
+   before sending; `LinkResolver` (`/store/account/chat/<code>`) routes buyers to
+   `/store/<slug>/messages` (or the product thread) and opens nothing for other accounts.
+   **Ops note:** `WEB_PUSH_VAPID_PUBLIC_KEY` and `WEB_PUSH_VAPID_PRIVATE_KEY` are `sync: false` secrets
+   in `render.yaml` — they must be present in the Render dashboard (generate with
+   `python -m api.core.web_push generate-keys`), and `TEXIN_API_KEY` for live SMS; code cannot verify
+   dashboard secret values.
+4. **Store reviews (`POST /stores/{store_id}/reviews`)** — Implemented with `StoreReviewIn`
+   (`rating` 1-5, `comment` max 1,000 chars on this endpoint; `POST /reviews/` keeps its tested
+   500-char contract with the installed app), returning `201` `{id, message}`.
+   - Eligibility: buyer has an unreviewed deal through this store (attributed to that deal, reusing
+     `submit_review`) OR a conversation with this specific store (shop thread or thread on one of
+     its products) where the buyer wrote and the owner answered.
+   - Attribution & duplicates: conversation reviews set `reviews.store_id` explicitly, so they
+     count on THIS shop even when the owner runs several (never leaking onto the other shop via the
+     sole-store fallback), and `uq_reviews_deal_reviewer` / `uq_reviews_seller_reviewer_nodeal` hold
+     against races. A second store review with no unreviewed deal returns `409`.
+   - Rate limit keyed on `user:{id}` (`review_submit_limiter`: 20/hour in production), plus
+     `idempotency_guard` (`X-Idempotency-Key` stored response replay).
+   - Added Next.js proxy `web/src/app/api/stores/[id]/reviews/route.ts` and wired `StoreReviewForm`
+     (stable idempotency key across retries, backend error messages, refresh after submit, shown
+     even when a store already has reviews).
+5. **Public contact opt-in** — Product decision: private by default. Added a dedicated
+   `Store.public_phone` column (nullable, default NULL; idempotent migration in `init_db`) exposed
+   in `StoreIn`/`StorePatch` and published as `store.phone` when set (normalized digits with optional
+   `+`, 9-15 digits). Legacy `official_phone` remains ignored/unreturned per `test_create_store`,
+   and the owner's account phone/email are never exposed (`StoreDetails` personal-contact fallbacks
+   removed). Verified `business_email` remains public as before. Note: backend `web.py` HTML fallback
+   intentionally still renders no phone numbers; the Next.js Contact card renders opted-in `phone`.
+6. **Distance** — Verified public payload publishes `approx_lat`/`approx_lng` (±1 km) for physical
+   stores with a location and `lat`/`lng` only to the owner. Fixed `StoreDistance` so distances
+   computed to approximate coordinates carry `≈` and km precision rather than implying metre-level
+   accuracy.

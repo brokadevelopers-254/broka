@@ -2764,6 +2764,10 @@ async def _init_db_impl():
             "ALTER TABLE listings ADD COLUMN temporarily_unavailable BOOLEAN NOT NULL DEFAULT FALSE",
             "ALTER TABLE stores ADD COLUMN accepting_orders BOOLEAN NOT NULL DEFAULT TRUE",
             "ALTER TABLE stores ADD COLUMN orders_pause_note VARCHAR(160)",
+            # Storefront Contact card's opt-in public business phone
+            # (Store.public_phone). NULL on every existing store: private
+            # until the owner explicitly publishes a number.
+            "ALTER TABLE stores ADD COLUMN public_phone VARCHAR(20)",
             # Web sign-in codes (OtpPurpose.sign_in). PostgreSQL only.
             _add_enum_value_sql("otppurpose", "sign_in"),
             _add_enum_value_sql("otppurpose", "admin_sender"),

@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 import { newKey, webFetch } from '@/lib/web-api'
@@ -26,7 +27,11 @@ export function StoreReviewForm({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  const router = useRouter()
   const dialogRef = useRef<HTMLDivElement>(null)
+  // One key per review draft (kept across retries on a flaky connection),
+  // replaced when a new review dialog is opened or after a success.
+  const idempotencyKeyRef = useRef<string | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
 
@@ -43,6 +48,7 @@ export function StoreReviewForm({
   }, [open])
 
   function close() {
+    idempotencyKeyRef.current = null
     setOpen(false)
     setRating(0)
     setComment('')
@@ -59,6 +65,7 @@ export function StoreReviewForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (pending) return
     if (rating < 1 || rating > 5) {
       setError('Pick a star rating from 1 to 5.')
       return
@@ -66,25 +73,26 @@ export function StoreReviewForm({
     const trimmed = comment.trim()
     setPending(true)
     setError(null)
+    idempotencyKeyRef.current ??= newKey()
     const result = await webFetch<{ id: string; message?: string }>(`/api/stores/${storeId}/reviews`, {
       method: 'POST',
       body: { rating, comment: trimmed },
-      idempotencyKey: newKey(),
+      idempotencyKey: idempotencyKeyRef.current,
     })
     setPending(false)
     if (!result.ok) {
       if (result.status === 401) {
         setError('Sign in to BROKA from this store page, then try again.')
-      } else if (result.status === 404) {
-        setError('Online review submission is not available for this store yet. Please try again later or review in the BROKA app.')
       } else {
         setError(result.error.message)
       }
       return
     }
+    idempotencyKeyRef.current = null
     setSuccess(result.data.message ?? 'Thanks — your review has been submitted.')
     setComment('')
     setRating(0)
+    router.refresh()
   }
 
   return (

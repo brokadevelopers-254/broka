@@ -79,10 +79,10 @@ export function StoreDetails({
   const area = placeLine(store.subcounty, store.county) ?? store.country
   const landmark = store.location_description?.trim() || null
   const mapQuery = placeLine(store.location_description, store.subcounty, store.county, store.country)
-  const email =
-    (store.business_email && store.business_email_verified ? store.business_email : null) ||
-    (owner?.email?.trim() || null)
-  const phone = (owner?.phone?.trim() || store.phone?.trim() || null)
+  // Only the store's own business contact fields are public: never an
+  // owner's personal account email or phone.
+  const email = store.business_email && store.business_email_verified ? store.business_email : null
+  const phone = store.phone?.trim() || null
   const seenPhoto = new Set<string>()
   const photoSlides: HeroSlide[] = []
   if (view.cover?.src) {
@@ -176,6 +176,7 @@ export function StoreDetails({
               <StoreDistance
                 lat={store.lat ?? store.approx_lat}
                 lng={store.lng ?? store.approx_lng}
+                approximate={store.lat == null}
                 className={`${styles.mutedLine} ${styles.iconLine}`}
                 buttonClassName={styles.distanceButton}
               />
@@ -435,9 +436,10 @@ export function StoreDetails({
                     Showing {reviews?.reviews.length ?? 0} of {reviewCountLabel(summary.count)}
                   </p>
                 )}
+                <StoreReviewForm storeId={store.id} storeName={store.name} />
                 <p className={styles.reviewsNote}>
-                  Reviews are written in the BROKA app by buyers who had a deal on this store&apos;s products, or a
-                  chat the store answered.
+                  Reviews come from buyers who had a deal on this store&apos;s products, or a conversation with
+                  this store that the owner answered.
                 </p>
               </>
             )}

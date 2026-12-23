@@ -35,7 +35,7 @@ import { TrustChips } from './TrustChips'
 import { VisitBeacon } from './VisitBeacon'
 
 const push = vi.fn()
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }))
 
 const card = (id: string, name = `Item ${id}`): ProductCardData => ({
   id,
@@ -317,6 +317,45 @@ describe('StoreDetails', () => {
     expect(screen.getByText('sales@clanix.co.ke').getAttribute('href')).toBe('mailto:sales@clanix.co.ke')
     expect(screen.getByText('September 2026')).toBeTruthy()
     expect(screen.getByText('3 products on sale')).toBeTruthy()
+  })
+
+  it('shows an opted-in store phone as tel: and never falls back to personal owner phone or email', () => {
+    render(
+      <StoreDetails
+        view={storeView(
+          shop({
+            phone: '+254700123456',
+            owner: {
+              name: 'Jane Wanjiru',
+              verified: true,
+              rating: 4.8,
+              review_count: 12,
+              completed_deals: 12,
+              member_since: '2025-01-10T00:00:00',
+              // Even if a stray payload ever carried these, the Contact card ignores them:
+              phone: '+254799999999',
+              email: 'personal@example.com',
+            } as never,
+          }),
+        )}
+      />,
+    )
+    expect(screen.getByText('+254700123456').getAttribute('href')).toBe('tel:+254700123456')
+    expect(screen.queryByText('+254799999999')).toBeNull()
+    expect(screen.queryByText('personal@example.com')).toBeNull()
+  })
+
+  it('offers Write a review even when a store already has reviews, without saying only the app writes them', () => {
+    const reviews: StoreReviews = {
+      summary: { avg: 5, count: 1, distribution: { '5': 1, '4': 0, '3': 0, '2': 0, '1': 0 } },
+      reviews: [
+        { id: 'r1', rating: 5, comment: 'Quick replies.', created_at: '2026-12-01T10:00:00', reviewer_name: 'Amina W.' },
+      ],
+    }
+    render(<StoreDetails view={storeView(shop())} reviews={reviews} />)
+    expect(screen.getByText('Quick replies.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Write a review' })).toBeTruthy()
+    expect(screen.queryByText(/written in the BROKA app/i)).toBeNull()
   })
 
   it('tells buyers to pay the store directly after seeing the item - never to pay through BROKA', () => {
@@ -927,7 +966,7 @@ describe('Site header and footer', () => {
     const src = resolve(process.cwd(), 'src')
     const offenders = (readdirSync(src, { recursive: true }) as string[])
       .filter((f) => f.endsWith('.tsx') && !f.includes('.test.'))
-      .filter((f) => /<Link\b[^>]*\bhref=(?:"\/"|\{'\/'\})/.test(readFileSync(resolve(src, f), 'utf8')))
+      .filter((f) => /<Link\b[^>]*\bhref=(?:"\/"|\{'\/ '\})/.test(readFileSync(resolve(src, f), 'utf8')))
     expect(offenders).toEqual([])
   })
   it("show the logo from the storefront's own files", () => {

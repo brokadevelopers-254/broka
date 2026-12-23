@@ -14,7 +14,12 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-function formatDistance(km: number): string {
+function formatDistance(km: number, approximate = false): string {
+  if (approximate) {
+    // Public location is rounded to ~1 km (approx_lat/approx_lng): label it
+    // approximate rather than claiming metre-level precision to a pin.
+    return `≈ ${km < 10 ? km.toFixed(1) : Math.round(km)} km away`
+  }
   if (km < 1) {
     const meters = Math.max(50, Math.round((km * 1000) / 50) * 50)
     return `${meters} m away`
@@ -25,11 +30,13 @@ function formatDistance(km: number): string {
 export function StoreDistance({
   lat,
   lng,
+  approximate = false,
   className,
   buttonClassName,
 }: {
   lat: number | null | undefined
   lng: number | null | undefined
+  approximate?: boolean
   className?: string
   buttonClassName?: string
 }) {
@@ -47,7 +54,7 @@ export function StoreDistance({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const km = haversineKm(pos.coords.latitude, pos.coords.longitude, lat, lng)
-        setLabel(formatDistance(km))
+        setLabel(formatDistance(km, approximate))
         setStatus('idle')
       },
       () => {

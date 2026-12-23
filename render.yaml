@@ -265,8 +265,10 @@ services:
       - key: ORDER_BUYER_SMS_DELAY_SECONDS
         value: "60"          # A buyer who opened the update meanwhile isn't texted it.
       - key: MESSAGE_REMINDER_SMS_ENABLED
-        sync: false          # One text when a store conversation waits 5 minutes for a reply.
-                             # Unset here = OFF in production (follows STORE_ORDERS_ENABLED).
+        value: "true"        # One text when a store conversation waits 5 minutes unread/unanswered.
+                             # On explicitly in production so buyers without the app (or whose browser
+                             # push failed) still get the store's reply alert by SMS, independent of
+                             # STORE_ORDERS_ENABLED. Honours user SMS choices and quiet hours.
       - key: MESSAGE_REMINDER_DELAY_SECONDS
         value: "300"
       - key: MESSAGE_REMINDER_CYCLE_HOURS
