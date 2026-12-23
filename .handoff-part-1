@@ -1,0 +1,498 @@
+diff --git a/.env.example b/.env.example
+index fd23ac4..b57b37f 100644
+--- a/.env.example
++++ b/.env.example
+@@ -435,7 +435,7 @@ WEB_PUSH_ALLOWED_HOSTS=fcm.googleapis.com,push.services.mozilla.com,notify.windo
+ ORDER_SMS_ENABLED=true  # texts about store orders: the store's new order still unanswered after the delay below, and the buyer's important updates. false: none
+ ORDER_SELLER_SMS_DELAY_SECONDS=300  # a store's text waits this long after the push; answering in the app or on the website first cancels it
+ ORDER_BUYER_SMS_DELAY_SECONDS=60  # a buyer's text waits this long; one who opened the update meanwhile (app or website) isn't texted it
+-MESSAGE_REMINDER_SMS_ENABLED=  # one text when a store conversation waits this long for a reply, either way. unset: follows STORE_ORDERS_ENABLED (on in development/test, off in production); true/false overrides
++MESSAGE_REMINDER_SMS_ENABLED=  # one text when a store conversation waits this long for a reply, either way. unset: follows STORE_ORDERS_ENABLED (on in development/test; render.yaml sets true explicitly in production); true/false overrides
+ MESSAGE_REMINDER_DELAY_SECONDS=300  # how long a message waits unanswered and unread before its one reminder text (at least 60)
+ MESSAGE_REMINDER_CYCLE_HOURS=12  # an unanswered cycle ends after this long, so a conversation picked up again later can be reminded about once more
+ FREE_LISTING_OFFER_LIMIT=50  # launch offer: the first N personal listings platform-wide post free, one per user (launch_offer_claims). Claimed only while LISTING_FEES_ENABLED is on; 0 switches the offer off
+diff --git a/backend/api/core/rate_limit.py b/backend/api/core/rate_limit.py
+index 3882bcb..47d6089 100644
+--- a/backend/api/core/rate_limit.py
++++ b/backend/api/core/rate_limit.py
+@@ -344,6 +344,12 @@ scam_report_limiter = _make_limiter(
+ feedback_submit_limiter = _make_limiter(
+     "feedback_submit", limit=1000 if _settings.is_test else 10, window_seconds=3600)
+ 
++# Store reviews (POST /stores/{id}/reviews), keyed by the signed-in buyer.
++# One buyer writes a handful of reviews at most; 20 an hour is generous for
++# a busy shopping day and stops a script farming ratings on a shop.
++review_submit_limiter = _make_limiter(
++    "review_submit", limit=1000 if _settings.is_test else 20, window_seconds=3600)
++
+ # Store orders (api/domains/store_orders/router.py). Submissions are keyed
+ # by the signed-in buyer AND by their address (client_ip): each one lands in
+ # a seller's queue and buzzes their phone, so one account - or one script
+diff --git a/backend/api/database.py b/backend/api/database.py
+index 3055033..028d8b9 100644
+--- a/backend/api/database.py
++++ b/backend/api/database.py
+@@ -2764,6 +2764,7 @@ async def _init_db_impl():
+             "ALTER TABLE listings ADD COLUMN temporarily_unavailable BOOLEAN NOT NULL DEFAULT FALSE",
+             "ALTER TABLE stores ADD COLUMN accepting_orders BOOLEAN NOT NULL DEFAULT TRUE",
+             "ALTER TABLE stores ADD COLUMN orders_pause_note VARCHAR(160)",
++            "ALTER TABLE stores ADD COLUMN public_phone VARCHAR(20)",
+             # Web sign-in codes (OtpPurpose.sign_in). PostgreSQL only.
+             _add_enum_value_sql("otppurpose", "sign_in"),
+             _add_enum_value_sql("otppurpose", "admin_sender"),
+diff --git a/backend/api/domains/reviews/router.py b/backend/api/domains/reviews/router.py
+index 0a2fd5b..8dd5f7b 100644
+--- a/backend/api/domains/reviews/router.py
++++ b/backend/api/domains/reviews/router.py
+@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from api.database import get_db
+ from api.security import get_current_user
+-from .service import MAX_REVIEW_COMMENT, ReviewService
++from .service import MAX_REVIEW_COMMENT, MAX_STORE_REVIEW_COMMENT, ReviewService
+ 
+ router = APIRouter()
+ 
+@@ -29,6 +29,20 @@ class ReviewIn(BaseModel):
+     comment: Optional[str] = Field("", max_length=MAX_REVIEW_COMMENT)
+ 
+ 
++class StoreReviewIn(BaseModel):
++    """A review of a store from its details page or chat thread: 1-5 stars and
++    an optional comment up to the storefront form's 1,000 characters. No deal
++    id is accepted from the caller - the service attributes the review to
++    their unreviewed deal with this store or their conversation with it."""
++    rating: int = Field(ge=1, le=5)
++    comment: Optional[str] = Field("", max_length=MAX_STORE_REVIEW_COMMENT)
++
++
++class StoreReviewCreatedOut(BaseModel):
++    id: str
++    message: str
++
++
+ class PublicReviewOut(BaseModel):
+     """A review card: no deal, reviewer or seller id."""
+     id: str
+diff --git a/backend/api/domains/reviews/service.py b/backend/api/domains/reviews/service.py
+index da81760..3fb1018 100644
+--- a/backend/api/domains/reviews/service.py
++++ b/backend/api/domains/reviews/service.py
+@@ -19,10 +19,13 @@ message from the buyer was enough, so any account could say "hi" and post
+ a comment: the random review the deal rule was there to stop. A seller who
+ never answered has not dealt with that buyer.
+ 
+-A conversation review names no deal and no store (reviews.deal_id and
+-store_id NULL). It is about the person; it is the shop's too only when the
+-seller runs exactly one live store (stores/review_scope.py), which is why
+-a store's page offers one only then.
++A conversation review through POST /reviews/ names no deal and no store
++(reviews.deal_id and store_id NULL). It is about the person; it is the shop's
++too only when the seller runs exactly one live store (stores/review_scope.py).
++A review posted to a specific store's own endpoint (POST /stores/{id}/reviews,
++submit_store_review) instead names that store explicitly in reviews.store_id,
++so it belongs to the shop the buyer actually talked to or bought from even
++when the owner runs several shops.
+ 
+ WHY NOT "COMPLETED": BROKA holds no money while buyers pay sellers
+ directly, so a deal never reaches released here and requiring it meant
+@@ -47,7 +50,7 @@ import logging
+ from datetime import datetime
+ from typing import Optional
+ from fastapi import HTTPException
+-from sqlalchemy import exists, func, or_, select
++from sqlalchemy import and_, exists, func, or_, select
+ from sqlalchemy.exc import IntegrityError
+ from sqlalchemy.ext.asyncio import AsyncSession
+ from sqlalchemy.orm import aliased
+@@ -81,6 +84,11 @@ CONVERSATION = "conversation"
+ # publish a sentence they did not write.
+ MAX_REVIEW_COMMENT = 500
+ 
++# The storefront's store review form allows up to 1,000 characters. Kept
++# separate from MAX_REVIEW_COMMENT: 500 is the tested contract of POST
++# /reviews/ and of installed app builds, which still enforce it on theirs.
++MAX_STORE_REVIEW_COMMENT = 1000
++
+ 
+ class ReviewService:
+     def __init__(self, db: AsyncSession):
+@@ -199,6 +207,142 @@ class ReviewService:
+             comment=text,
+         ), duplicate="You have already reviewed this seller")
+ 
++    async def submit_store_review(
++        self,
++        store_id: str,
++        reviewer_id: str,
++        rating: int,
++        comment: str = "",
++    ) -> dict:
++        """A review of one store from its storefront details page or chat prompt.
++
++        A buyer with an unreviewed deal made through THIS store reviews that
++        deal (the row names deal_id and store_id, one review per deal, as on
++        POST /reviews/). A buyer with no unreviewed deal can review from a
++        real conversation with THIS store - its shop-wide thread or a thread
++        about one of its products where they wrote and the owner answered -
++        and that row carries store_id explicitly so it lands on the shop they
++        actually dealt with even when the owner runs several stores.
++
++        Duplicate rules held by the database as well as the pre-checks:
++          * one review per deal per buyer (uq_reviews_deal_reviewer);
++          * one review without a deal per seller per buyer
++            (uq_reviews_seller_reviewer_nodeal);
++          * once any review of theirs names this store, a further store-form
++            review is refused (409) rather than letting one buyer count twice
++            on the same shop's average.
++        """
++        if not (1 <= rating <= 5):
++            raise HTTPException(status_code=400, detail="Rating must be between 1 and 5")
++        text = (comment or "").strip()
++        if len(text) > MAX_STORE_REVIEW_COMMENT:
++            raise HTTPException(
++                status_code=400,
++                detail=f"A review comment can be at most {MAX_STORE_REVIEW_COMMENT} characters",
++            )
++        store = (await self.db.execute(
++            select(Store).where(Store.id == store_id, Store.deleted_at.is_(None))
++        )).scalar_one_or_none()
++        if store is None or not store.owner_id:
++            raise HTTPException(status_code=404, detail="Store not found")
++        if store.owner_id == reviewer_id:
++            raise HTTPException(status_code=403, detail="You can't review your own store")
++
++        unreviewed = [
++            d for d in await self._reviewable_deals(
++                reviewer_id, seller_id=store.owner_id, store_id=store.id)
++            if not d["already_reviewed"]
++        ]
++        if unreviewed:
++            # Reuse the deal review path: it re-checks status, buyer, seller
++            # and listing->store attribution, and refreshes both ratings.
++            return await self.submit_review(
++                deal_id=unreviewed[0]["deal_id"], reviewer_id=reviewer_id,
++                rating=rating, comment=text,
++            )
++
++        # Only now that no unreviewed deal is left, refuse a repeat on this
++        # store or a second no-deal review of the same seller.
++        already_on_store = (await self.db.execute(
++            select(Review.id).where(
++                Review.reviewer_id == reviewer_id,
++                or_(
++                    Review.store_id == store.id,
++                    and_(
++                        Review.deal_id.isnot(None),
++                        Review.deal_id.in_(
++                            select(Deal.id)
++                            .join(Listing, Listing.id == Deal.listing_id)
++                            .where(Listing.store_id == store.id)
++                        ),
++                    ),
++                ),
++            ).limit(1)
++        )).first() is not None
++        if already_on_store or await self._reviewed_without_deal(store.owner_id, reviewer_id):
++            raise HTTPException(status_code=409, detail="You have already reviewed this store")
++
++        if not await self._has_store_conversation(reviewer_id, store):
++            raise HTTPException(
++                status_code=403,
++                detail="You can review this store once you've talked with them in BROKA "
++                       "and they've answered you",
++            )
++        return await self._save(Review(
++            deal_id=None,
++            reviewer_id=reviewer_id,
++            seller_id=store.owner_id,
++            store_id=store.id,
++            rating=rating,
++            comment=text,
++        ), duplicate="You have already reviewed this store")
++
++    async def _has_store_conversation(self, buyer_id: str, store: Store) -> bool:
++        """True when the buyer wrote and the store's owner answered them in
++        this store's own thread or in a thread about one of this store's
++        products (the same real-conversation rule as _conversations, tied to
++        THIS shop rather than to any shop the owner happens to run)."""
++        answer = aliased(NegotiationMessage)
++        # visibility-ok: ids only, proving buyer and owner both wrote in the shop thread; no content is read
++        shop_thread = (
++            select(NegotiationMessage.id)
++            .where(
++                NegotiationMessage.store_id == store.id,
++                NegotiationMessage.listing_id.is_(None),
++                NegotiationMessage.buyer_id == buyer_id,
++                NegotiationMessage.sender_id == buyer_id,
++                exists(select(answer.id).where(
++                    answer.store_id == store.id,
++                    answer.listing_id.is_(None),
++                    answer.buyer_id == buyer_id,
++                    answer.sender_id == store.owner_id,
++                )),
++            )
++            .limit(1)
++        )
++        if (await self.db.execute(shop_thread)).first() is not None:
++            return True
++
++        answer2 = aliased(NegotiationMessage)
++        # visibility-ok: ids only, proving buyer and owner both wrote on a store listing; no content is read
++        product_thread = (
++            select(NegotiationMessage.id)
++            .join(Listing, Listing.id == NegotiationMessage.listing_id)
++            .where(
++                Listing.store_id == store.id,
++                Listing.seller_id == store.owner_id,
++                NegotiationMessage.buyer_id == buyer_id,
++                NegotiationMessage.sender_id == buyer_id,
++                exists(select(answer2.id).where(
++                    answer2.listing_id == NegotiationMessage.listing_id,
++                    answer2.buyer_id == buyer_id,
++                    answer2.sender_id == store.owner_id,
++                )),
++            )
++            .limit(1)
++        )
++        return (await self.db.execute(product_thread)).first() is not None
++
+     async def _reviewed_without_deal(self, seller_id: str, reviewer_id: str) -> bool:
+         r = await self.db.execute(select(Review.id).where(
+             Review.seller_id == seller_id, Review.reviewer_id == reviewer_id,
+diff --git a/backend/api/domains/stores/rating.py b/backend/api/domains/stores/rating.py
+index 97396dc..2caaba6 100644
+--- a/backend/api/domains/stores/rating.py
++++ b/backend/api/domains/stores/rating.py
+@@ -57,7 +57,7 @@ from dataclasses import dataclass
+ from datetime import date, datetime, timedelta
+ from typing import Dict, Iterable, Optional
+ 
+-from sqlalchemy import func, select, text
++from sqlalchemy import and_, func, or_, select, text
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from api.database import Listing, NegotiationMessage, Review
+@@ -184,38 +184,53 @@ async def store_response_minutes(
+ ) -> Dict[str, float]:
+     """Store id -> average reply minutes over the rolling window.
+ 
++    Covers BOTH kinds of store conversation: threads about a listing this
++    shop sells (Listing.store_id) and the shop's own listing-less thread
++    with a buyer (NegotiationMessage.store_id with listing_id NULL) - the
++    exact threads a web buyer opens from /store/<slug>/messages. Buyers
++    chatting on a listing-less store thread used to be invisible here.
++
+     One query for every store (or the given ids), ordered so the pure walk
+-    can process one thread at a time. Threads are keyed by (listing, buyer)
+-    and the first column is the STORE id, so a seller who answers a second
+-    shop's buyers slowly cannot make this shop look slow, or vice versa.
++    can process one thread at a time. Each thread key in column two is its
++    listing_id, or its store_id for a listing-less shop thread (both UUIDs),
++    so a seller who answers a second shop's buyers slowly cannot make this
++    shop look slow, or vice versa.
+     """
+     since = datetime.utcnow() - timedelta(days=WINDOW_DAYS)
++    owner_store_id = func.coalesce(Listing.store_id, NegotiationMessage.store_id)
++    thread_key = func.coalesce(NegotiationMessage.listing_id, NegotiationMessage.store_id)
+     q = (
+         select(
+-            Listing.store_id,
+-            NegotiationMessage.listing_id,
++            owner_store_id,
++            thread_key,
+             NegotiationMessage.buyer_id,
+             NegotiationMessage.role,
+             NegotiationMessage.recipient_role,
+             NegotiationMessage.created_at,
+         )
+-        .join(Listing, Listing.id == NegotiationMessage.listing_id)
++        .outerjoin(Listing, Listing.id == NegotiationMessage.listing_id)
+         .where(
+-            Listing.store_id.is_not(None),
++            or_(
++                Listing.store_id.is_not(None),
++                and_(
++                    NegotiationMessage.listing_id.is_(None),
++                    NegotiationMessage.store_id.is_not(None),
++                ),
++            ),
+             # The seller record's rule, word for word: one wait per
+             # conversation, from its first message to the shop's answer.
+             thread_rows_clause(since),
+         )
+         .order_by(
+-            Listing.store_id,
+-            NegotiationMessage.listing_id,
++            owner_store_id,
++            thread_key,
+             NegotiationMessage.buyer_id,
+             NegotiationMessage.created_at,
+         )
+     )
+     ids = [i for i in (store_ids or []) if i]
+     if ids:
+-        q = q.where(Listing.store_id.in_(ids))
++        q = q.where(owner_store_id.in_(ids))
+     rows = (await db.execute(q)).all()
+     if not rows:
+         return {}
+diff --git a/backend/api/domains/stores/router.py b/backend/api/domains/stores/router.py
+index 0e85d65..6be8cd4 100644
+--- a/backend/api/domains/stores/router.py
++++ b/backend/api/domains/stores/router.py
+@@ -24,11 +24,13 @@ from api.core.idempotency import IdempotencyResult, idempotency_guard
+ from api.core.rate_limit import (
+     feedback_submit_limiter, marketing_event_limiter, marketing_generation_limiter,
+     marketing_sidekick_limiter, otp_request_limiter, otp_verify_limiter,
+-    store_counter_limiter, store_name_check_limiter, stk_limiter,
++    review_submit_limiter, store_counter_limiter, store_name_check_limiter, stk_limiter,
+ )
+ from api.database import OtpPurpose, get_db
+ from api.domains.feedback.router import raise_complaint_alert
+-from api.domains.reviews.router import PublicReviewOut, ReviewSummaryOut
++from api.domains.reviews.router import (
++    PublicReviewOut, ReviewSummaryOut, StoreReviewCreatedOut, StoreReviewIn,
++)
+ from api.models.feedback import UserFeedback
+ from api.models.store import Store
+ from api.security import get_current_user, get_current_user_optional
+@@ -136,6 +138,9 @@ class StoreIn(BaseModel):
+     # email.
+     business_email: Optional[str] = None
+     business_email_token: Optional[str] = None
++    # Optional public business phone for the Contact card - opt-in only.
++    # Never the owner's account phone and never legacy official_phone.
++    public_phone: Optional[str] = Field(default=None, max_length=20)
+     # Image assets from POST /media/images: purposes store_logo,
+     # store_cover and store_photo.
+     logo_id: Optional[str] = None
+@@ -169,6 +174,9 @@ class StorePatch(BaseModel):
+     lng: Optional[float] = Field(default=None, ge=-180, le=180)
+     business_email: Optional[str] = None
+     business_email_token: Optional[str] = None
++    # Set to a phone number to publish it on the Contact card, "" or null to
++    # hide it again. Omitting it leaves it unchanged.
++    public_phone: Optional[str] = Field(default=None, max_length=20)
+     logo_id: Optional[str] = None
+     cover_id: Optional[str] = None
+     photo_ids: Optional[List[str]] = Field(default=None, max_length=6)
+@@ -760,6 +768,35 @@ async def get_store_categories(store_id: str, db: AsyncSession = Depends(get_db)
+     return await StoreService(db).list_categories(store_id)
+ 
+ 
++@router.post("/{store_id}/reviews", status_code=201, response_model=StoreReviewCreatedOut)
++async def create_store_review(
++    store_id: str,
++    body: StoreReviewIn,
++    current_user: dict = Depends(get_current_user),
++    idempotency: IdempotencyResult = Depends(idempotency_guard),
++    db: AsyncSession = Depends(get_db),
++):
++    """Buyer review of this store from a conversation or deal with it.
++
++    Signed in (401 otherwise), rate-limited on the buyer's user id (never on
++    anything in the body), and guarded by X-Idempotency-Key plus the review
++    table's own unique indexes against double taps and retries."""
++    if idempotency.cached:
++        return idempotency.response
++    await review_submit_limiter.check_and_record(f"user:{current_user['id']}")
++    from api.domains.reviews.service import ReviewService
++    review = await ReviewService(db).submit_store_review(
++        store_id=store_id, reviewer_id=current_user["id"],
++        rating=body.rating, comment=body.comment or "",
++    )
++    result = {
++        "id": review["id"],
++        "message": "Thanks — your review has been submitted.",
++    }
++    await idempotency.store(result)
++    return result
++
++
+ @router.get("/{store_id}/reviews", response_model=StoreReviewsOut)
+ async def get_store_reviews(
+     store_id: str,
+diff --git a/backend/api/domains/stores/service.py b/backend/api/domains/stores/service.py
+index 9479545..412d3e5 100644
+--- a/backend/api/domains/stores/service.py
++++ b/backend/api/domains/stores/service.py
+@@ -37,6 +37,7 @@ from __future__ import annotations
+ from collections import defaultdict
+ from datetime import datetime
+ import logging
++import re
+ import uuid
+ from typing import Optional
+ 
+@@ -227,6 +228,8 @@ class StoreService:
+                 store.lat, store.lng = coords
+             if email is not None:
+                 store.official_email, store.business_email_verified = email
++            if "public_phone" in data:
++                store.public_phone = self._public_phone(data["public_phone"])
+             for field, value in text_values.items():
+                 setattr(store, field, value)
+             for column, value in image_columns.items():
+@@ -498,6 +501,7 @@ class StoreService:
+         counts = await self._listing_counts_for([s.id for s in stores])
+         assets = await self._assets_for(stores)
+         owners = await self._owners_for(stores)
++        await self._prefetch_owner_photos(owners.values(), assets)
+         links = await self._categories_for([s.id for s in stores])
+         follow_counts = await self._follow_counts_for([s.id for s in stores])
+         viewer_following = (
+@@ -900,10 +904,20 @@ class StoreService:
+         if store.deleted_at is not None:
+             raise HTTPException(status_code=404, detail="Store not found")
+         if viewer_id and store.owner_id == viewer_id:
+-            return await self._store_dict(store, owner_view=True, viewer_id=viewer_id)
+-        if store_billing.enabled() and not await store_billing.store_live(self.db, store):
+-            raise HTTPException(status_code=404, detail="Store not found")
+-        return await self._store_dict(store, viewer_id=viewer_id)
++            out = await self._store_dict(store, owner_view=True, viewer_id=viewer_id)
++        else:
++            if store_billing.enabled() and not await store_billing.store_live(self.db, store):
++                raise HTTPException(status_code=404, detail="Store not found")
++            out = await self._store_dict(store, viewer_id=viewer_id)
++        # The chat reply expectation shows measured reply times on this
++        # shop's enquiries now, not the rating cache column's value (which
++        # refreshes only on a review or the periodic pass). Null when fewer
++        # than MIN_OBSERVATIONS threads have been measured.
++        from .rating import store_response_minutes
++        out["response_minutes"] = (
++            await store_response_minutes(self.db, [store.id])
++        ).get(store.id)
++        return out
+ 
+     async def find_by_slug(self, slug: str) -> Optional[Store]:
+         # Links are case-insensitive: someone typing BROKA.co.ke/store/Clanix
+@@ -1484,6 +1498,10 @@ class StoreService:
+         if "orders_pause_note" in data:
+             note = (data.get("orders_pause_note") or "").strip()
+             store.orders_pause_note = note[:160] or None
++        # Opt-in public business phone: setting it publishes it, clearing it
++        # ("" or null) hides it again. Omitted leaves it alone (exclude_unset).
++        if "public_phone" in data:
++            store.public_phone = self._public_phone(data["public_phone"])
+ 
+         if "business_email" in data or "official_email" in data:
+             owner = await self.db.get(User, requester_id)
+@@ -1785,6 +1803,28 @@ class StoreService:
+         rest = sorted(n for n in names if n != primary)
+         return ([primary] if primary else []) + rest
+ 
++    @staticmethod
++    def _public_phone(raw) -> Optional[str]:
++        """A store's opt-in public business phone, or None when cleared.
++
++        Spaces, dashes and brackets are formatting and are stripped; the
++        saved form is digits with at most one leading '+'. Nine to fifteen
++        digits covers Kenyan local (07...) and international (+254...)
++        numbers. The owner's account phone is never read here.
++        """
++        if raw is None:
++            return None
++        value = str(raw).strip()
++        if not value:
++            return None
