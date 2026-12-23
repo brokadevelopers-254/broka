@@ -173,7 +173,7 @@ export function StoreDetails({
                 lat={store.lat ?? store.approx_lat}
                 lng={store.lng ?? store.approx_lng}
                 className={`${styles.mutedLine} ${styles.iconLine}`}
-                buttonClassName={styles.detailsAction}
+                buttonClassName={styles.distanceButton}
               />
             )}
             {mapQuery && mapQuery !== store.country && (
@@ -210,6 +210,10 @@ export function StoreDetails({
                 </Link>
               ))}
             </div>
+            <Link href={view.path} className={styles.categoriesHomeButton}>
+              <Icon name="home" size={16} />
+              <span>Go to store home</span>
+            </Link>
           </div>
         </section>
       )}

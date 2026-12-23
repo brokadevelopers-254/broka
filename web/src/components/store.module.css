@@ -1569,3 +1569,62 @@
   transform: translateY(-1px);
   outline: none;
 }
+
+
+.distanceButton {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgb(84 215 233 / 0.36);
+  background: rgb(84 215 233 / 0.1);
+  color: var(--cyan-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.distanceButton:hover:not(:disabled),
+.distanceButton:focus-visible:not(:disabled) {
+  background: rgb(84 215 233 / 0.18);
+  border-color: rgb(84 215 233 / 0.65);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.distanceButton:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.categoriesHomeButton {
+  margin-top: 14px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: var(--cta);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+  box-shadow: 0 8px 22px rgb(93 97 234 / 0.3);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.categoriesHomeButton:hover,
+.categoriesHomeButton:focus-visible {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px rgb(93 97 234 / 0.42);
+  outline: none;
+}

@@ -85,8 +85,20 @@ export function StoreDistance({
     )
   }
 
-  if (status === 'denied' || status === 'unavailable') {
-    return null
+  if (status === 'denied') {
+    return (
+      <p className={className} data-testid="store-distance-note">
+        <Icon name="pin" size={14} /> Enable location access to see distance from you.
+      </p>
+    )
+  }
+
+  if (status === 'unavailable') {
+    return (
+      <p className={className} data-testid="store-distance-note">
+        <Icon name="pin" size={14} /> Location is unavailable on this device.
+      </p>
+    )
   }
 
   return (
@@ -96,7 +108,8 @@ export function StoreDistance({
       className={buttonClassName}
       disabled={status === 'loading'}
     >
-      {status === 'loading' ? 'Checking distance…' : 'Show distance from you'}
+      <Icon name="pin" size={14} />
+      <span>{status === 'loading' ? 'Checking distance…' : 'Show distance from you'}</span>
     </button>
   )
 }
