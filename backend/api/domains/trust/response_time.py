@@ -159,7 +159,20 @@ def thread_rows_clause(since: datetime):
     # visibility-ok: an existence check on ids and timestamps only, no
     # message content is selected or reaches any user
     opened_before = select(earlier.id).where(
-        earlier.listing_id == m.listing_id,
+        or_(
+            and_(
+                m.listing_id.is_not(None),
+                earlier.listing_id == m.listing_id,
+            ),
+            # A shop's own thread has listing_id NULL: `NULL = NULL` never
+            # matches in SQL, so key that thread on its store instead or
+            # mid-thread follow-ups would be measured as first asks.
+            and_(
+                m.listing_id.is_(None),
+                earlier.listing_id.is_(None),
+                earlier.store_id == m.store_id,
+            ),
+        ),
         earlier.buyer_id == m.buyer_id,
         earlier.created_at < since,
         asks_the_seller(earlier),

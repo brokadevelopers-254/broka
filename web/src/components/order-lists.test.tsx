@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { OrderSummary } from '@/lib/orders'
 import { resetSession } from '@/lib/session-client'
@@ -7,6 +7,8 @@ import { json, SIGNED_IN, stubFetch } from '@/test/fixtures'
 
 import { EnquiryThread } from './EnquiryThread'
 import { OrdersList } from './OrdersList'
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }))
 
 beforeEach(() => resetSession())
 

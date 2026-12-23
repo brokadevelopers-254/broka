@@ -15,11 +15,8 @@ export interface ImageSizes {
 export interface StoreOwner {
   /** Who runs the store. Absent from API versions before "Store details". */
   name?: string | null
-  /** Owner's profile picture (selfie URL/path), when published by the API. */
+  /** Public owner selfie URL from their image asset, when published (never base64). */
   profile_photo?: string | null
-  /** Owner phone/email when explicitly exposed by the API. */
-  phone?: string | null
-  email?: string | null
   verified: boolean
   /**
    * The owner's buyer-review average, 1-5. Null when nobody has reviewed
@@ -59,6 +56,7 @@ export interface Store {
   distance_label?: string | null
   business_email: string | null
   business_email_verified: boolean
+  /** Opt-in public business phone set on the store; null/absent until published. */
   phone?: string | null
   logo: ImageSizes | null
   cover: ImageSizes | null
