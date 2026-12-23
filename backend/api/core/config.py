@@ -449,6 +449,24 @@ class Settings:
         or "Broka Admin <admin@broka.co.ke>"
     ))
 
+    # ── Administrator broadcasts (api/domains/admin_notifications) ──────────
+    # How fast the outbox may hand an administrator's SMS or email broadcast
+    # to the provider, per second, and how many sends may be in flight at
+    # once. Resend allows 10 requests a second for the whole team (every key,
+    # the sign-up codes and Email Reply included), so a broadcast takes at
+    # most 4 of them by default. Raise these after the provider raises your
+    # limit. Each pass spends at most ADMIN_BROADCAST_PASS_SECONDS on
+    # broadcasts after the order texts and chat notifications due, so a big
+    # broadcast never holds those up.
+    admin_broadcast_sms_per_second: float = field(default_factory=lambda: float(
+        os.getenv("ADMIN_BROADCAST_SMS_PER_SECOND", "5")))
+    admin_broadcast_email_per_second: float = field(default_factory=lambda: float(
+        os.getenv("ADMIN_BROADCAST_EMAIL_PER_SECOND", "4")))
+    admin_broadcast_concurrency: int = field(default_factory=lambda: int(
+        os.getenv("ADMIN_BROADCAST_CONCURRENCY", "2")))
+    admin_broadcast_pass_seconds: float = field(default_factory=lambda: float(
+        os.getenv("ADMIN_BROADCAST_PASS_SECONDS", "20")))
+
     @property
     def email_enabled(self) -> bool:
         return bool(self.resend_api_key and self.resend_from)
@@ -1318,6 +1336,17 @@ def validate_startup() -> None:
             "[startup] ⚠  BROKA_ADMIN_EMAIL_FROM is not a single address "
             "(use 'Name <address>' or 'address') — the admin Email Reply "
             "tool will refuse to send."
+        )
+
+    # Every broadcast email carries a one-click unsubscribe link to this
+    # API (List-Unsubscribe). Without a public https address for it there is
+    # no link to give, and the dashboard refuses email broadcasts rather
+    # than send bulk mail nobody can leave.
+    if s.is_production and s.email_enabled and not s.public_api_base_url.startswith("https://"):
+        logger.warning(
+            "[startup] ⚠  PUBLIC_API_BASE_URL is not an https URL — admin "
+            "email broadcasts are refused until it is set (their "
+            "unsubscribe links point at it)."
         )
 
     if s.storefront_api_key and len(s.storefront_api_key) < 32:

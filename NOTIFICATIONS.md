@@ -1669,3 +1669,58 @@ enquiry, a shared phone, nothing read or sent, late commits, old apps, a
 database without the table, bounds), `flutter_app/test/device_sync_recovery_test.dart` (the same from the
 phone, plus the debounce, the server check and its backoff, the display
 rules, and the background job's run).
+
+## Administrator broadcasts: consent, reach and a lane of their own (2026-12-22)
+
+The dashboard's Notifications workspace texts or emails users
+(`api/domains/admin_notifications/`, `/admin/notifications/*`). Its first
+release worked, but would not have survived real use:
+
+- **Offers went to everyone.** Every user is promised that promotional texts
+  are off until they turn them on (`marketing_sms`, the web settings page),
+  and broadcasts ignored it. Each broadcast now has a purpose. An
+  *announcement* reaches every eligible account; a *promotion* reaches only
+  `marketing_sms` (texts) or `marketing_email` (emails, new, also off until a
+  yes) and every promotion text ends with how to stop them. Announcement
+  emails skip anyone who unsubscribed (`announcement_email`, new, on by
+  default). Both are on the web settings page and checked again per message
+  at send time.
+- **No way out of an email.** Every broadcast email now carries a one-click
+  unsubscribe link, in its footer and as RFC 8058 `List-Unsubscribe` headers
+  (Gmail and Yahoo require them of bulk senders; complaints about mail
+  without one would have landed the sign-up codes, on the same domain, in
+  spam). `/notifications/unsubscribe/{token}`: a signed token naming one
+  account and one preference; GET asks, POST turns it off. The link points at
+  `PUBLIC_API_BASE_URL`, and email broadcasts are refused until it is an
+  https address.
+- **Unverified contacts.** Only numbers and addresses proven with a code are
+  used: an unverified address bounces (and bounces get a domain blocked); an
+  unverified number may be someone else's. An SMS announcement can be widened
+  to unverified numbers on purpose; the preview says how many that adds.
+- **Order texts queued behind marketing.** Broadcast rows shared the
+  outbox's 100-per-pass queue with order texts and chat reminders, so a
+  broadcast to every user held them up for hours. `process_due` now leaves
+  broadcast rows alone; the sweep gives broadcasts what is left of each pass
+  (`delivery.run_broadcast_lane`, at most `ADMIN_BROADCAST_PASS_SECONDS`),
+  paced per provider (`ADMIN_BROADCAST_*_PER_SECOND`; Resend allows 10
+  requests a second for the whole team) with a few sends in flight, and
+  comes back within seconds while there is more.
+- **Recounting a broadcast on every delivery** (a GROUP BY over all its rows
+  per send) is gone: the lane counts each broadcast once per pass onto
+  `delivery_stats`, which is also what history shows once the rows are
+  pruned after 90 days.
+- **A Resend 429 failed the email for good**; it now waits as long as Resend
+  asks without spending a try. A sender Resend refuses, a channel that is not
+  configured, or fifty failures without one acceptance stops the broadcast
+  as a whole instead of failing every recipient in turn.
+- **Texts at 2 a.m.** Broadcast texts wait for 07:00 Kenya time unless an
+  announcement is marked urgent; promotions always wait.
+- **Missing pieces**: picking several people (by name, phone or email; a
+  pasted list), a preview of who is reached and why the rest are not,
+  scheduling (an "all users" audience is read when it starts), stopping a
+  broadcast, a test to yourself, personalisation (`{first_name}`), the SMS
+  cost estimate, per-recipient outcomes, and senders with a display name that
+  can be renamed or removed, with each sender domain's Resend status.
+
+Schema revision 27 adds the columns (`init_db` migrations) and the two
+email preferences. `tests/test_admin_notifications.py` covers each rule above.

@@ -25,6 +25,11 @@ message to one address, from BROKA_ADMIN_EMAIL_FROM. It shares RESEND_API_KEY
 and nothing else with the verification codes - not the circuit breaker, not
 the sender, not the Reply-To - so a bad run of admin sends cannot stop a
 verification code from going out.
+
+Broadcast email (send_broadcast_email) is the third path: an administrator's
+broadcast to many users, one message per person, from a sender the caller
+has already resolved to a verified address, always with an unsubscribe
+footer and List-Unsubscribe headers.
 """
 from __future__ import annotations
 
@@ -391,6 +396,9 @@ class AdminEmailResult:
     message_id: Optional[str] = None
     failure: Optional[str] = None
     provider_status: Optional[int] = None
+    # Seconds the provider asked us to wait before the next request (its
+    # Retry-After on a 429), when it said.
+    retry_after: Optional[int] = None
 
 
 ADMIN_EMAIL_NOT_CONFIGURED = "not_configured"      # no key, or no usable sender
@@ -445,7 +453,6 @@ async def send_admin_email(
     subject: str,
     message: str,
     provider_key: Optional[str] = None,
-    sender_override: Optional[tuple[str, str]] = None,
 ) -> AdminEmailResult:
     """Send one admin message through Resend. Never raises for a provider or
     network failure: those come back as an AdminEmailResult.
@@ -459,7 +466,7 @@ async def send_admin_email(
     subject = clean_admin_subject(subject)
     message = clean_admin_message(message)
 
-    sender = sender_override or admin_email_sender()
+    sender = admin_email_sender()
     if not settings.resend_api_key or sender is None:
         logger.error(
             "[admin-email] not configured: set RESEND_API_KEY and a valid "
@@ -479,30 +486,39 @@ async def send_admin_email(
         # mail: spam filters score a mail without one worse.
         "text": text,
     }
+    result = await _post_admin_payload(payload, provider_key)
+    await _record_admin_usage(result)
+    return result
+
+
+async def _post_admin_payload(payload: dict, provider_key: Optional[str]) -> AdminEmailResult:
+    """One POST /emails with the shared admin key. Never raises."""
     headers = {
         "Authorization": f"Bearer {settings.resend_api_key}",
         "Content-Type": "application/json",
     }
     if provider_key:
         headers["Idempotency-Key"] = provider_key
-
     try:
         async with _admin_http_client() as client:
             resp = await client.post(ResendEmail._URL, headers=headers, json=payload)
     except httpx.TimeoutException:
         logger.error("[admin-email] no answer from the provider; outcome unknown")
-        result = AdminEmailResult(ok=False, failure=ADMIN_EMAIL_TIMEOUT)
+        return AdminEmailResult(ok=False, failure=ADMIN_EMAIL_TIMEOUT)
     except httpx.HTTPError as exc:
         logger.error("[admin-email] send failed err=%s", type(exc).__name__)
-        result = AdminEmailResult(ok=False, failure=ADMIN_EMAIL_UNAVAILABLE)
+        return AdminEmailResult(ok=False, failure=ADMIN_EMAIL_UNAVAILABLE)
     except Exception as exc:  # defensive: nothing else may escape with the payload in its frame
         logger.error("[admin-email] unexpected failure err=%s", type(exc).__name__)
-        result = AdminEmailResult(ok=False, failure=ADMIN_EMAIL_UNAVAILABLE)
-    else:
-        result = _read_admin_response(resp)
+        return AdminEmailResult(ok=False, failure=ADMIN_EMAIL_UNAVAILABLE)
+    return _read_admin_response(resp)
 
-    await _record_admin_usage(result)
-    return result
+
+def _retry_after(resp: httpx.Response) -> Optional[int]:
+    raw = (resp.headers.get("retry-after") or "").strip()
+    if not raw.isdigit():
+        return None
+    return min(int(raw), 3600)
 
 
 def _read_admin_response(resp: httpx.Response) -> AdminEmailResult:
@@ -510,7 +526,10 @@ def _read_admin_response(resp: httpx.Response) -> AdminEmailResult:
     if not 200 <= status < 300:
         failure = _classify_admin_status(status)
         logger.error("[admin-email] provider refused status=%s failure=%s", status, failure)
-        return AdminEmailResult(ok=False, failure=failure, provider_status=status)
+        return AdminEmailResult(
+            ok=False, failure=failure, provider_status=status,
+            retry_after=_retry_after(resp) if status == 429 else None,
+        )
 
     try:
         body = resp.json()
@@ -529,7 +548,7 @@ def _read_admin_response(resp: httpx.Response) -> AdminEmailResult:
     return AdminEmailResult(ok=True, message_id=message_id, provider_status=status)
 
 
-async def _record_admin_usage(result: AdminEmailResult) -> None:
+async def _record_admin_usage(result: AdminEmailResult, category: str = "admin_email") -> None:
     """Usage row for the production-cost catalogue, under its own category so
     admin mail is counted apart from verification codes. Never raises."""
     if result.failure == ADMIN_EMAIL_NOT_CONFIGURED:
@@ -542,7 +561,7 @@ async def _record_admin_usage(result: AdminEmailResult) -> None:
             "operation_type": "email.send",
             "status": "success" if result.ok else "failed",
             "quantity": 1,
-            "metadata": {"category": "admin_email"},
+            "metadata": {"category": category},
         }
         if result.ok:
             kwargs["provider_reference"] = result.message_id
@@ -554,8 +573,179 @@ async def _record_admin_usage(result: AdminEmailResult) -> None:
                 estimated_cost_minor=None,
                 cost_basis="unpriced",
                 cost_confidence="unknown",
-                metadata={"category": "admin_email", "failure": result.failure},
+                metadata={"category": category, "failure": result.failure},
             )
         await record_usage(**kwargs)
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("[admin-email] usage record failed: %s", type(exc).__name__)
+
+
+# ── Broadcast email (the dashboard's Notifications workspace) ────────────────
+#
+# One message to one person per call, from a sender the caller has resolved
+# to a verified address (api/domains/admin_notifications/service.py) - this
+# module never picks a sender for a broadcast. Every broadcast email carries
+# a one-click unsubscribe link, both in its footer and as the RFC 8058
+# List-Unsubscribe headers Gmail and Yahoo require of bulk senders. The
+# provider key is per recipient, so a retry after a timeout is answered with
+# the first result instead of a second email.
+
+SENDER_NAME_MAX = 64
+# A From display name: letters, digits, spaces and a few marks that cannot
+# end the header, open a second address (comma, angle brackets, quotes) or
+# start a group (colon, semicolon).
+_SENDER_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .'&()!_-]{0,63}")
+
+
+def clean_sender_name(value: Optional[str]) -> Optional[str]:
+    """The display name, trimmed and single-spaced, or None for none. ValueError
+    for a name that could not sit safely in a From header."""
+    name = " ".join((value or "").split())
+    if not name:
+        return None
+    if len(name) > SENDER_NAME_MAX or not _SENDER_NAME_RE.fullmatch(name):
+        raise ValueError(
+            "Use letters, numbers, spaces and . ' & ( ) ! _ - for the sender name "
+            f"(at most {SENDER_NAME_MAX} characters)"
+        )
+    return name
+
+
+def sender_from_header(address: str, name: Optional[str]) -> str:
+    return f"{name} <{address}>" if name else address
+
+
+def build_broadcast_email(message: str, *, footer_lines: list[str],
+                          unsubscribe_label: str, unsubscribe_url: str) -> tuple[str, str]:
+    """(html, text) for a broadcast: the administrator's plain text as
+    build_admin_email renders it, then a footer saying why the person got
+    it and how to stop. Everything in it is escaped; nothing is markup the
+    administrator supplied."""
+    html, text = build_admin_email(message)
+    text_footer = "\n".join(["", "--", *footer_lines, f"{unsubscribe_label}: {unsubscribe_url}"])
+    html_footer = (
+        '<div style="max-width:560px;margin:0 auto;padding:0 24px 24px;'
+        "font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;"
+        'font-size:12px;line-height:1.6;color:#6b7280;">'
+        '<hr style="border:none;border-top:1px solid #e5e7eb;margin:0 0 12px 0;">'
+        + "".join(f'<p style="margin:0 0 6px 0;">{_escape_html(line)}</p>' for line in footer_lines)
+        + f'<p style="margin:0;"><a href="{_escape_html(unsubscribe_url)}" '
+        f'style="color:#6b7280;text-decoration:underline;">{_escape_html(unsubscribe_label)}</a></p>'
+        "</div>"
+    )
+    html = html.replace("\n</body></html>", f"\n{html_footer}\n</body></html>")
+    return html, f"{text}\n{text_footer}"
+
+
+async def send_broadcast_email(
+    *,
+    to: str,
+    subject: str,
+    message: str,
+    from_header: str,
+    reply_to: str,
+    unsubscribe_url: str,
+    unsubscribe_label: str,
+    footer_lines: list[str],
+    provider_key: Optional[str],
+) -> AdminEmailResult:
+    """Send one broadcast email. Never raises for a provider or network
+    failure. `to`, `subject` and `message` are checked again here."""
+    to = normalize_admin_recipient(to)
+    subject = clean_admin_subject(subject)
+    message = clean_admin_message(message)
+    if not settings.resend_api_key:
+        return AdminEmailResult(ok=False, failure=ADMIN_EMAIL_NOT_CONFIGURED)
+    if not unsubscribe_url.startswith(("https://", "http://")):
+        raise ValueError("a broadcast email needs an absolute unsubscribe URL")
+
+    html, text = build_broadcast_email(
+        message, footer_lines=footer_lines,
+        unsubscribe_label=unsubscribe_label, unsubscribe_url=unsubscribe_url,
+    )
+    payload = {
+        "from": from_header,
+        "to": [to],
+        "reply_to": reply_to,
+        "subject": subject,
+        "html": html,
+        "text": text,
+        "headers": {
+            "List-Unsubscribe": f"<{unsubscribe_url}>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
+    }
+    result = await _post_admin_payload(payload, provider_key)
+    await _record_admin_usage(result, category="admin_broadcast")
+    return result
+
+
+# Which of the sender's domains Resend will send from. Read from Resend's
+# own list of the team's domains; a "sending access" key may not read it,
+# and then the answer is "unknown", never a guess.
+DOMAIN_VERIFIED = "verified"
+DOMAIN_PARTIAL = "partial"
+DOMAIN_PENDING = "pending"
+DOMAIN_FAILED = "failed"
+DOMAIN_NOT_FOUND = "not_found"
+DOMAIN_UNKNOWN = "unknown"
+_DOMAIN_STATUS = {
+    "verified": DOMAIN_VERIFIED,
+    "partially_verified": DOMAIN_PARTIAL,
+    "partially_failed": DOMAIN_PARTIAL,
+    "not_started": DOMAIN_PENDING,
+    "pending": DOMAIN_PENDING,
+    "failed": DOMAIN_FAILED,
+    "temporary_failure": DOMAIN_FAILED,
+}
+_DOMAIN_CACHE_SECONDS = 600
+_domain_cache: dict = {"at": None, "value": None}
+
+
+async def resend_domain_statuses(*, refresh: bool = False) -> Optional[dict[str, str]]:
+    """{domain: status} for the Resend team's domains, or None when Resend
+    cannot be asked (no key, a key without access, no answer). Cached for
+    ten minutes; never raises."""
+    import time
+
+    if not settings.resend_api_key:
+        return None
+    cached_at = _domain_cache["at"]
+    if not refresh and cached_at is not None and time.monotonic() - cached_at < _DOMAIN_CACHE_SECONDS:
+        return _domain_cache["value"]
+    value: Optional[dict[str, str]] = None
+    try:
+        async with _admin_http_client() as client:
+            resp = await client.get(
+                "https://api.resend.com/domains",
+                params={"limit": 100},
+                headers={"Authorization": f"Bearer {settings.resend_api_key}"},
+            )
+        if resp.status_code == 200:
+            body = resp.json()
+            rows = body.get("data") if isinstance(body, dict) else None
+            if isinstance(rows, list):
+                value = {}
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    name = str(row.get("name") or "").strip().lower()
+                    if name:
+                        value[name] = _DOMAIN_STATUS.get(str(row.get("status") or ""), DOMAIN_PENDING)
+        else:
+            logger.info("[admin-email] domain list unavailable status=%s", resp.status_code)
+    except Exception as exc:  # noqa: BLE001 - a status read must never break a page
+        logger.info("[admin-email] domain list failed err=%s", type(exc).__name__)
+        value = None
+    _domain_cache["at"] = time.monotonic()
+    _domain_cache["value"] = value
+    return value
+
+
+def domain_status_for(address: str, statuses: Optional[dict[str, str]]) -> str:
+    """Resend sends from an address only when that exact domain is verified
+    in the team (a subdomain is a domain of its own there)."""
+    if statuses is None:
+        return DOMAIN_UNKNOWN
+    domain = address.rpartition("@")[2].lower()
+    return statuses.get(domain, DOMAIN_NOT_FOUND)

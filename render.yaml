@@ -321,7 +321,17 @@ services:
       - key: MEDIA_PUBLIC_BASE_URL
         sync: false          # The bucket's public URL: custom domain or pub-....r2.dev
       - key: PUBLIC_API_BASE_URL
-        sync: false          # This service's own URL; absolute links for database-stored images
+        sync: false          # This service's own https URL: absolute links for database-stored
+                             # images, and the one-click unsubscribe link every admin broadcast
+                             # email carries (email broadcasts are refused until it is set)
+      - key: ADMIN_BROADCAST_SMS_PER_SECOND
+        value: "5"           # Admin broadcast pace per provider (api/domains/admin_notifications/
+      - key: ADMIN_BROADCAST_EMAIL_PER_SECOND
+        value: "4"           # delivery.py). Resend allows 10 requests/s for the whole team.
+      - key: ADMIN_BROADCAST_CONCURRENCY
+        value: "2"           # Sends in flight at once (each holds a DB connection briefly)
+      - key: ADMIN_BROADCAST_PASS_SECONDS
+        value: "20"          # Time per 30s sweep for broadcasts, after order texts and chat pushes
       - key: STORE_LINK_BASE
         value: https://broka.co.ke/store   # Every store link: https://broka.co.ke/store/<name>
       - key: CLIENT_IP_HEADER

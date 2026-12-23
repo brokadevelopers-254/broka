@@ -295,6 +295,47 @@ describe("the account's updates", () => {
     await waitFor(() => expect(offers.checked).toBe(true))
   })
 
+  it('email announcements are on until turned off and email offers are a yes of their own', async () => {
+    const withEmail = (over: Partial<NotificationSettings['preferences']> = {}) =>
+      settings({
+        marketing_email: { enabled: false, chosen: false, category: 'marketing' },
+        announcement_email: { enabled: true, chosen: false, category: 'announcement' },
+        ...over,
+      })
+    const stub = stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/notifications/feed': json(feed),
+      '/api/stores/notifications/preferences': (c) =>
+        c.method === 'GET'
+          ? json(withEmail())
+          : json(withEmail({ announcement_email: { enabled: false, chosen: true, category: 'announcement' } })),
+    })
+    render(<NotificationCenter />)
+    const panel = await screen.findByTestId('email-preferences')
+    const offers = within(panel).getByRole('switch', { name: 'Offers and news by email' }) as HTMLInputElement
+    const news = within(panel).getByRole('switch', { name: 'Announcements by email' }) as HTMLInputElement
+    expect(offers.checked).toBe(false)
+    expect(news.checked).toBe(true)
+    fireEvent.click(news)
+    await waitFor(() => expect(stub.to('/api/stores/notifications/preferences', 'POST')).toHaveLength(1))
+    expect(stub.to('/api/stores/notifications/preferences', 'POST')[0]!.body).toEqual({
+      announcement_email: false,
+      source: 'settings',
+    })
+    await waitFor(() => expect(news.checked).toBe(false))
+  })
+
+  it('shows no email choices to an API that does not offer them', async () => {
+    stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/notifications/feed': json(feed),
+      '/api/stores/notifications/preferences': json(settings()),
+    })
+    render(<NotificationCenter />)
+    await screen.findByTestId('sms-preferences')
+    expect(screen.queryByTestId('email-preferences')).toBeNull()
+  })
+
   it('"Mark all read" marks only this account\'s updates, then reads them again', async () => {
     const stub = stubFetch({
       '/api/stores/session': json(SIGNED_IN),

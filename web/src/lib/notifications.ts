@@ -9,13 +9,18 @@
 // "delivered": that is only ever said from the provider's delivery report or
 // the browser's own receipt.
 
-export type PreferenceName = 'order_sms' | 'message_reminder_sms' | 'browser_push' | 'marketing_sms'
+export type SmsPreferenceName = 'order_sms' | 'message_reminder_sms' | 'marketing_sms'
+/** BROKA's own emails (an administrator's broadcasts): offers are a yes of
+ *  their own, announcements are on until turned off - every one carries an
+ *  unsubscribe link. An API from before these existed does not send them. */
+export type EmailPreferenceName = 'marketing_email' | 'announcement_email'
+export type PreferenceName = SmsPreferenceName | 'browser_push' | EmailPreferenceName
 
 export interface Preference {
   enabled: boolean
   /** The person's own choice (false: the default applies). */
   chosen: boolean
-  category: 'transactional' | 'marketing'
+  category: 'transactional' | 'marketing' | 'announcement'
 }
 
 export interface BrowserSubscription {
@@ -28,7 +33,7 @@ export interface BrowserSubscription {
 }
 
 export interface NotificationSettings {
-  preferences: Record<PreferenceName, Preference>
+  preferences: Record<SmsPreferenceName | 'browser_push', Preference> & Partial<Record<EmailPreferenceName, Preference>>
   /** The account's number, masked: "+254 7•• ••• 678". */
   phone: string | null
   phone_verified: boolean
@@ -86,5 +91,13 @@ export const PREFERENCE_COPY: Record<Exclude<PreferenceName, 'browser_push'>, { 
   marketing_sms: {
     label: 'Offers and news from BROKA',
     detail: 'Promotional texts. Off unless you turn them on - signing in, ordering or messaging never turns them on.',
+  },
+  marketing_email: {
+    label: 'Offers and news by email',
+    detail: 'Promotional emails from BROKA. Off unless you turn them on, and every one has an unsubscribe link.',
+  },
+  announcement_email: {
+    label: 'Announcements by email',
+    detail: 'News about BROKA itself - new features, changes to how it works, planned downtime. Never about your orders.',
   },
 }

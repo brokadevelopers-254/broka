@@ -60,10 +60,17 @@ class NotificationPreference(Base):
     order_sms = Column(Boolean, nullable=True)
     message_reminder_sms = Column(Boolean, nullable=True)
     browser_push = Column(Boolean, nullable=True)
-    # Marketing texts are a different consent from transactional ones and are
-    # not sent by anything in this pipeline. Kept so the two can never be
-    # merged by accident: only an explicit "yes" sets it.
+    # Marketing texts are a different consent from transactional ones. Only
+    # an administrator's marketing broadcast (api/domains/admin_notifications)
+    # sends one, and only to accounts where this is true. Kept so the two can
+    # never be merged by accident: only an explicit "yes" sets it.
     marketing_sms = Column(Boolean, nullable=False, default=False)
+    # Offers and news by email: the same consent as marketing_sms, for email.
+    # NULL or false: none are sent.
+    marketing_email = Column(Boolean, nullable=True)
+    # BROKA's announcements by email (an administrator's broadcast). On until
+    # the person says no, here or with the unsubscribe link every one carries.
+    announcement_email = Column(Boolean, nullable=True)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
@@ -75,7 +82,7 @@ class NotificationConsentEvent(Base):
     user_id = Column(String, ForeignKey("users.id"), nullable=False)
     preference = Column(String(32), nullable=False)
     value = Column(Boolean, nullable=False)
-    # settings | checkout | messages | browser | system
+    # settings | checkout | messages | browser | system | email_link
     source = Column(String(32), nullable=False)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 

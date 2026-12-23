@@ -400,6 +400,14 @@ admin_email_send_limiter = _make_limiter(
     "admin_email_send", limit=1000 if _settings.is_test else 30, window_seconds=3600)
 admin_notification_send_limiter = _make_limiter(
     "admin_notification_send", limit=1000 if _settings.is_test else 20, window_seconds=3600)
+# An administrator's test sends (POST /admin/notifications/test) and the
+# one-time codes that verify a new sender, each keyed by the administrator.
+# A test is one message to one person: 30 an hour is far past drafting; a
+# sender is added a handful of times a year.
+admin_notification_test_limiter = _make_limiter(
+    "admin_notification_test", limit=1000 if _settings.is_test else 30, window_seconds=3600)
+admin_sender_otp_limiter = _make_limiter(
+    "admin_sender_otp", limit=1000 if _settings.is_test else 6, window_seconds=3600)
 # Report builder previews and runs (api/domains/admin/report_builder.py),
 # keyed by the signed-in administrator. One build reads dozens of aggregates;
 # 60 an hour is far past someone building reports by hand and stops a stuck

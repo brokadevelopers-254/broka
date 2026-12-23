@@ -8,8 +8,14 @@ while it has chosen nothing (api/models/notification.py).
   browser_push          notifications in the browsers this person turned
                         them on in (each browser asks its own permission)
   marketing_sms         promotional texts. Nothing in BROKA's order and
-                        message pipeline sends one; it is here so that the
-                        consent for them can never be read from the others
+                        message pipeline sends one: only an administrator's
+                        marketing broadcast, and only where this is yes. It
+                        is here so that the consent for them can never be
+                        read from the others
+  marketing_email       offers and news by email - the same consent, by email
+  announcement_email    BROKA's announcements by email (an administrator's
+                        broadcast): on until the person says no; every one
+                        carries a one-click unsubscribe link
 
 WHAT CONSENT IS ASSUMED, AND WHAT IS NOT
 ========================================
@@ -20,8 +26,9 @@ each one is about an order they placed or their store received, or a
 conversation they are in - and both are offered as a choice where they
 apply (the checkout, the message box) and on the settings page.
 Browser notifications need the browser's own permission, asked only when
-the person presses the button for it. Marketing is off unless the person
-explicitly turns it on, and is never set by anything else.
+the person presses the button for it. Marketing - by text or by email - is
+off unless the person explicitly turns it on, and is never set by anything
+else. An unsubscribe link can only ever turn something off.
 
 Every change is written to notification_consent_events: which, to what,
 when, and from where.
@@ -44,15 +51,26 @@ ORDER_SMS = "order_sms"
 MESSAGE_REMINDER_SMS = "message_reminder_sms"
 BROWSER_PUSH = "browser_push"
 MARKETING_SMS = "marketing_sms"
-PREFERENCES = (ORDER_SMS, MESSAGE_REMINDER_SMS, BROWSER_PUSH, MARKETING_SMS)
+MARKETING_EMAIL = "marketing_email"
+ANNOUNCEMENT_EMAIL = "announcement_email"
+PREFERENCES = (
+    ORDER_SMS, MESSAGE_REMINDER_SMS, BROWSER_PUSH, MARKETING_SMS,
+    MARKETING_EMAIL, ANNOUNCEMENT_EMAIL,
+)
+# The yes-only consents: never on by default, and only the person's own
+# explicit choice turns them on.
+MARKETING = (MARKETING_SMS, MARKETING_EMAIL)
 
 # While the person has chosen nothing. browser_push "on" reaches only the
 # browsers they turned notifications on in - there is nothing to send to
 # otherwise.
-DEFAULTS = {ORDER_SMS: True, MESSAGE_REMINDER_SMS: True, BROWSER_PUSH: True, MARKETING_SMS: False}
+DEFAULTS = {ORDER_SMS: True, MESSAGE_REMINDER_SMS: True, BROWSER_PUSH: True, MARKETING_SMS: False,
+            MARKETING_EMAIL: False, ANNOUNCEMENT_EMAIL: True}
 CATEGORY = {ORDER_SMS: "transactional", MESSAGE_REMINDER_SMS: "transactional",
-            BROWSER_PUSH: "transactional", MARKETING_SMS: "marketing"}
-SOURCES = ("settings", "checkout", "messages", "browser", "system")
+            BROWSER_PUSH: "transactional", MARKETING_SMS: "marketing",
+            MARKETING_EMAIL: "marketing", ANNOUNCEMENT_EMAIL: "announcement"}
+# email_link: the unsubscribe link in a broadcast email (it only turns off).
+SOURCES = ("settings", "checkout", "messages", "browser", "system", "email_link")
 
 
 def _value(row: Optional[NotificationPreference], name: str) -> Optional[bool]:
@@ -84,6 +102,8 @@ def view(row: Optional[NotificationPreference]) -> dict:
     return {
         name: {
             "enabled": effective_from(row, name),
+            # marketing_sms is never NULL (false until a yes), so only a yes
+            # reads as a choice there.
             "chosen": _value(row, name) is not None if name != MARKETING_SMS
             else bool(row is not None and row.marketing_sms),
             "category": CATEGORY[name],

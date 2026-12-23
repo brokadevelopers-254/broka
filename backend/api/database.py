@@ -2007,7 +2007,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2105,6 +2105,11 @@ SCHEMA_REVISIONS = (
     # that cannot store the store reference.
     (25, "store_owner_reports"),
     (26, "admin_notifications"),
+    # Broadcast purpose, scheduling, cancellation and senders' names (the
+    # ALTERs above), and the email consents they are sent under. A replica
+    # must not queue a marketing email against a database that cannot say
+    # who agreed to one.
+    (27, "admin_broadcast_consent"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2762,6 +2767,30 @@ async def _init_db_impl():
             # Web sign-in codes (OtpPurpose.sign_in). PostgreSQL only.
             _add_enum_value_sql("otppurpose", "sign_in"),
             _add_enum_value_sql("otppurpose", "admin_sender"),
+            # Administrator broadcasts, second release (schema revision 27,
+            # api/models/admin_notification.py). Every broadcast already sent
+            # was an announcement that went out at once with quiet hours
+            # ignored - the defaults below describe them as what they were,
+            # except quiet hours, which only ever hold texts still to come.
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN purpose VARCHAR(16) NOT NULL DEFAULT 'announcement'",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN sender_name VARCHAR(80)",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN scheduled_for TIMESTAMP",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN respect_quiet_hours BOOLEAN NOT NULL DEFAULT TRUE",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN cancelled_at TIMESTAMP",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN cancelled_by_id VARCHAR(36)",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN failure_reason VARCHAR(64)",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN delivery_stats TEXT",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN sms_segments INTEGER",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN estimated_cost_minor INTEGER",
+            "ALTER TABLE admin_notification_broadcasts ADD COLUMN cost_currency VARCHAR(3)",
+            "ALTER TABLE admin_notification_senders ADD COLUMN display_name VARCHAR(80)",
+            "ALTER TABLE admin_notification_senders ADD COLUMN updated_at TIMESTAMP",
+            "ALTER TABLE admin_notification_senders ADD COLUMN revoked_at TIMESTAMP",
+            "ALTER TABLE admin_notification_senders ADD COLUMN revoked_by_id VARCHAR(36)",
+            # Email consent for those broadcasts (notification_preferences):
+            # NULL is "never chosen" - no offers by email, announcements on.
+            "ALTER TABLE notification_preferences ADD COLUMN marketing_email BOOLEAN",
+            "ALTER TABLE notification_preferences ADD COLUMN announcement_email BOOLEAN",
             # Units per deal (Deal.quantity). NULL on every existing deal:
             # each was for one unit.
             "ALTER TABLE deals ADD COLUMN quantity INTEGER",
