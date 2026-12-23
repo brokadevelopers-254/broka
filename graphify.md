@@ -2099,6 +2099,7 @@ Modules:
 - `web/src/lib/order-reads.ts` — Reading an order again while its page is open - and telling "the person looked" apart from "the page refreshed itself".
 - `web/src/lib/orders.ts` — Store orders as the API returns them (backend api/domains/store_orders/), and the words the storefront puts beside them.
 - `web/src/lib/push-client.ts` — Browser notifications on the storefront (the Push API, through the service worker at /store/sw.js - lib/service-worker.ts).
+- `web/src/lib/pwa-install.ts` — Android Chrome's one-tap "Add BROKA to Home Screen" (the beforeinstallprompt event).
 - `web/src/lib/ratings.ts` — The storefront's rating scales, in one place.
 - `web/src/lib/safety.ts` — What the storefront tells a buyer about paying - all of it, here, so it is one file to change when payments come back.
 - `web/src/lib/seller.ts` — A store's own side of the website: its orders and its conversations with customers, as the API gives them to the store's owner (backend api…
