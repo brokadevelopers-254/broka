@@ -61,6 +61,42 @@
   box-shadow: 0 8px 22px -12px rgb(122 92 240 / 0.9);
 }
 
+/* Emerald shield pill in store chat header (matches mobile app Escrow chip).
+   Compositor-safe: no heavy box-shadow or transform transitions over canvas. */
+.escrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 13px;
+  border: 1px solid rgb(52 211 153 / 0.56);
+  border-radius: 999px;
+  background: rgb(16 122 86 / 0.42);
+  color: #5ee9b5;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.escrow:hover,
+.escrow:focus-visible {
+  border-color: rgb(94 233 181 / 0.85);
+  background: rgb(16 142 98 / 0.58);
+  color: #e6fff5;
+  outline: none;
+}
+
+.escrow svg {
+  flex: none;
+  color: #3ee6b5;
+}
+
 /* ── The panel ──────────────────────────────────────────────────────────── */
 
 .scrim {

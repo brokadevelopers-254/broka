@@ -125,8 +125,8 @@ export function ZenoGuide({
   /** What the visitor says to Zeno when the panel first opens. */
   prompt?: string
   label?: string
-  /** 'primary': the full-width call to action; 'inline': a small pill beside a service. */
-  variant?: 'primary' | 'inline'
+  /** 'primary': the full-width call to action; 'inline': a small pill beside a service; 'escrow': emerald shield pill for chat headers. */
+  variant?: 'primary' | 'inline' | 'escrow'
   /** Where the walkthrough's "See escrow services" goes: the list on this page, or the store's. */
   servicesHref?: string
   className?: string
@@ -552,13 +552,22 @@ export function ZenoGuide({
         ref={triggerRef}
         type="button"
         className={
-          variant === 'inline' ? `${styles.inline} ${className ?? ''}` : `button ${styles.trigger} ${className ?? ''}`
+          variant === 'escrow'
+            ? `${styles.escrow} ${className ?? ''}`
+            : variant === 'inline'
+              ? `${styles.inline} ${className ?? ''}`
+              : `button ${styles.trigger} ${className ?? ''}`
         }
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={openGuide}
       >
-        {variant === 'inline' ? (
+        {variant === 'escrow' ? (
+          <>
+            <Icon name="shield" size={14} />
+            <span>{label}</span>
+          </>
+        ) : variant === 'inline' ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={asset('/zeno-icon.png')} alt="" className={styles.inlineZenoIcon} /> {label}

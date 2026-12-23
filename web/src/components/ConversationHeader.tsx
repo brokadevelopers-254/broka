@@ -5,11 +5,12 @@
 // other conversation.
 import Link from 'next/link'
 
-import { accountMessagesPath } from '@/lib/links'
+import { accountMessagesPath, storeDetailsPath } from '@/lib/links'
 
 import { Icon } from './Icon'
 import styles from './messaging.module.css'
 import { StoreAvatar } from './StoreAvatar'
+import { ZenoGuide } from './ZenoGuide'
 
 export interface ChatStore {
   id: string
@@ -41,6 +42,10 @@ export function ConversationHeader({
   product: ChatProduct | null
   back: { href: string; label: string }
 }) {
+  const escrowPrompt = product
+    ? `Help me pay for ${product.name}${product.priceLabel ? ` (${product.priceLabel})` : ''} from ${store.name} with escrow, step by step.`
+    : `Help me pay ${store.name} with escrow, step by step.`
+
   return (
     <div className={styles.chatTop}>
       <header className={styles.chatHead}>
@@ -66,6 +71,14 @@ export function ConversationHeader({
           </Link>
         </div>
       </header>
+      <div className={styles.chatTools} aria-label="Deal tools">
+        <ZenoGuide
+          variant="escrow"
+          label="Escrow"
+          prompt={escrowPrompt}
+          servicesHref={`${storeDetailsPath(store.slug)}#safety-title`}
+        />
+      </div>
       {product && (
         <Link href={product.href} className={styles.productContext} data-testid="chat-product">
           <span className={styles.productThumb} aria-hidden="true">

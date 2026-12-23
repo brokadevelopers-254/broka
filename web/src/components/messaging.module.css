@@ -413,6 +413,20 @@
   font-weight: 650;
 }
 
+.chatTools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+
+@media (max-width: 860px) {
+  .chatTools {
+    padding: 0 12px 9px;
+  }
+}
+
 .productContext {
   display: flex;
   align-items: center;
