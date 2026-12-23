@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.database import get_db
 from api.security import get_current_user
-from .service import MAX_REVIEW_COMMENT, ReviewService
+from .service import MAX_REVIEW_COMMENT, MAX_STORE_REVIEW_COMMENT, ReviewService
 
 router = APIRouter()
 
@@ -27,6 +27,20 @@ class ReviewIn(BaseModel):
     deal_id: str = Field(min_length=1, max_length=100)
     rating: int = Field(ge=1, le=5)
     comment: Optional[str] = Field("", max_length=MAX_REVIEW_COMMENT)
+
+
+class StoreReviewIn(BaseModel):
+    """A review of a store from its details page or chat thread: 1-5 stars and
+    an optional comment up to the storefront form's 1,000 characters. No deal
+    id is accepted from the caller - the service attributes the review to
+    their unreviewed deal with this store or their conversation with it."""
+    rating: int = Field(ge=1, le=5)
+    comment: Optional[str] = Field("", max_length=MAX_STORE_REVIEW_COMMENT)
+
+
+class StoreReviewCreatedOut(BaseModel):
+    id: str
+    message: str
 
 
 class PublicReviewOut(BaseModel):

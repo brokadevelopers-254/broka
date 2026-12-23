@@ -11,6 +11,7 @@ class Navigated extends Error {
   }
 }
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
   notFound: () => {
     throw new Navigated('notFound')
   },
