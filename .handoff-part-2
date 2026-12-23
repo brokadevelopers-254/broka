@@ -1,0 +1,498 @@
++        compact = re.sub(r"[\s\-().]", "", value)
++        if not re.fullmatch(r"\+?\d{9,15}", compact):
++            raise HTTPException(
++                status_code=422,
++                detail="Enter a valid public phone number (9 to 15 digits, optional + country code).",
++            )
++        return compact
++
+     @staticmethod
+     def _business_email(owner, data: dict, current: tuple) -> Optional[tuple]:
+         """(address, verified) to save, or None when the request doesn't
+@@ -1900,6 +1940,47 @@ class StoreService:
+             ids.update(parse_id_list(store.photo_ids))
+         return await load_assets(self.db, ids)
+ 
++    async def _prefetch_owner_photos(self, owners, assets: dict) -> None:
++        """Load owner profile-photo assets for a page in one query, into the
++        shared `assets` map so _owner_photo_url does no per-shop queries."""
++        from api.domains.media.service import load_assets, own_asset_id
++        ids: set[str] = set()
++        for u in owners:
++            if u is None:
++                continue
++            if u.profile_photo_id:
++                ids.add(u.profile_photo_id)
++            legacy_id = own_asset_id(u.profile_photo)
++            if legacy_id:
++                ids.add(legacy_id)
++        missing = ids - set(assets)
++        if missing:
++            assets.update(await load_assets(self.db, missing))
++
++    async def _owner_photo_url(self, owner: Optional[User], assets: dict) -> Optional[str]:
++        """The small public image URL of the owner's selfie (same public
++        CDN/API storage URL pattern as store logos, loadable without auth
++        headers). Never falls back to shipping raw base64 in a store payload:
++        an unconverted selfie is a megabyte on a directory page, and clients
++        already fall back to the store logo or initial on null."""
++        if owner is None:
++            return None
++        from api.domains.media.service import asset_urls, load_assets, own_asset_id
++        candidates: list[str] = []
++        if owner.profile_photo_id:
++            candidates.append(owner.profile_photo_id)
++        legacy_id = own_asset_id(owner.profile_photo)
++        if legacy_id and legacy_id not in candidates:
++            candidates.append(legacy_id)
++        missing = [aid for aid in candidates if aid not in assets]
++        if missing:
++            assets.update(await load_assets(self.db, missing))
++        for aid in candidates:
++            urls = asset_urls(assets.get(aid))
++            if urls and urls.get("thumb"):
++                return urls["thumb"]
++        return None
++
+     async def _owners_for(self, stores) -> dict[str, User]:
+         ids = {s.owner_id for s in stores}
+         if not ids:
+@@ -1911,6 +1992,7 @@ class StoreService:
+     def _owner_facts(
+         owner: Optional[User],
+         review: tuple[int, Optional[float]] = (0, None),
++        photo_url: Optional[str] = None,
+     ) -> Optional[dict]:
+         if owner is None:
+             return None
+@@ -1929,6 +2011,7 @@ class StoreService:
+         review_count, review_avg = review
+         return {
+             "name": (owner.name or "").strip() or None,
++            "profile_photo": photo_url,
+             "verified": bool(owner.is_verified),
+             "rating": round(review_avg, 1) if review_avg is not None else None,
+             "review_count": review_count,
+@@ -1984,6 +2067,7 @@ class StoreService:
+             assets = await self._assets_for([store])
+         if owner is None:
+             owner = await self.db.get(User, store.owner_id)
++        owner_photo = await self._owner_photo_url(owner, assets)
+         if owner_reviews is not None:
+             owner_review = owner_reviews.get(owner.id, (0, None)) if owner else (0, None)
+         elif owner is not None:
+@@ -2113,7 +2197,10 @@ class StoreService:
+                 if owner_view or store.business_email_verified else None
+             ),
+             "business_email_verified": bool(store.business_email_verified),
+-            "owner": self._owner_facts(owner, owner_review),
++            # Opt-in business phone only (Store.public_phone): null until the
++            # owner sets it on the store. Never the owner's account phone.
++            "phone": (getattr(store, "public_phone", None) or None),
++            "owner": self._owner_facts(owner, owner_review, photo_url=owner_photo),
+             "rating": rating_block["rating"],
+             "review_count": rating_block["review_count"],
+             "response_minutes": rating_block["response_minutes"],
+diff --git a/backend/api/domains/trust/response_time.py b/backend/api/domains/trust/response_time.py
+index 862fd97..3d86eb2 100644
+--- a/backend/api/domains/trust/response_time.py
++++ b/backend/api/domains/trust/response_time.py
+@@ -159,7 +159,20 @@ def thread_rows_clause(since: datetime):
+     # visibility-ok: an existence check on ids and timestamps only, no
+     # message content is selected or reaches any user
+     opened_before = select(earlier.id).where(
+-        earlier.listing_id == m.listing_id,
++        or_(
++            and_(
++                m.listing_id.is_not(None),
++                earlier.listing_id == m.listing_id,
++            ),
++            # A shop's own thread has listing_id NULL: `NULL = NULL` never
++            # matches in SQL, so key that thread on its store instead or
++            # mid-thread follow-ups would be measured as first asks.
++            and_(
++                m.listing_id.is_(None),
++                earlier.listing_id.is_(None),
++                earlier.store_id == m.store_id,
++            ),
++        ),
+         earlier.buyer_id == m.buyer_id,
+         earlier.created_at < since,
+         asks_the_seller(earlier),
+diff --git a/backend/api/models/store.py b/backend/api/models/store.py
+index 25f1bfa..77f7b0c 100644
+--- a/backend/api/models/store.py
++++ b/backend/api/models/store.py
+@@ -159,6 +159,11 @@ class Store(Base):
+     # chat and checkout. Kept so existing rows aren't disturbed.
+     official_phone    = Column(String, nullable=True)
+     official_whatsapp = Column(String, nullable=True)
++    # Opt-in public business phone for the storefront Contact card. Only a
++    # number the owner explicitly sets here is published as store.phone -
++    # never the owner's account phone and never legacy official_phone.
++    # NULL = not published; clearing it hides it again.
++    public_phone      = Column(String(20), nullable=True)
+     # The store's business email (API name: business_email). Optional.
+     # business_email_verified says the owner proved they receive mail
+     # there; only a verified address is used to send anything.
+diff --git a/backend/tests/test_deployment_config.py b/backend/tests/test_deployment_config.py
+index dbde3f8..debe1bf 100644
+--- a/backend/tests/test_deployment_config.py
++++ b/backend/tests/test_deployment_config.py
+@@ -160,6 +160,18 @@ class TestRenderConfig:
+         web = [s for s in cfg["services"] if s.get("type") == "web"][0]
+         assert web["dockerfilePath"] == "./backend/Dockerfile"
+ 
++    def test_render_enables_message_reminder_sms_for_web_buyers(self):
++        """Buyers without the Android app rely on SMS when browser push can't
++        reach them. Leaving MESSAGE_REMINDER_SMS_ENABLED at sync:false turns
++        it OFF in production unless STORE_ORDERS_ENABLED is also enabled, so
++        the reply fallback silently never fires for web enquiries."""
++        cfg = yaml.safe_load((REPO_ROOT / "render.yaml").read_text())
++        values = [e for s in cfg["services"] if s.get("type") == "web"
++                  for e in s.get("envVars", [])
++                  if e.get("key") == "MESSAGE_REMINDER_SMS_ENABLED"]
++        assert len(values) == 1, values
++        assert values[0].get("value") == "true" and values[0].get("sync") is not True
++
+     def test_render_does_not_advertise_auto_migrations(self):
+         """The header claimed "Alembic auto-migrations" it never performed.
+ 
+diff --git a/backend/tests/test_store_handoff.py b/backend/tests/test_store_handoff.py
+new file mode 100644
+index 0000000..d0bf4e1
+--- /dev/null
++++ b/backend/tests/test_store_handoff.py
+@@ -0,0 +1,661 @@
++"""Store details & web chat backend handoff contracts (docs/BACKEND_HANDOFF.md).
++
++Covers:
++  1. owner.profile_photo as a public, browser-loadable image URL (never raw
++     base64 on a store payload, and no owner phone/email/id alongside it);
++  2. store.response_minutes measured from this store's listing threads AND
++     its listing-less shop threads, live on GET, null below the sample floor
++     and for threads opened before the window;
++  4. POST /stores/{store_id}/reviews - conversation- or deal-eligible, store
++     attribution on multi-store owners, 401/403/409/422, race-safe duplicate
++     guard, X-Idempotency-Key replay and per-user rate limiting;
++  5. opt-in store public phone: hidden by default, never the owner's personal
++     phone or legacy official_phone, rendered by /store/<slug> only when set;
++  6. physical store location fields (approx_lat/approx_lng public, exact pin
++     owner-only; virtual store publishes no map point).
++"""
++from __future__ import annotations
++
++import asyncio
++import itertools
++import json
++import uuid
++from datetime import datetime, timedelta
++from urllib.parse import urlsplit
++
++import pytest
++import pytest_asyncio
++from httpx import ASGITransport, AsyncClient
++from sqlalchemy import select
++
++from main import app
++from api.core.config import settings
++from api.core.rate_limit import RateLimiter
++from api.database import (
++    AccountType, AsyncSessionLocal, Deal, DealStatus, Listing, NegotiationMessage, Review,
++    SellerTier,
++    User, init_db, reset_engine,
++)
++from api.models.media import MediaAsset, MediaBlob
++from api.models.store import Store
++from api.security import create_access_token
++from api.domains.stores import router as stores_router
++
++_seq = itertools.count(1)
++
++
++@pytest.fixture(scope="module", autouse=True)
++def set_test_db(tmp_path_factory):
++    db_path = tmp_path_factory.mktemp("data") / "test_store_handoff.db"
++    mp = pytest.MonkeyPatch()
++    mp.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_path}")
++    reset_engine()
++    yield
++    mp.undo()
++
++
++@pytest_asyncio.fixture(scope="module", autouse=True)
++async def setup_db():
++    await init_db()
++
++
++@pytest_asyncio.fixture(scope="module")
++async def client():
++    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
++        yield ac
++
++
++def _auth(token: str) -> dict:
++    return {"Authorization": f"Bearer {token}"}
++
++
++async def _user(name: str, *, email: str | None = None, seller: bool = False) -> tuple[str, dict]:
++    async with AsyncSessionLocal() as db:
++        user = User(
++            name=name,
++            phone=f"+25470{next(_seq):07d}"[:13],
++            email=email or f"user{next(_seq)}@private-example.test",
++            password_hash="x",
++            phone_verified=True,
++            account_type=AccountType.buyer_seller if seller else AccountType.buyer,
++            seller_tier=SellerTier.long_term if seller else None,
++        )
++        db.add(user)
++        await db.commit()
++        return user.id, _auth(create_access_token({"sub": user.id}))
++
++
++async def _store(owner_id: str, name: str, *, store_type: str = "physical",
++                 lat: float | None = -1.2921, lng: float | None = 36.8219,
++                 official_phone: str | None = None) -> Store:
++    async with AsyncSessionLocal() as db:
++        store = Store(
++            owner_id=owner_id, name=name,
++            slug=f"shop-{next(_seq)}-{uuid.uuid4().hex[:6]}",
++            category="Electronics", store_type=store_type,
++            lat=lat, lng=lng, official_phone=official_phone,
++            opening_hours='{"monday": {"open": "08:00", "close": "17:00"}}' if store_type == "physical" else None,
++        )
++        db.add(store)
++        await db.commit()
++        await db.refresh(store)
++        return store
++
++
++async def _listing(seller_id: str, store_id: str | None, name: str = "Phone") -> str:
++    async with AsyncSessionLocal() as db:
++        listing = Listing(
++            seller_id=seller_id, name=name, category="Electronics", price=20_000.0,
++            store_id=store_id, lat=-1.28, lng=36.82,
++        )
++        db.add(listing)
++        await db.commit()
++        return listing.id
++
++
++async def _deal(seller_id: str, buyer_id: str, listing_id: str,
++                status: DealStatus = DealStatus.released) -> str:
++    async with AsyncSessionLocal() as db:
++        deal = Deal(
++            listing_id=listing_id, seller_id=seller_id, buyer_id=buyer_id,
++            agreed_price=20_000.0, commission=0, status=status,
++            created_at=datetime.utcnow() - timedelta(days=1),
++        )
++        db.add(deal)
++        await db.commit()
++        return deal.id
++
++
++async def _message(*, buyer_id: str, sender_id: str, role: str,
++                   listing_id: str | None = None, store_id: str | None = None,
++                   at: datetime | None = None, via_ai: bool = False) -> None:
++    async with AsyncSessionLocal() as db:
++        db.add(NegotiationMessage(
++            listing_id=listing_id, store_id=store_id,
++            sender_id=sender_id, role=role,
++            recipient_role=("seller" if role == "buyer" else "buyer") if role != "broker" else "seller",
++            content="message text", buyer_id=buyer_id, via_ai=via_ai, msg_type="text",
++            created_at=at or datetime.utcnow(),
++        ))
++        await db.commit()
++
++
++async def _pair(*, listing_id: str | None, store_id: str | None,
++                buyer_id: str, owner_id: str, minutes: float, start: datetime) -> None:
++    await _message(buyer_id=buyer_id, sender_id=buyer_id, role="buyer",
++                   listing_id=listing_id, store_id=store_id, at=start)
++    await _message(buyer_id=buyer_id, sender_id=owner_id, role="seller",
++                   listing_id=listing_id, store_id=store_id,
++                   at=start + timedelta(minutes=minutes))
++
++
++# ── 1. Owner profile photo ──────────────────────────────────────────────────
++
++
++class TestOwnerProfilePhoto:
++    @pytest.mark.asyncio
++    async def test_profile_photo_is_a_public_image_url_and_no_pii_rides_along(self, client):
++        owner_id, _ = await _user("Jane Wanjiru", email="jane.private@example.test")
++        asset_id = str(uuid.uuid4())
++        key = f"img/{asset_id}/thumb.webp"
++        photo_bytes = b"RIFF\x00\x00\x00\x00WEBPvp8-test-bytes"
++        async with AsyncSessionLocal() as db:
++            db.add(MediaAsset(
++                id=asset_id, owner_id=owner_id, purpose="avatar", storage="db",
++                width=480, height=480, sha256="x",
++                variants=json.dumps({"thumb": {"key": key, "w": 480, "h": 480}}),
++            ))
++            db.add(MediaBlob(key=key, content_type="image/webp", data=photo_bytes))
++            user = await db.get(User, owner_id)
++            user.profile_photo_id = asset_id
++            # Legacy base64 also present: the asset URL must win, not megabytes of base64.
++            user.profile_photo = "/9j/" + "A" * 8000
++            await db.commit()
++        store = await _store(owner_id, "Clanix Photo")
++
++        payload = (await client.get(f"/stores/{store.id}")).json()
++        owner = payload["owner"]
++        photo = owner["profile_photo"]
++        assert isinstance(photo, str) and photo
++        assert not photo.startswith("data:") and len(photo) < 500
++        path = urlsplit(photo).path
++        # Browser without any auth header can load it, same route pattern as logos.
++        res = await client.get(path)
++        assert res.status_code == 200 and res.content == photo_bytes
++        assert "image/webp" in res.headers["content-type"]
++        for forbidden in ("id", "phone", "email"):
++            assert forbidden not in owner
++        assert "jane.private@example.test" not in str(payload)
++
++        # Slug endpoint (used by GET /stores/slug/<slug> on the web) and directory agree.
++        by_slug = (await client.get(f"/stores/slug/{store.slug}")).json()
++        assert by_slug["owner"]["profile_photo"] == photo
++        directory = (await client.get("/stores", params={"limit": 100})).json()
++        listed = next(s for s in directory if s["id"] == store.id)
++        assert listed["owner"]["profile_photo"] == photo
++        # Exact pin never leaves on a public payload; approximate point does.
++        assert "lat" not in payload and "lng" not in payload
++        assert payload["approx_lat"] is not None and payload["approx_lng"] is not None
++
++    @pytest.mark.asyncio
++    async def test_unconverted_base64_or_missing_photo_is_null_not_base64(self, client):
++        owner_id, _ = await _user("Legacy Photo")
++        async with AsyncSessionLocal() as db:
++            u = await db.get(User, owner_id)
++            u.profile_photo = "/9j/" + "B" * 50_000
++            await db.commit()
++        store = await _store(owner_id, "Legacy Photo Shop")
++        payload = (await client.get(f"/stores/{store.id}")).json()
++        assert payload["owner"]["profile_photo"] is None
++        assert len(str(payload)) < 20_000
++
++        bare_owner, _ = await _user("No Photo")
++        bare_store = await _store(bare_owner, "Bare Photo Shop")
++        assert (await client.get(f"/stores/{bare_store.id}")).json()["owner"]["profile_photo"] is None
++
++    @pytest.mark.asyncio
++    async def test_owner_fact_still_has_no_phone_and_allows_owner_view_photo(self, client):
++        owner_id, owner_headers = await _user("Owner View")
++        store = await _store(owner_id, "Owner View Shop")
++        own = (await client.get(f"/stores/{store.id}", headers=owner_headers)).json()
++        assert "profile_photo" in own["owner"]
++        assert "phone" not in own["owner"]
++        # Owner's own exact pin stays available to the owner only.
++        assert own["lat"] == pytest.approx(-1.2921) and own["lng"] == pytest.approx(36.8219)
++
++
++# ── 2. Store response_minutes ───────────────────────────────────────────────
++
++
++class TestStoreResponseMinutes:
++    @pytest.mark.asyncio
++    async def test_shop_threads_are_measured_live_and_beat_stale_cache(self, client):
++        owner_id, _ = await _user("Fast Shop Owner")
++        store = await _store(owner_id, "Fast Shop")
++        base = datetime.utcnow() - timedelta(days=2)
++        # Three listing-less shop threads: 10, 20, 30 minute first replies -> mean 20.0.
++        for i, mins in enumerate((10, 20, 30)):
++            buyer_id, _ = await _user(f"Shop Buyer {i}")
++            await _pair(listing_id=None, store_id=store.id,
++                        buyer_id=buyer_id, owner_id=owner_id, minutes=mins,
++                        start=base + timedelta(hours=i * 5))
++        # Cached rating column deliberately wrong to prove GET is measured now.
++        async with AsyncSessionLocal() as db:
++            row = await db.get(Store, store.id)
++            row.rating = 6.5
++            row.rating_response_minutes = 999.0
++            await db.commit()
++
++        by_id = (await client.get(f"/stores/{store.id}")).json()
++        by_slug = (await client.get(f"/stores/slug/{store.slug}")).json()
++        assert by_id["response_minutes"] == pytest.approx(20.0)
++        assert by_slug["response_minutes"] == pytest.approx(20.0)
++
++    @pytest.mark.asyncio
++    async def test_listing_and_shop_threads_combine_without_crossing_shops(self, client):
++        owner_id, _ = await _user("Mixed Shop Owner")
++        store = await _store(owner_id, "Mixed Shop")
++        other_owner, _ = await _user("Other Shop Owner")
++        other_store = await _store(other_owner, "Other Shop")
++        listing_id = await _listing(owner_id, store.id)
++        base = datetime.utcnow() - timedelta(days=1)
++
++        b1, _ = await _user("Mixed Buyer 1")
++        b2, _ = await _user("Mixed Buyer 2")
++        b3, _ = await _user("Mixed Buyer 3")
++        # Listing thread (15m) + two shop threads (25m, 35m) -> mean 25.0.
++        await _pair(listing_id=listing_id, store_id=None, buyer_id=b1,
++                    owner_id=owner_id, minutes=15, start=base)
++        await _pair(listing_id=None, store_id=store.id, buyer_id=b2,
++                    owner_id=owner_id, minutes=25, start=base + timedelta(hours=2))
++        await _pair(listing_id=None, store_id=store.id, buyer_id=b3,
++                    owner_id=owner_id, minutes=35, start=base + timedelta(hours=4))
++        # Other shop's much slower shop threads must not leak into this store.
++        for i in range(3):
++            ob, _ = await _user(f"Other Shop Buyer {i}")
++            await _pair(listing_id=None, store_id=other_store.id, buyer_id=ob,
++                        owner_id=other_owner, minutes=600, start=base + timedelta(hours=i))
++
++        payload = (await client.get(f"/stores/{store.id}")).json()
++        assert payload["response_minutes"] == pytest.approx(25.0)
++
++    @pytest.mark.asyncio
++    async def test_insufficient_history_and_pre_window_threads_stay_null(self, client):
++        owner_id, _ = await _user("Quiet Shop Owner")
++        store = await _store(owner_id, "Quiet Shop")
++        base = datetime.utcnow() - timedelta(days=1)
++        for i in range(2):  # only 2 threads < MIN_OBSERVATIONS (3)
++            b, _ = await _user(f"Quiet Buyer {i}")
++            await _pair(listing_id=None, store_id=store.id, buyer_id=b,
++                        owner_id=owner_id, minutes=5, start=base)
++        assert (await client.get(f"/stores/{store.id}")).json()["response_minutes"] is None
++
++        # A thread opened before the 30-day window must not count its later
++        # follow-up as a first ask (NULL listing_id keying of opened_before).
++        old_store = await _store(owner_id, "Old Thread Shop")
++        b_old, _ = await _user("Old Thread Buyer")
++        old_start = datetime.utcnow() - timedelta(days=40)
++        await _pair(listing_id=None, store_id=old_store.id, buyer_id=b_old,
++                    owner_id=owner_id, minutes=30, start=old_start)
++        # Follow-up inside window from same thread before any new shop thread:
++        # first pair's seller already replied, so add a fresh buyer whose
++        # first ask predates the window and who is NOT answered early.
++        b_pre, _ = await _user("Pre Window Buyer")
++        t0 = datetime.utcnow() - timedelta(days=35)
++        await _message(buyer_id=b_pre, sender_id=b_pre, role="buyer",
++                       store_id=old_store.id, at=t0)
++        await _message(buyer_id=b_pre, sender_id=b_pre, role="buyer",
++                       store_id=old_store.id, at=datetime.utcnow() - timedelta(hours=2))
++        await _message(buyer_id=b_pre, sender_id=owner_id, role="seller",
++                       store_id=old_store.id, at=datetime.utcnow() - timedelta(hours=1, minutes=50))
++        # Three pre-window-opened threads with in-window follow-ups: none may count.
++        for i in range(3):
++            bx, _ = await _user(f"Pre Window Extra {i}")
++            tx = datetime.utcnow() - timedelta(days=32)
++            await _message(buyer_id=bx, sender_id=bx, role="buyer", store_id=store.id, at=tx)
++            await _message(buyer_id=bx, sender_id=bx, role="buyer",
++                           store_id=store.id, at=datetime.utcnow() - timedelta(hours=3))
++            await _message(buyer_id=bx, sender_id=owner_id, role="seller",
++                           store_id=store.id, at=datetime.utcnow() - timedelta(hours=2, minutes=50))
++        # Add a 3rd in-window thread to the first store so it becomes measurable;
++        # pre-window threads must still be excluded (mean stays 5.0 from 3 fast threads).
++        b3, _ = await _user("Quiet Buyer 2")
++        await _pair(listing_id=None, store_id=store.id, buyer_id=b3,
++                    owner_id=owner_id, minutes=5, start=base)
++        payload = (await client.get(f"/stores/{store.id}")).json()
++        assert payload["response_minutes"] == pytest.approx(5.0)
++        # Unanswered/unmeasured new store with only pre-window threads has null.
++        pre_only = await _store(owner_id, "Pre Window Only Shop")
++        for i in range(3):
++            bp, _ = await _user(f"Pre Only Buyer {i}")
++            tp = datetime.utcnow() - timedelta(days=33)
++            await _message(buyer_id=bp, sender_id=bp, role="buyer", store_id=pre_only.id, at=tp)
