@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, Optional
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.database import Listing, NegotiationMessage, Review
@@ -184,38 +184,53 @@ async def store_response_minutes(
 ) -> Dict[str, float]:
     """Store id -> average reply minutes over the rolling window.
 
+    Covers BOTH kinds of store conversation: threads about a listing this
+    shop sells (Listing.store_id) and the shop's own listing-less thread
+    with a buyer (NegotiationMessage.store_id with listing_id NULL) - the
+    exact threads a web buyer opens from /store/<slug>/messages. Buyers
+    chatting on a listing-less store thread used to be invisible here.
+
     One query for every store (or the given ids), ordered so the pure walk
-    can process one thread at a time. Threads are keyed by (listing, buyer)
-    and the first column is the STORE id, so a seller who answers a second
-    shop's buyers slowly cannot make this shop look slow, or vice versa.
+    can process one thread at a time. Each thread key in column two is its
+    listing_id, or its store_id for a listing-less shop thread (both UUIDs),
+    so a seller who answers a second shop's buyers slowly cannot make this
+    shop look slow, or vice versa.
     """
     since = datetime.utcnow() - timedelta(days=WINDOW_DAYS)
+    owner_store_id = func.coalesce(Listing.store_id, NegotiationMessage.store_id)
+    thread_key = func.coalesce(NegotiationMessage.listing_id, NegotiationMessage.store_id)
     q = (
         select(
-            Listing.store_id,
-            NegotiationMessage.listing_id,
+            owner_store_id,
+            thread_key,
             NegotiationMessage.buyer_id,
             NegotiationMessage.role,
             NegotiationMessage.recipient_role,
             NegotiationMessage.created_at,
         )
-        .join(Listing, Listing.id == NegotiationMessage.listing_id)
+        .outerjoin(Listing, Listing.id == NegotiationMessage.listing_id)
         .where(
-            Listing.store_id.is_not(None),
+            or_(
+                Listing.store_id.is_not(None),
+                and_(
+                    NegotiationMessage.listing_id.is_(None),
+                    NegotiationMessage.store_id.is_not(None),
+                ),
+            ),
             # The seller record's rule, word for word: one wait per
             # conversation, from its first message to the shop's answer.
             thread_rows_clause(since),
         )
         .order_by(
-            Listing.store_id,
-            NegotiationMessage.listing_id,
+            owner_store_id,
+            thread_key,
             NegotiationMessage.buyer_id,
             NegotiationMessage.created_at,
         )
     )
     ids = [i for i in (store_ids or []) if i]
     if ids:
-        q = q.where(Listing.store_id.in_(ids))
+        q = q.where(owner_store_id.in_(ids))
     rows = (await db.execute(q)).all()
     if not rows:
         return {}
