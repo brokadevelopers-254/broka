@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 
 import { newKey, webFetch } from '@/lib/web-api'
 
+import { Icon } from './Icon'
 import styles from './store-owner-report.module.css'
 
 const CATEGORIES = [
@@ -93,7 +94,8 @@ export function StoreOwnerReport({ storeId, storeName }: { storeId: string; stor
   return (
     <>
       <button type="button" className={styles.reportButton} onClick={() => setOpen(true)}>
-        Report store owner
+        <Icon name="alert" size={16} />
+        <span>Report store owner</span>
       </button>
       {open && (
         <div className={styles.scrim} onClick={close}>

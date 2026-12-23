@@ -1,20 +1,28 @@
 .reportButton {
   margin-top: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-mid, #8a9bbf);
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(244, 63, 94, 0.42);
+  border-radius: 14px;
+  background: rgba(244, 63, 94, 0.12);
+  color: #fecdd3;
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 11px 16px;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
 
 .reportButton:hover,
 .reportButton:focus-visible {
-  border-color: rgba(139, 92, 246, 0.55);
-  color: var(--text-high, #e3d9f7);
+  border-color: rgba(244, 63, 94, 0.7);
+  background: rgba(244, 63, 94, 0.2);
+  color: #fff1f2;
+  transform: translateY(-1px);
   outline: none;
 }
 

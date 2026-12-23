@@ -8,8 +8,13 @@
 //
 // Its own page (/store/<name>/about), linked from "More details" under the
 // store's name, so the store's home is left to its products.
+import Link from 'next/link'
+
+import { filtersQuery } from '@/lib/catalogue'
 import { monthYearOf, placeLine, plural, yearOf } from '@/lib/format'
-import { asset, storeDetailsPath } from '@/lib/links'
+import { resolveImage } from '@/lib/images'
+import { asset, storeDetailsPath, storeShopPath } from '@/lib/links'
+import { API_URL } from '@/lib/server-config'
 import {
   buyerStars,
   replyTimeLabel,
@@ -47,6 +52,7 @@ export function StoreDetails({
   const { store } = view
   const owner = store.owner
   const ownerName = owner?.name?.trim() || `The owner of ${store.name}`
+  const ownerPhoto = resolveImage(owner?.profile_photo ?? null, API_URL)
   const deals = owner?.completed_deals ?? 0
   // Buyer reviews, not deals, make a seller average. A seller can finish
   // many deals and still have been rated by nobody; the legacy 5.0 account
@@ -158,12 +164,18 @@ export function StoreDetails({
               <Icon name="pin" size={16} /> {area}
             </p>
             {landmark && <p className={styles.strongLine}>{landmark}</p>}
-            <StoreDistance
-              lat={store.lat}
-              lng={store.lng}
-              className={`${styles.mutedLine} ${styles.iconLine}`}
-              buttonClassName={styles.detailsAction}
-            />
+            {store.distance_label ? (
+              <p className={`${styles.mutedLine} ${styles.iconLine}`} data-testid="store-distance">
+                <Icon name="pin" size={14} /> {store.distance_label}
+              </p>
+            ) : (
+              <StoreDistance
+                lat={store.lat ?? store.approx_lat}
+                lng={store.lng ?? store.approx_lng}
+                className={`${styles.mutedLine} ${styles.iconLine}`}
+                buttonClassName={styles.detailsAction}
+              />
+            )}
             {mapQuery && mapQuery !== store.country && (
               <a
                 className={styles.detailsAction}
@@ -181,6 +193,27 @@ export function StoreDetails({
       {/* Two columns on a wide screen - the store's record and reviews, and
           beside them where it is, when it opens and how to buy safely - one
           after the other on a phone, in the same order as before. */}
+      {view.sellCategories.length > 0 && (
+        <section aria-labelledby="categories-title">
+          <h2 id="categories-title" className={styles.detailsLabel}>
+            Categories
+          </h2>
+          <div className={`card ${styles.detailsCard}`}>
+            <div className={styles.categoryChips}>
+              {view.sellCategories.map((cat) => (
+                <Link
+                  key={cat}
+                  href={`${storeShopPath(store.slug)}${filtersQuery({ q: '', category: cat, subcategoryId: null, sort: 'featured', condition: null, price: null })}`}
+                  className={styles.categoryChip}
+                >
+                  {cat}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       <div className={styles.detailsColumns}>
         <div className={styles.detailsMain}>
           {store.rating != null && (
@@ -226,9 +259,16 @@ export function StoreDetails({
             </h2>
             <div className={`card ${styles.detailsCard}`}>
               <div className={styles.owner}>
-                <span className={styles.ownerAvatar} aria-hidden="true">
-                  {(Array.from(ownerName)[0] ?? '?').toUpperCase()}
-                </span>
+                {ownerPhoto ? (
+                  <span className={styles.ownerAvatar}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={ownerPhoto} alt={ownerName} className={styles.ownerAvatarImg} />
+                  </span>
+                ) : (
+                  <span className={styles.ownerAvatar} aria-hidden="true">
+                    {(Array.from(ownerName)[0] ?? '?').toUpperCase()}
+                  </span>
+                )}
                 <div>
                   <p className={styles.ownerName}>{ownerName}</p>
                   {owner?.verified ? (
