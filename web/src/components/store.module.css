@@ -1612,19 +1612,16 @@
   gap: 8px;
   padding: 11px 16px;
   border-radius: 14px;
-  border: 1px solid rgb(255 255 255 / 0.16);
-  background: var(--cta);
+  border: 1px solid rgb(139 117 255 / 0.55);
+  background-color: #6b52e8;
   color: #ffffff;
   font-size: 14px;
   font-weight: 650;
   text-decoration: none;
-  box-shadow: 0 8px 22px rgb(93 97 234 / 0.3);
-  transition: transform 140ms ease, box-shadow 140ms ease;
 }
 
 .categoriesHomeButton:hover,
 .categoriesHomeButton:focus-visible {
-  transform: translateY(-1px);
-  box-shadow: 0 12px 26px rgb(93 97 234 / 0.42);
+  background-color: #7c65f0;
   outline: none;
 }
