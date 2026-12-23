@@ -47,6 +47,7 @@ import { MessageHistory, type ShownMessage } from './MessageHistory'
 import styles from './messaging.module.css'
 import { NotificationOptIn } from './NotificationOptIn'
 import { SignInPanel } from './SignInPanel'
+import { StoreReviewForm } from './StoreReviewForm'
 
 const POLL_MS = 20_000
 /** Within this of the newest message, the view keeps following new ones. */
@@ -575,12 +576,22 @@ export function EnquiryThread({
             Couldn&apos;t check for new messages just now - trying again shortly.
           </p>
         )}
-        {/* Once the buyer has written: the offer to hear about the reply with
-            the page closed. Only ever on a press (NotificationOptIn). */}
+        {/* Once the buyer has written: invite them to review the store (as in
+            the BROKA app chat), and offer browser notifications for replies. */}
         {!asStore && shown.some((m) => m.role === 'buyer') && (
-          <div className={styles.threadOptIn}>
-            <NotificationOptIn context="messages" />
-          </div>
+          <>
+            <div className={styles.threadReview}>
+              <StoreReviewForm
+                storeId={storeId}
+                storeName={storeName}
+                label={`You can review ${storeName}`}
+                variant="inline"
+              />
+            </div>
+            <div className={styles.threadOptIn}>
+              <NotificationOptIn context="messages" />
+            </div>
+          </>
         )}
         <div ref={endRef} className={styles.end} aria-hidden="true" />
       </div>

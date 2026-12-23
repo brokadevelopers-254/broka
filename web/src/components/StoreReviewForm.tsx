@@ -9,7 +9,17 @@ import styles from './store-review-form.module.css'
 
 const STAR_VALUES = [1, 2, 3, 4, 5] as const
 
-export function StoreReviewForm({ storeId, storeName }: { storeId: string; storeName: string }) {
+export function StoreReviewForm({
+  storeId,
+  storeName,
+  label = 'Write a review',
+  variant = 'default',
+}: {
+  storeId: string
+  storeName: string
+  label?: string
+  variant?: 'default' | 'inline'
+}) {
   const [open, setOpen] = useState(false)
   const [rating, setRating] = useState<number>(0)
   const [comment, setComment] = useState('')
@@ -79,9 +89,13 @@ export function StoreReviewForm({ storeId, storeName }: { storeId: string; store
 
   return (
     <>
-      <button type="button" className={styles.trigger} onClick={() => setOpen(true)}>
-        <Icon name="star" size={16} />
-        <span>Write a review</span>
+      <button
+        type="button"
+        className={variant === 'inline' ? styles.triggerInline : styles.trigger}
+        onClick={() => setOpen(true)}
+      >
+        <Icon name="star" size={variant === 'inline' ? 15 : 16} />
+        <span>{label}</span>
       </button>
       {open && (
         <div className={styles.scrim} onClick={close}>

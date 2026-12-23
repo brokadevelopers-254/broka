@@ -306,6 +306,19 @@ describe('reading a conversation', () => {
     const steps = screen.getAllByTestId('order-step')
     expect(steps.map((s) => s.querySelector('a')!.getAttribute('href'))).toEqual(['/store/orders/o1', '/store/orders/o1'])
   })
+
+  it('invites a buyer who has messaged the store to review it right inside the chat', async () => {
+    stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      [THREAD]: json({
+        messages: [message('m1', 'buyer', 'Is it in stock?', 0)],
+      }),
+    })
+    render(<EnquiryThread storeId="s1" storeName="Clanix" />)
+    const prompt = await screen.findByRole('button', { name: 'You can review Clanix' })
+    fireEvent.click(prompt)
+    expect(screen.getByRole('dialog', { name: 'Review Clanix' })).toBeTruthy()
+  })
 })
 
 describe("the buyer's messages from every store", () => {

@@ -25,6 +25,37 @@
   outline: none;
 }
 
+.triggerInline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: rgb(206 212 235 / 0.88);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  padding: 7px 14px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.triggerInline svg {
+  color: var(--violet, #8b75ff);
+  flex: none;
+}
+
+.triggerInline:hover,
+.triggerInline:focus-visible {
+  border-color: rgb(139 117 255 / 0.34);
+  background: rgb(139 117 255 / 0.12);
+  color: var(--text-high, #f6f7ff);
+  outline: none;
+}
+
 .scrim {
   align-items: center;
   background: rgb(3 4 10 / 0.8);

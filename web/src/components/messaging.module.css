@@ -513,8 +513,14 @@
 }
 
 /* The offer of browser notifications, under the buyer's messages. */
+.threadReview {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0 4px;
+}
+
 .threadOptIn {
-  margin: 16px 0 4px;
+  margin: 10px 0 4px;
 }
 
 .threadOptIn:empty {
