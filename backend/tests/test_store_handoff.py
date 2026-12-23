@@ -414,6 +414,26 @@ class TestStoreReviewSubmission:
         assert (await client.get(f"/stores/{store.id}/reviews")).json()["summary"]["count"] == 1
 
     @pytest.mark.asyncio
+    async def test_deal_attributed_store_review_keeps_the_storefront_length_limit(self, client):
+        # The store form allows 1,000 characters; a deal-attributed review
+        # goes through submit_review, whose POST /reviews/ contract is 500.
+        # The store endpoint must not silently apply the lower limit.
+        owner_id, _ = await _user("Long Deal Owner")
+        store = await _store(owner_id, "Long Deal Store")
+        listing_id = await _listing(owner_id, store.id)
+        buyer_id, headers = await _user("Long Deal Buyer")
+        deal_id = await _deal(owner_id, buyer_id, listing_id, status=DealStatus.released)
+        comment = "d" * 900
+
+        res = await client.post(f"/stores/{store.id}/reviews", headers=headers,
+                                json={"rating": 5, "comment": comment})
+        assert res.status_code == 201, res.text
+        async with AsyncSessionLocal() as db:
+            row = (await db.execute(select(Review).where(Review.id == res.json()["id"]))).scalar_one()
+            assert row.deal_id == deal_id and row.store_id == store.id
+            assert len(row.comment) == 900
+
+    @pytest.mark.asyncio
     async def test_ineligible_and_owner_and_wrong_store_conversation_get_403(self, client):
         owner_id, _ = await _user("Eligible Check Owner")
         store = await _store(owner_id, "Eligible Shop")

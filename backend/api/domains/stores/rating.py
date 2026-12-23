@@ -485,7 +485,9 @@ async def backfill_store_ratings() -> int:
         return await refresh_all_store_ratings(db)
 
 
-async def rating_payload(db: AsyncSession, store: Store, *, owner_view: bool = False) -> dict:
+async def rating_payload(
+    db: AsyncSession, store: Store, *, owner_view: bool = False, live: bool = False,
+) -> dict:
     """The rating block for a store payload.
 
     Read straight from the store's stored columns: the directory renders a
@@ -498,9 +500,14 @@ async def rating_payload(db: AsyncSession, store: Store, *, owner_view: bool = F
     `breakdown` is added for the owner only: it is their to-do list. The
     public payload carries the number, the review count and the response
     time - the facts a buyer needs to judge the shop.
+
+    `live=True` forces a fresh measurement for a single-store read
+    (GET /stores/{id}, GET /stores/slug/{slug}): the stored column is at
+    most a day old, and a shop that started answering buyers this morning
+    should not still show yesterday's reply time.
     """
     rating: Optional[StoreRating] = None
-    if store.rating is not None:
+    if store.rating is not None and not live:
         rating = StoreRating(
             rating=round(float(store.rating), 2),
             review_component=round(float(store.rating_review_component or 0.0), 4),

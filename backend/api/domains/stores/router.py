@@ -11,6 +11,7 @@ a sign-in wall.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
 from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -24,11 +25,14 @@ from api.core.idempotency import IdempotencyResult, idempotency_guard
 from api.core.rate_limit import (
     feedback_submit_limiter, marketing_event_limiter, marketing_generation_limiter,
     marketing_sidekick_limiter, otp_request_limiter, otp_verify_limiter,
-    store_counter_limiter, store_name_check_limiter, stk_limiter,
+    review_submit_limiter, store_counter_limiter, store_name_check_limiter, stk_limiter,
 )
 from api.database import OtpPurpose, get_db
 from api.domains.feedback.router import raise_complaint_alert
-from api.domains.reviews.router import PublicReviewOut, ReviewSummaryOut
+from api.domains.reviews.router import (
+    PublicReviewOut, ReviewSummaryOut, StoreReviewCreatedOut, StoreReviewIn,
+)
+from api.domains.reviews.service import ReviewService
 from api.models.feedback import UserFeedback
 from api.models.store import Store
 from api.security import get_current_user, get_current_user_optional
@@ -42,6 +46,26 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _MAX_PAGE_SIZE = 100
+
+
+def _normalize_public_phone(value: Optional[str]) -> Optional[str]:
+    """Opt-in storefront phone: optional leading + and 9-15 digits.
+
+    Spaces, dashes, dots and parentheses are formatting the owner typed, so
+    they are stripped; anything that is not digits or a leading + is refused
+    (422) rather than saved as a unusable number the storefront would print.
+    Empty/None clears the published number.
+    """
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    plus = raw.startswith("+")
+    digits = re.sub(r"[\s\-().]", "", raw[1:] if plus else raw)
+    if not digits.isdigit() or not (9 <= len(digits) <= 15):
+        raise ValueError("Enter a phone number with 9 to 15 digits, e.g. +254 700 123 456")
+    return ("+" if plus else "") + digits
 
 
 class ReviewableDealOut(BaseModel):
@@ -136,6 +160,9 @@ class StoreIn(BaseModel):
     # email.
     business_email: Optional[str] = None
     business_email_token: Optional[str] = None
+    # Opt-in public business phone for the storefront Contact card. Only
+    # what the owner sets here is published; legacy official_phone is not.
+    public_phone: Optional[str] = None
     # Image assets from POST /media/images: purposes store_logo,
     # store_cover and store_photo.
     logo_id: Optional[str] = None
@@ -148,6 +175,11 @@ class StoreIn(BaseModel):
     official_email: Optional[str] = None
     logo_url: Optional[str] = None
     photos: Optional[List[str]] = None
+
+    @field_validator("public_phone")
+    @classmethod
+    def _validate_public_phone(cls, value: Optional[str]) -> Optional[str]:
+        return _normalize_public_phone(value)
 
 
 class StorePatch(BaseModel):
@@ -180,6 +212,13 @@ class StorePatch(BaseModel):
     # (Store.accepting_orders), and what buyers are told meanwhile.
     accepting_orders: Optional[bool] = None
     orders_pause_note: Optional[str] = Field(default=None, max_length=160)
+    # Opt-in public business phone; null/"" clears it (omitted keeps it).
+    public_phone: Optional[str] = None
+
+    @field_validator("public_phone")
+    @classmethod
+    def _validate_public_phone(cls, value: Optional[str]) -> Optional[str]:
+        return _normalize_public_phone(value)
 
 
 class StoreStatusIn(BaseModel):
@@ -776,6 +815,35 @@ async def get_store_reviews(
         store_id, limit=limit, offset=offset,
         viewer_id=current_user["id"] if current_user else None,
     )
+
+
+@router.post("/{store_id}/reviews", status_code=201, response_model=StoreReviewCreatedOut)
+async def submit_store_review(
+    store_id: str,
+    body: StoreReviewIn,
+    current_user: dict = Depends(get_current_user),
+    idempotency: IdempotencyResult = Depends(idempotency_guard),
+    db: AsyncSession = Depends(get_db),
+):
+    """A buyer reviews this store from its details page or chat thread.
+
+    Eligibility, duplicate protection and store attribution live in
+    ReviewService.submit_store_review; this route keys the rate limit on
+    the signed-in buyer (never the body) and replays a stored response for
+    a retried X-Idempotency-Key.
+    """
+    if idempotency.cached:
+        return idempotency.response
+    await review_submit_limiter.check_and_record(f"user:{current_user['id']}")
+    created = await ReviewService(db).submit_store_review(
+        store_id, current_user["id"], body.rating, body.comment or "",
+    )
+    result = {
+        "id": created["id"],
+        "message": "Thanks — your review has been submitted.",
+    }
+    await idempotency.store(result)
+    return result
 
 
 @router.post("/{store_id}/visit", status_code=202)

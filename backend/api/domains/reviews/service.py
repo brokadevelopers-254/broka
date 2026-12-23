@@ -100,14 +100,16 @@ class ReviewService:
         reviewer_id: str,
         rating: int,
         comment: str = "",
+        *,
+        max_comment: int = MAX_REVIEW_COMMENT,
     ) -> dict:
         if not (1 <= rating <= 5):
             raise HTTPException(status_code=400, detail="Rating must be between 1 and 5")
         text = (comment or "").strip()
-        if len(text) > MAX_REVIEW_COMMENT:
+        if len(text) > max_comment:
             raise HTTPException(
                 status_code=400,
-                detail=f"A review comment can be at most {MAX_REVIEW_COMMENT} characters",
+                detail=f"A review comment can be at most {max_comment} characters",
             )
         if deal_id.startswith(CHAT_REVIEW_PREFIX):
             return await self._submit_conversation_review(
@@ -259,6 +261,7 @@ class ReviewService:
             return await self.submit_review(
                 deal_id=unreviewed[0]["deal_id"], reviewer_id=reviewer_id,
                 rating=rating, comment=text,
+                max_comment=MAX_STORE_REVIEW_COMMENT,
             )
 
         # Only now that no unreviewed deal is left, refuse a repeat on this
