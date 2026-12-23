@@ -19,10 +19,13 @@ message from the buyer was enough, so any account could say "hi" and post
 a comment: the random review the deal rule was there to stop. A seller who
 never answered has not dealt with that buyer.
 
-A conversation review names no deal and no store (reviews.deal_id and
-store_id NULL). It is about the person; it is the shop's too only when the
-seller runs exactly one live store (stores/review_scope.py), which is why
-a store's page offers one only then.
+A conversation review through POST /reviews/ names no deal and no store
+(reviews.deal_id and store_id NULL). It is about the person; it is the shop's
+too only when the seller runs exactly one live store (stores/review_scope.py).
+A review posted to a specific store's own endpoint (POST /stores/{id}/reviews,
+submit_store_review) instead names that store explicitly in reviews.store_id,
+so it belongs to the shop the buyer actually talked to or bought from even
+when the owner runs several shops.
 
 WHY NOT "COMPLETED": BROKA holds no money while buyers pay sellers
 directly, so a deal never reaches released here and requiring it meant
@@ -47,7 +50,7 @@ import logging
 from datetime import datetime
 from typing import Optional
 from fastapi import HTTPException
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -80,6 +83,11 @@ CONVERSATION = "conversation"
 # never cut: the buyer wrote those words, and saving half of them would
 # publish a sentence they did not write.
 MAX_REVIEW_COMMENT = 500
+
+# The storefront's store review form allows up to 1,000 characters. Kept
+# separate from MAX_REVIEW_COMMENT: 500 is the tested contract of POST
+# /reviews/ and of installed app builds, which still enforce it on theirs.
+MAX_STORE_REVIEW_COMMENT = 1000
 
 
 class ReviewService:
@@ -198,6 +206,142 @@ class ReviewService:
             rating=rating,
             comment=text,
         ), duplicate="You have already reviewed this seller")
+
+    async def submit_store_review(
+        self,
+        store_id: str,
+        reviewer_id: str,
+        rating: int,
+        comment: str = "",
+    ) -> dict:
+        """A review of one store from its storefront details page or chat prompt.
+
+        A buyer with an unreviewed deal made through THIS store reviews that
+        deal (the row names deal_id and store_id, one review per deal, as on
+        POST /reviews/). A buyer with no unreviewed deal can review from a
+        real conversation with THIS store - its shop-wide thread or a thread
+        about one of its products where they wrote and the owner answered -
+        and that row carries store_id explicitly so it lands on the shop they
+        actually dealt with even when the owner runs several stores.
+
+        Duplicate rules held by the database as well as the pre-checks:
+          * one review per deal per buyer (uq_reviews_deal_reviewer);
+          * one review without a deal per seller per buyer
+            (uq_reviews_seller_reviewer_nodeal);
+          * once any review of theirs names this store, a further store-form
+            review is refused (409) rather than letting one buyer count twice
+            on the same shop's average.
+        """
+        if not (1 <= rating <= 5):
+            raise HTTPException(status_code=400, detail="Rating must be between 1 and 5")
+        text = (comment or "").strip()
+        if len(text) > MAX_STORE_REVIEW_COMMENT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"A review comment can be at most {MAX_STORE_REVIEW_COMMENT} characters",
+            )
+        store = (await self.db.execute(
+            select(Store).where(Store.id == store_id, Store.deleted_at.is_(None))
+        )).scalar_one_or_none()
+        if store is None or not store.owner_id:
+            raise HTTPException(status_code=404, detail="Store not found")
+        if store.owner_id == reviewer_id:
+            raise HTTPException(status_code=403, detail="You can't review your own store")
+
+        unreviewed = [
+            d for d in await self._reviewable_deals(
+                reviewer_id, seller_id=store.owner_id, store_id=store.id)
+            if not d["already_reviewed"]
+        ]
+        if unreviewed:
+            # Reuse the deal review path: it re-checks status, buyer, seller
+            # and listing->store attribution, and refreshes both ratings.
+            return await self.submit_review(
+                deal_id=unreviewed[0]["deal_id"], reviewer_id=reviewer_id,
+                rating=rating, comment=text,
+            )
+
+        # Only now that no unreviewed deal is left, refuse a repeat on this
+        # store or a second no-deal review of the same seller.
+        already_on_store = (await self.db.execute(
+            select(Review.id).where(
+                Review.reviewer_id == reviewer_id,
+                or_(
+                    Review.store_id == store.id,
+                    and_(
+                        Review.deal_id.isnot(None),
+                        Review.deal_id.in_(
+                            select(Deal.id)
+                            .join(Listing, Listing.id == Deal.listing_id)
+                            .where(Listing.store_id == store.id)
+                        ),
+                    ),
+                ),
+            ).limit(1)
+        )).first() is not None
+        if already_on_store or await self._reviewed_without_deal(store.owner_id, reviewer_id):
+            raise HTTPException(status_code=409, detail="You have already reviewed this store")
+
+        if not await self._has_store_conversation(reviewer_id, store):
+            raise HTTPException(
+                status_code=403,
+                detail="You can review this store once you've talked with them in BROKA "
+                       "and they've answered you",
+            )
+        return await self._save(Review(
+            deal_id=None,
+            reviewer_id=reviewer_id,
+            seller_id=store.owner_id,
+            store_id=store.id,
+            rating=rating,
+            comment=text,
+        ), duplicate="You have already reviewed this store")
+
+    async def _has_store_conversation(self, buyer_id: str, store: Store) -> bool:
+        """True when the buyer wrote and the store's owner answered them in
+        this store's own thread or in a thread about one of this store's
+        products (the same real-conversation rule as _conversations, tied to
+        THIS shop rather than to any shop the owner happens to run)."""
+        answer = aliased(NegotiationMessage)
+        # visibility-ok: ids only, proving buyer and owner both wrote in the shop thread; no content is read
+        shop_thread = (
+            select(NegotiationMessage.id)
+            .where(
+                NegotiationMessage.store_id == store.id,
+                NegotiationMessage.listing_id.is_(None),
+                NegotiationMessage.buyer_id == buyer_id,
+                NegotiationMessage.sender_id == buyer_id,
+                exists(select(answer.id).where(
+                    answer.store_id == store.id,
+                    answer.listing_id.is_(None),
+                    answer.buyer_id == buyer_id,
+                    answer.sender_id == store.owner_id,
+                )),
+            )
+            .limit(1)
+        )
+        if (await self.db.execute(shop_thread)).first() is not None:
+            return True
+
+        answer2 = aliased(NegotiationMessage)
+        # visibility-ok: ids only, proving buyer and owner both wrote on a store listing; no content is read
+        product_thread = (
+            select(NegotiationMessage.id)
+            .join(Listing, Listing.id == NegotiationMessage.listing_id)
+            .where(
+                Listing.store_id == store.id,
+                Listing.seller_id == store.owner_id,
+                NegotiationMessage.buyer_id == buyer_id,
+                NegotiationMessage.sender_id == buyer_id,
+                exists(select(answer2.id).where(
+                    answer2.listing_id == NegotiationMessage.listing_id,
+                    answer2.buyer_id == buyer_id,
+                    answer2.sender_id == store.owner_id,
+                )),
+            )
+            .limit(1)
+        )
+        return (await self.db.execute(product_thread)).first() is not None
 
     async def _reviewed_without_deal(self, seller_id: str, reviewer_id: str) -> bool:
         r = await self.db.execute(select(Review.id).where(
