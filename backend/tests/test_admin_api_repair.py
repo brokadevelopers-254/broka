@@ -832,3 +832,154 @@ async def test_payment_views_tolerate_historical_null_status(client, admin):
     assert ops.status_code == 200
     assert set(ops.json()["payments"]["mpesa"]) == {
         "pending", "success", "failed"}
+
+
+@pytest.mark.asyncio
+async def test_admin_access_can_be_revoked_and_ends_at_once(client, admin):
+    """Offboarding: there was no way to take administrator access away."""
+    colleague = await _user(admin=True, name="Colleague")
+    no_reason = await client.post(f"/admin/users/{colleague.id}/revoke-admin", headers=_headers(admin))
+    assert no_reason.status_code == 422
+    revoked = await client.post(
+        f"/admin/users/{colleague.id}/revoke-admin", headers=_headers(admin),
+        json={"reason": "Left the company"},
+    )
+    assert revoked.status_code == 200, revoked.text
+    async with AsyncSessionLocal() as db:
+        stored = (await db.execute(select(User).where(User.id == colleague.id))).scalar_one()
+        assert stored.is_admin is False
+        audit = (await db.execute(select(AuditLog).where(
+            AuditLog.action == "admin_revoked", AuditLog.resource_id == colleague.id))).scalar_one()
+        assert audit.actor_id == admin.id and audit.detail == "Left the company"
+    # Their very next admin request is refused; their account is untouched.
+    assert (await client.get("/admin/summary", headers=_headers(colleague))).status_code == 403
+    again = await client.post(f"/admin/users/{colleague.id}/revoke-admin", headers=_headers(admin),
+                              json={"reason": "Left the company"})
+    assert again.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_admin_access_is_never_revoked_from_yourself_or_the_last_administrator(client, admin):
+    own = await client.post(f"/admin/users/{admin.id}/revoke-admin", headers=_headers(admin),
+                            json={"reason": "Testing"})
+    assert own.status_code == 409
+    assert (await client.get("/admin/summary", headers=_headers(admin))).status_code == 200
+
+    # Two administrators removing each other at once: the second finds only
+    # its target left, and must not leave BROKA with nobody.
+    from types import SimpleNamespace
+    from api.domains.admin.router import AdminActionIn, revoke_admin
+
+    async with AsyncSessionLocal() as db:
+        others = (await db.execute(select(User).where(User.is_admin.is_(True)))).scalars().all()
+        saved = [u.id for u in others]
+        await db.execute(update(User).where(User.id.in_(saved)).values(is_admin=False))
+        await db.commit()
+    last = await _user(admin=True, name="Last")
+    try:
+        request = SimpleNamespace(headers={}, client=None, scope={"type": "http"})
+        async with AsyncSessionLocal() as db:
+            with pytest.raises(Exception) as refused:
+                await revoke_admin(last.id, request, AdminActionIn(reason="Race"),
+                                   admin=SimpleNamespace(id="someone-else"), db=db)
+        assert getattr(refused.value, "status_code", None) == 409
+        async with AsyncSessionLocal() as db:
+            assert (await db.execute(select(User.is_admin).where(User.id == last.id))).scalar_one() is True
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(update(User).where(User.id.in_(saved)).values(is_admin=True))
+            await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_suspended_accounts_and_guests_cannot_become_administrators(client, admin):
+    suspended = await _user(name="Suspended")
+    guest = await _user(name="Guest")
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(User).where(User.id == suspended.id).values(account_status="suspended"))
+        await db.execute(update(User).where(User.id == guest.id).values(is_guest=True))
+        await db.commit()
+    for target in (suspended, guest):
+        response = await client.post(f"/admin/users/{target.id}/promote-admin", headers=_headers(admin),
+                                     json={"reason": "Trying"})
+        assert response.status_code == 409, response.text
+    already = await _user(admin=True, name="Already")
+    again = await client.post(f"/admin/users/{already.id}/promote-admin", headers=_headers(admin),
+                              json={"reason": "Again"})
+    assert again.status_code == 200
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(select(AuditLog).where(
+            AuditLog.action == "admin_promoted", AuditLog.resource_id == already.id))).scalars().all()
+    assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_the_user_directory_says_which_accounts_are_suspended(client, admin):
+    """The dashboard's directory badge and Reinstate button read
+    account_status; the list never sent it, so a suspended account showed as
+    "Standard" and could only be suspended again."""
+    suspended = await _user(name="Suspendedlist")
+    until = datetime.datetime(2027, 1, 5, 12, 0, 0)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(User).where(User.id == suspended.id)
+                         .values(account_status="suspended", suspended_until=until))
+        await db.commit()
+    response = await client.get("/admin/users", params={"search": "Suspendedlist"}, headers=_headers(admin))
+    assert response.status_code == 200, response.text
+    [row] = [item for item in response.json() if item["id"] == suspended.id]
+    assert row["account_status"] == "suspended"
+    assert row["suspended_until"].startswith("2027-01-05T12:00:00")
+
+
+@pytest.mark.asyncio
+async def test_the_user_directory_filters_by_account_status(client, admin):
+    restricted = await _user(name="Statusfilter")
+    await _user(name="Statusfilter")
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(User).where(User.id == restricted.id).values(account_status="restricted"))
+        await db.commit()
+    response = await client.get(
+        "/admin/users", params={"search": "Statusfilter", "account_status": "restricted"}, headers=_headers(admin),
+    )
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()] == [restricted.id]
+    assert response.headers["X-Total-Count"] == "1"
+    assert (await client.get("/admin/users", params={"account_status": "banned"}, headers=_headers(admin))).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_audit_fraud_and_transaction_filters_the_dashboard_sends_are_applied(client, admin):
+    """Each of these was sent by the dashboard and silently ignored: a route
+    does not see a query parameter it does not name, so the filtered view
+    showed everything."""
+    seller = await _user(account_type=AccountType.buyer_seller)
+    buyer = await _user()
+    listing = await _listing(seller)
+    deal = await _deal(seller, buyer, listing)
+    async with AsyncSessionLocal() as db:
+        db.add_all([
+            AuditLog(actor_id=admin.id, action="filter_probe_action", resource_type="user", resource_id=seller.id),
+            AuditLog(actor_id=admin.id, action="filter_other_action", resource_type="user", resource_id=seller.id),
+            FraudEvent(user_id=seller.id, reason="filter probe", trust_score_at_flag=30),
+            FraudEvent(user_id=buyer.id, reason="someone else", trust_score_at_flag=30),
+            MpesaTransaction(deal_id=deal.id, buyer_id=buyer.id, phone=buyer.phone, amount=10,
+                             checkout_request_id=f"ws_CO_{uuid.uuid4().hex}", status=MpesaStatus.failed),
+            MpesaTransaction(deal_id=deal.id, buyer_id=buyer.id, phone=buyer.phone, amount=11,
+                             checkout_request_id=f"ws_CO_{uuid.uuid4().hex}", status=MpesaStatus.success),
+        ])
+        await db.commit()
+    headers = _headers(admin)
+
+    audits = await client.get("/admin/audit-logs", params={"action": "filter_probe_action"}, headers=headers)
+    assert audits.status_code == 200, audits.text
+    assert {row["action"] for row in audits.json()} == {"filter_probe_action"}
+    assert audits.headers["X-Total-Count"] == "1"
+
+    events = await client.get("/admin/fraud-events", params={"user_id": seller.id}, headers=headers)
+    assert events.status_code == 200, events.text
+    assert {row["user_id"] for row in events.json()} == {seller.id}
+
+    failed = await client.get("/admin/transactions", params={"status": "failed", "limit": 200}, headers=headers)
+    assert failed.status_code == 200, failed.text
+    assert failed.json() and {row["status"] for row in failed.json()} == {"failed"}
+    assert (await client.get("/admin/transactions", params={"status": "nope"}, headers=headers)).status_code == 422

@@ -26,6 +26,10 @@ import { SignInPanel } from './SignInPanel'
 
 const POLL_MS = 30_000
 const SMS_PREFERENCES = ['order_sms', 'message_reminder_sms', 'marketing_sms'] as const
+const EMAIL_PREFERENCES = ['announcement_email', 'marketing_email'] as const
+type SwitchName = (typeof SMS_PREFERENCES)[number] | (typeof EMAIL_PREFERENCES)[number]
+// Shown without the "on until turned off" line: a yes of its own.
+const OPT_IN_ONLY: ReadonlySet<SwitchName> = new Set(['marketing_sms', 'marketing_email'])
 
 function PreferenceSwitch({
   name,
@@ -33,7 +37,7 @@ function PreferenceSwitch({
   busy,
   onChange,
 }: {
-  name: (typeof SMS_PREFERENCES)[number]
+  name: SwitchName
   settings: NotificationSettings
   busy: boolean
   onChange: (name: PreferenceName, value: boolean) => void
@@ -41,6 +45,7 @@ function PreferenceSwitch({
   const pref = settings.preferences[name]
   const copy = PREFERENCE_COPY[name]
   const id = `pref-${name}`
+  if (!pref) return null
   return (
     <div className={styles.toggleRow}>
       <div>
@@ -50,9 +55,13 @@ function PreferenceSwitch({
         <p className={styles.toggleDetail} id={`${id}-detail`}>
           {copy.detail}
         </p>
-        {name !== 'marketing_sms' && (
+        {!OPT_IN_ONLY.has(name) && (
           <p className={styles.toggleMeta}>
-            {pref.chosen ? 'Your choice.' : 'On for orders and conversations you are part of - turn off any time.'}
+            {pref.chosen
+              ? 'Your choice.'
+              : name === 'announcement_email'
+                ? 'On until you turn it off.'
+                : 'On for orders and conversations you are part of - turn off any time.'}
           </p>
         )}
       </div>
@@ -247,6 +256,16 @@ export function NotificationCenter() {
                 {saved}
               </p>
             )}
+          </div>
+        )}
+        {settings && EMAIL_PREFERENCES.some((name) => settings.preferences[name]) && (
+          <div className={orders.panel} data-testid="email-preferences">
+            <p className={orders.hint}>
+              Emails go to the address on your account, once it is verified. Every one has an unsubscribe link.
+            </p>
+            {EMAIL_PREFERENCES.map((name) => (
+              <PreferenceSwitch key={name} name={name} settings={settings} busy={saving} onChange={change} />
+            ))}
           </div>
         )}
         {settings && settings.browsers.length > 0 && (

@@ -12,7 +12,7 @@ import logging
 import time
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Optional, Sequence
+from typing import Literal, Optional, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -856,6 +856,11 @@ def _user_item(user: User) -> dict:
         "trust_score": score,
         "trust_band": trust_band(score),
         "is_flagged": bool(user.is_flagged),
+        # The directory's status badge and its Reinstate / Suspend buttons
+        # read these. Without them a suspended account was listed as
+        # "Standard" and offered "Ban / Suspend" again, never "Reinstate".
+        "account_status": user.account_status or "active",
+        "suspended_until": _iso(user.suspended_until),
         "completed_deals": int(user.completed_deals or 0),
         "rating": user.rating,
         "created_at": _iso(user.created_at),
@@ -871,11 +876,17 @@ async def list_users(
     is_admin: Optional[bool] = None,
     account_type: Optional[AccountType] = None,
     flagged_only: bool = False,
+    # The dashboard's "Restricted" and "Suspended / Banned" filters. FastAPI
+    # ignores a query parameter a route does not name, so before this the
+    # filter returned every account and looked as though it worked.
+    account_status: Optional[Literal["active", "restricted", "suspended"]] = None,
     admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db),
 ):
     """User directory. X-Total-Count is the filtered total, not the page size."""
     conditions = []
+    if account_status is not None:
+        conditions.append(User.account_status == account_status)
     if search and search.strip():
         term = f"%{search.strip()}%"
         conditions.append(or_(
@@ -1796,10 +1807,64 @@ async def promote_to_admin(
     user = r.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if user.is_admin:
+        # Already an administrator: nothing changes and no second audit row.
+        return {"ok": True, "user_id": user_id}
+    # An administrator signs in to the dashboard with this account's phone
+    # and password: a suspended account, or a storefront guest that has
+    # neither a password nor a full account, must not become one.
+    if user.account_status == "suspended":
+        raise HTTPException(status_code=409, detail="A suspended account cannot be made an administrator")
+    if user.is_guest:
+        raise HTTPException(status_code=409, detail="A storefront guest cannot be made an administrator")
     user.is_admin = True
     await record_audit(
         db, admin.id, "admin_promoted", "user", user_id,
         detail=(body.reason if body else None) or "promoted by administrator",
+        ip_address=client_ip_or_none(request),
+    )
+    await db.commit()
+    return {"ok": True, "user_id": user_id}
+
+
+@router.post("/users/{user_id}/revoke-admin")
+async def revoke_admin(
+    user_id: str,
+    request: Request,
+    body: Optional[AdminActionIn] = None,
+    admin: User = Depends(require_permission(Permission.PROMOTE_ADMIN)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Take administrator access away - the offboarding step the dashboard
+    had no way to do. The account itself stays as it was (a buyer or seller
+    keeps using the app); every /admin route refuses it from its next
+    request, because permissions are read from the database on each one,
+    and the dashboard's sign-in check sends it back to the login page.
+
+    Never the caller's own access (a slip would lock them out mid-task), and
+    never the last administrator (nobody could promote anyone again)."""
+    if user_id == admin.id:
+        raise HTTPException(status_code=409, detail="You cannot remove your own administrator access")
+    # FOR UPDATE on the administrators: two people removing each other at
+    # the same moment must not both succeed and leave nobody (PostgreSQL;
+    # SQLite serialises writers anyway).
+    admins = (await db.execute(
+        select(User.id).where(User.is_admin.is_(True)).with_for_update()
+    )).scalars().all()
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not user.is_admin:
+        return {"ok": True, "user_id": user_id}
+    if len(admins) <= 1:
+        raise HTTPException(status_code=409, detail="BROKA must keep at least one administrator")
+    reason = (body.reason if body else None) or ""
+    if len(reason.strip()) < 3:
+        raise HTTPException(status_code=422, detail="Give a reason (at least 3 characters)")
+    user.is_admin = False
+    await record_audit(
+        db, admin.id, "admin_revoked", "user", user_id,
+        detail=reason.strip(),
         ip_address=client_ip_or_none(request),
     )
     await db.commit()
@@ -1974,9 +2039,12 @@ async def econfirm_refunded(
 @router.get("/audit-logs")
 async def get_audit_logs(
     response: Response,
-    resource_type: Optional[str] = None,
-    resource_id: Optional[str] = None,
-    actor_id: Optional[str] = None,
+    resource_type: Optional[str] = Query(None, max_length=64),
+    resource_id: Optional[str] = Query(None, max_length=128),
+    actor_id: Optional[str] = Query(None, max_length=128),
+    # The dashboard's "Filter by action" box. It was sent and ignored - a
+    # route does not see query parameters it does not name.
+    action: Optional[str] = Query(None, max_length=100),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
@@ -1984,6 +2052,8 @@ async def get_audit_logs(
 ):
     """Filtered audit trail. X-Total-Count is the filtered total."""
     conditions = []
+    if action and action.strip():
+        conditions.append(AuditLog.action == action.strip())
     if resource_type:
         conditions.append(AuditLog.resource_type == resource_type)
     if resource_id:
@@ -2006,6 +2076,8 @@ async def get_audit_logs(
 @router.get("/fraud-events")
 async def get_fraud_events(
     resolved: Optional[bool] = None,
+    # The dashboard's "Filter by user id" box (sent, and ignored, before).
+    user_id: Optional[str] = Query(None, max_length=64),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
@@ -2014,6 +2086,8 @@ async def get_fraud_events(
     q = (select(FraudEvent)
          .order_by(desc(FraudEvent.created_at), desc(FraudEvent.id))
          .limit(limit).offset(offset))
+    if user_id and user_id.strip():
+        q = q.where(FraudEvent.user_id == user_id.strip())
     if resolved is True:
         q = q.where(FraudEvent.resolved == True)  # noqa: E712
     elif resolved is False:
@@ -2037,16 +2111,19 @@ async def get_fraud_events(
 
 @router.get("/transactions")
 async def get_transactions(
+    # The dashboard's status filter (sent, and ignored, before).
+    status: Optional[MpesaStatus] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     admin: User = Depends(require_permission(Permission.VIEW_TRANSACTIONS)),
     db: AsyncSession = Depends(get_db),
 ):
-    r = await db.execute(
-        select(MpesaTransaction).order_by(
-            desc(MpesaTransaction.created_at), desc(MpesaTransaction.id)
-        ).limit(limit).offset(offset)
-    )
+    q = select(MpesaTransaction).order_by(
+        desc(MpesaTransaction.created_at), desc(MpesaTransaction.id)
+    ).limit(limit).offset(offset)
+    if status is not None:
+        q = q.where(MpesaTransaction.status == status)
+    r = await db.execute(q)
     txns = r.scalars().all()
     return [
         {

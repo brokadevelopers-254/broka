@@ -8,6 +8,11 @@ the app keeps its own paths (store_orders/notify.py, core/message_push.py),
 so each channel's state is its own: a push the phone took says nothing
 about the text, and the reverse.
 
+An administrator's SMS or email broadcast (source_kind "admin_notification",
+api/domains/admin_notifications) uses the same rows, claims and recording,
+but is sent by its own lane after the sweep below (delivery.py), with its
+own consent, pacing and quiet-hours rules - never in front of an order text.
+
 PLANNED IN THE CHANGE'S OWN TRANSACTION
 =======================================
 A delivery row is written in the transaction that makes the thing it
@@ -326,6 +331,14 @@ async def drain() -> None:
 async def process_one(delivery_id: str) -> Optional[str]:
     """Claim, decide, send, record one delivery. The status it ended in, or
     None when it was not this caller's to send (not due, or claimed)."""
+    outcome = await process_one_outcome(delivery_id)
+    return outcome.status if outcome is not None else None
+
+
+async def process_one_outcome(delivery_id: str) -> Optional[Outcome]:
+    """process_one, answering with the whole Outcome: the broadcast lane
+    (api/domains/admin_notifications/delivery.py) reads its category to stop
+    a broadcast the provider will refuse for everyone."""
     D = NotificationDelivery
     now = _now()
     async with AsyncSessionLocal() as db:
@@ -350,8 +363,6 @@ async def process_one(delivery_id: str) -> Optional[str]:
         await db.commit()
     snapshot = {"channel": row.channel, "source": f"{row.source_kind}:{row.source_id}",
                 "recipient_id": row.recipient_id, "attempt": row.attempts}
-    if row.source_kind == SOURCE_ADMIN:
-        snapshot["admin_broadcast_id"] = row.source_id
     outcome = plan.outcome
     if outcome is None:
         try:
@@ -361,7 +372,7 @@ async def process_one(delivery_id: str) -> Optional[str]:
             logger.warning("[notify] send raised for %s: %s", delivery_id, type(exc).__name__)
             outcome = _retry_or_fail(row.attempts, row.channel, "send_error", _now())
     await _record(delivery_id, now, outcome, snapshot)
-    return outcome.status
+    return outcome
 
 
 async def _record(delivery_id: str, claimed_at: datetime, outcome: Outcome, snapshot: dict) -> None:
@@ -400,9 +411,6 @@ async def _record(delivery_id: str, claimed_at: datetime, outcome: Outcome, snap
                             provider_ref=values.get("provider_ref"), updated_at=now)
                     .execution_options(synchronize_session=False))
             await _subscription_after(db, outcome, now)
-            if snapshot.get("admin_broadcast_id"):
-                from api.domains.admin_notifications import service as admin_service
-                await admin_service.refresh_broadcast(db, snapshot["admin_broadcast_id"])
             await db.commit()
     except Exception as exc:
         # The row stays claimed; the sweep settles it after CLAIM_SECONDS.
@@ -438,7 +446,8 @@ async def _prepare(db, row: NotificationDelivery, now: datetime) -> _Plan:
         return _Plan(Outcome(EXPIRED, "too_old"))
     user = (await db.execute(
         select(User.id, User.name, User.nickname, User.phone, User.phone_verified,
-               User.email, User.account_status)
+               User.email, User.email_verified, User.account_status, User.is_flagged,
+               User.trust_score)
         .where(User.id == row.recipient_id)
     )).first()
     if user is None:
@@ -446,7 +455,10 @@ async def _prepare(db, row: NotificationDelivery, now: datetime) -> _Plan:
     if (user.account_status or "active") == "suspended":
         return _Plan(Outcome(SKIPPED, "account_suspended"))
     if row.source_kind == SOURCE_ADMIN:
-        return await _admin_plan(db, row, user, now)
+        # An administrator's broadcast: its own consent, quiet-hours and
+        # send-window rules (api/domains/admin_notifications/delivery.py).
+        from api.domains.admin_notifications.delivery import admin_plan
+        return await admin_plan(db, row, user, now)
 
     if row.source_kind == SOURCE_ORDER:
         content = await _order_content(db, row)
@@ -466,95 +478,6 @@ async def _prepare(db, row: NotificationDelivery, now: datetime) -> _Plan:
     if row.channel == SMS:
         return _sms_plan(row, user, content, preferences, now)
     return await _push_plan(db, row, content, preferences, now)
-
-
-async def _admin_plan(db, row: NotificationDelivery, user, now: datetime) -> _Plan:
-    from api.core import email as email_module
-    from api.core.email import (
-        ADMIN_EMAIL_TIMEOUT, ADMIN_EMAIL_UNAVAILABLE, ADMIN_EMAIL_NO_MESSAGE_ID,
-        admin_email_provider_key, send_admin_email,
-    )
-    from api.core.sms import SEND_ERRORS_RETRYABLE, normalize_ke_phone
-    from api.domains.admin_notifications import service as admin_service
-    from api.models.admin_notification import AdminNotificationBroadcast
-
-    broadcast = (await db.execute(
-        select(AdminNotificationBroadcast).where(AdminNotificationBroadcast.id == row.source_id)
-    )).scalar_one_or_none()
-    if broadcast is None:
-        return _Plan(Outcome(CANCELLED, "source_gone"))
-    if broadcast.channel != row.channel:
-        return _Plan(Outcome(FAILED, "invalid_source"))
-    if broadcast.status in ("cancelled", "failed"):
-        return _Plan(Outcome(CANCELLED, "campaign_cancelled"))
-    if not broadcast.queue_complete:
-        return _Plan(Outcome(
-            PENDING, "audience_expanding", next_attempt_at=now + timedelta(seconds=30),
-            refund_attempt=True,
-        ))
-
-    if row.channel == SMS:
-        phone = normalize_ke_phone(user.phone)
-        if phone is None:
-            return _Plan(Outcome(SKIPPED, "no_phone"))
-
-        async def send_sms():
-            return await _send_sms(phone, broadcast.body)
-
-        def interpret_sms(result):
-            sent, provider, ref, error = result
-            if sent:
-                return Outcome(
-                    SIMULATED if provider == "console" else ACCEPTED,
-                    provider=provider, provider_ref=ref,
-                )
-            if error in SEND_ERRORS_RETRYABLE or error is None:
-                return _retry_or_fail(
-                    row.attempts, SMS, error or "provider_unavailable", _now(), provider=provider,
-                )
-            category = {
-                "invalid_phone": "no_phone", "outcome_unknown": "outcome_unknown",
-                "not_configured": "not_configured",
-            }.get(error, "provider_rejected")
-            return Outcome(FAILED, category, detail=error, provider=provider)
-
-        return _Plan(send=send_sms, interpret=interpret_sms)
-
-    if row.channel == EMAIL:
-        from api.core.email import normalize_admin_recipient
-        try:
-            email = normalize_admin_recipient(user.email or "")
-        except ValueError:
-            return _Plan(Outcome(SKIPPED, "no_email"))
-        try:
-            sender = await admin_service.sender_for_broadcast(db, broadcast)
-        except admin_service.SenderValidationError:
-            return _Plan(Outcome(FAILED, "sender_unverified"))
-        if not email_module.settings.resend_api_key:
-            return _Plan(Outcome(FAILED, "not_configured"))
-        provider_key = admin_email_provider_key(
-            broadcast.created_by_id, f"{broadcast.id}:{row.id}",
-        )
-
-        async def send_email():
-            return await send_admin_email(
-                to=email, subject=broadcast.subject or "", message=broadcast.body,
-                provider_key=provider_key, sender_override=sender,
-            )
-
-        def interpret_email(result):
-            if result.ok:
-                return Outcome(ACCEPTED, provider="resend", provider_ref=result.message_id)
-            if result.failure in (ADMIN_EMAIL_TIMEOUT, ADMIN_EMAIL_UNAVAILABLE, ADMIN_EMAIL_NO_MESSAGE_ID):
-                return _retry_or_fail(
-                    row.attempts, EMAIL, result.failure or "provider_unavailable", _now(),
-                    provider="resend",
-                )
-            return Outcome(FAILED, result.failure or "provider_error", detail=result.failure, provider="resend")
-
-        return _Plan(send=send_email, interpret=interpret_email)
-
-    return _Plan(Outcome(FAILED, "invalid_channel"))
 
 
 async def _order_content(db, row: NotificationDelivery):
@@ -937,12 +860,12 @@ async def cleanup_subscriptions(now: Optional[datetime] = None) -> dict:
 
 async def process_due(now: Optional[datetime] = None, limit: int = BATCH) -> dict:
     """One pass: settle sends that never reported back, then send what is
-    due. Safe on every replica at once - each row is claimed."""
-    from api.domains.admin_notifications.service import expand_due_admin_broadcasts
-    try:
-        await expand_due_admin_broadcasts()
-    except Exception as exc:
-        logger.warning("[notify] admin audience expansion failed: %s", type(exc).__name__)
+    due. Safe on every replica at once - each row is claimed.
+
+    An administrator's broadcast is not sent here: its rows wait for the
+    broadcast lane, which runs after this pass in the same sweep (api/domains/
+    admin_notifications/delivery.py) - so a broadcast to every user can never
+    stand in front of an order text in this queue."""
     D = NotificationDelivery
     now = now or _now()
     stale = now - timedelta(seconds=CLAIM_SECONDS)
@@ -956,7 +879,8 @@ async def process_due(now: Optional[datetime] = None, limit: int = BATCH) -> dic
             .values(status=FAILED, failure_category="outcome_unknown", finished_at=now, updated_at=now)
             .execution_options(synchronize_session=False))).rowcount
         due = (await db.execute(
-            select(D.id).where(D.status == PENDING, D.next_attempt_at <= now)
+            select(D.id).where(D.status == PENDING, D.next_attempt_at <= now,
+                               D.source_kind != SOURCE_ADMIN)
             .order_by(D.next_attempt_at).limit(limit)
         )).scalars().all()
         await db.commit()

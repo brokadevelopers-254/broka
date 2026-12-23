@@ -264,6 +264,9 @@ _notification_outbox_running = False
 NOTIFICATION_OUTBOX_SWEEP_SECONDS = 30
 # Browsers whose session ended without saying so, and old rows.
 NOTIFICATION_OUTBOX_CLEANUP_SECONDS = 900
+# The wait between passes while an administrator's broadcast still has more
+# due than one pass sends (api/domains/admin_notifications/delivery.py).
+NOTIFICATION_OUTBOX_BUSY_SECONDS = 2
 
 # Chat message pushes that failed (FCM unavailable, a phone offline) or never
 # went (a restart during the debounce) are retried from the delivery rows
@@ -800,6 +803,17 @@ async def notification_outbox_pass(*, cleanup: bool = False) -> dict:
     except Exception as exc:
         logger.error("[notify] delivery sweep failed type=%s", type(exc).__name__)
         ops_metrics.task_failed("notification_outbox", "delivery_sweep", exc)
+    # Administrator broadcasts get what is left of the pass, after everything
+    # above (api/domains/admin_notifications/delivery.py), within their own
+    # time budget.
+    try:
+        from api.domains.admin_notifications.delivery import run_broadcast_lane
+        report["broadcasts"] = await _run_task_timed("notification_outbox", "broadcast_lane", run_broadcast_lane())
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.error("[notify] broadcast lane failed type=%s", type(exc).__name__)
+        ops_metrics.task_failed("notification_outbox", "broadcast_lane", exc)
     if cleanup:
         try:
             report["subscriptions"] = await _run_task_timed("notification_outbox", "subscriptions", notification_outbox.cleanup_subscriptions())
@@ -821,6 +835,10 @@ async def _notification_outbox_loop(interval_seconds: int = NOTIFICATION_OUTBOX_
     last_cleanup = None
     while _notification_outbox_running:
         ops_metrics.loop_alive("notification_outbox")
+        # While a broadcast has more due than one pass's budget, the next
+        # pass follows within seconds - each one still sends the order texts
+        # and chat notifications first.
+        sleep_for = interval_seconds
         try:
             async with scheduler_lease("broka:scheduler:notification_outbox") as acquired:
                 if acquired:
@@ -829,8 +847,10 @@ async def _notification_outbox_loop(interval_seconds: int = NOTIFICATION_OUTBOX_
                                or time.monotonic() - last_cleanup >= NOTIFICATION_OUTBOX_CLEANUP_SECONDS)
                     if cleanup:
                         last_cleanup = time.monotonic()
-                    await notification_outbox_pass(cleanup=cleanup)
+                    report = await notification_outbox_pass(cleanup=cleanup)
                     ops_metrics.pass_finished("notification_outbox", pass_started)
+                    if (report.get("broadcasts") or {}).get("more"):
+                        sleep_for = min(interval_seconds, NOTIFICATION_OUTBOX_BUSY_SECONDS)
         except SchedulerLeaseLost as exc:
             if _cancellation_requested():
                 raise asyncio.CancelledError from exc
@@ -843,7 +863,7 @@ async def _notification_outbox_loop(interval_seconds: int = NOTIFICATION_OUTBOX_
             # of the loop (see _periodic_sweep_loop).
             logger.error("[notify] pass skipped - %s", type(exc).__name__)
             ops_metrics.task_failed("notification_outbox", "pass", exc)
-        await asyncio.sleep(interval_seconds)
+        await asyncio.sleep(sleep_for)
 
 
 async def _periodic_sweep_loop(interval_seconds: int = 300) -> None:

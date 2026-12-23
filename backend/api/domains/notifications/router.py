@@ -5,6 +5,8 @@ carry. Mounted at /notifications (main.py).
 
     GET    /notifications/preferences             what applies now, and where it goes
     PATCH  /notifications/preferences             a choice (recorded as consent)
+    GET|POST /notifications/unsubscribe/{token}  a broadcast email's unsubscribe link
+                                                 (api/domains/admin_notifications/unsubscribe.py)
     GET    /notifications/summary                 badge counts: order updates, messages, the store's attention
     GET    /notifications/deliveries?order_id=    what happened on each channel to the caller's own updates
     GET    /notifications/sync?device_id=         the app: order updates this device has not stored yet
@@ -105,6 +107,8 @@ class PreferencesIn(BaseModel):
     message_reminder_sms: Optional[StrictBool] = None
     browser_push: Optional[StrictBool] = None
     marketing_sms: Optional[StrictBool] = None
+    marketing_email: Optional[StrictBool] = None
+    announcement_email: Optional[StrictBool] = None
     # Where the person made the choice, for the consent record.
     source: Literal["settings", "checkout", "messages"] = "settings"
 

@@ -116,6 +116,7 @@ from api.domains.service_communications.router import (
 )
 from api.domains.admin_email.router import router as admin_email_router
 from api.domains.admin_notifications.router import router as admin_notifications_router
+from api.domains.admin_notifications.unsubscribe import router as broadcast_unsubscribe_router
 from api.domains.feedback.router import (
     admin_router as feedback_admin_router,
     customer_router as feedback_customer_router,
@@ -408,6 +409,10 @@ app.include_router(
 # only - there is no inbox, no fetch and no list of what was sent.
 app.include_router(admin_email_router, prefix="/admin/email", tags=["Admin - Email Reply"])
 app.include_router(admin_notifications_router, prefix="/admin/notifications", tags=["Admin - Notifications"])
+# The one-click unsubscribe link every broadcast email carries. Public: the
+# signed token is the whole of what it accepts, and it can only turn off.
+app.include_router(broadcast_unsubscribe_router, prefix="/notifications/unsubscribe",
+                   tags=["Notifications"])
 app.include_router(
     feedback_customer_router, prefix="/feedback", tags=["Feedback & Complaints"])
 app.include_router(
