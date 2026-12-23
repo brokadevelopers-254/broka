@@ -11,6 +11,7 @@ import type { Metadata } from 'next'
 import { notFound, permanentRedirect } from 'next/navigation'
 
 import { CartDrawer } from '@/components/CartDrawer'
+import { StoreEntryChoice } from '@/components/StoreEntryChoice'
 import { StoreLanding } from '@/components/StoreLanding'
 import { StoreFooter } from '@/components/StoreFooter'
 import { StoreHeader } from '@/components/StoreHeader'
@@ -18,7 +19,7 @@ import { StorefrontShell } from '@/components/StorefrontShell'
 import { VisitBeacon } from '@/components/VisitBeacon'
 import { getStore, getStoreCategories, getStoreListings, getStoreReviews } from '@/lib/api'
 import { filtersQuery, readFilters, toProductCard } from '@/lib/catalogue'
-import { campaignToken, storeCartPath, storeShopPath, viaTag } from '@/lib/links'
+import { campaignToken, storeCartPath, storeDetailsPath, storeShopPath, viaTag } from '@/lib/links'
 import { API_URL } from '@/lib/server-config'
 import { jsonLdScript, storeDescription, storeJsonLd, storePreviewImage, storeView } from '@/lib/storefront'
 import type { Listing, StoreCategory, StoreReviews } from '@/lib/types'
@@ -94,6 +95,19 @@ export default async function StorePage({ params, searchParams }: Props) {
   return (
     <StorefrontShell>
       <StoreHeader view={view} active="home" searchBase={shopPath} />
+      <StoreEntryChoice
+        storeSlug={store.slug}
+        storeName={store.name}
+        detailsPath={storeDetailsPath(store.slug)}
+        logo={view.logo}
+        initial={view.initial}
+        place={view.place}
+        isVirtual={view.isVirtual}
+        category={view.sellCategories.length > 1 ? `${view.sellCategories.length} categories` : (store.category ?? null)}
+        verified={Boolean(store.owner?.verified)}
+        rating={typeof store.rating === 'number' ? store.rating : null}
+        listingCount={typeof store.listing_count === 'number' ? store.listing_count : null}
+      />
       <StoreLanding view={view} categories={categories} products={landingProducts} storeId={store.id} reviews={reviews} />
       <div className="page">
         <VisitBeacon storeId={store.id} via={via} campaign={campaign} />
