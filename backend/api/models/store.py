@@ -159,6 +159,11 @@ class Store(Base):
     # chat and checkout. Kept so existing rows aren't disturbed.
     official_phone    = Column(String, nullable=True)
     official_whatsapp = Column(String, nullable=True)
+    # Opt-in public business phone for the storefront Contact card. Only a
+    # number the owner explicitly sets here is published as store.phone -
+    # never the owner's account phone and never legacy official_phone.
+    # NULL = not published; clearing it hides it again.
+    public_phone      = Column(String(20), nullable=True)
     # The store's business email (API name: business_email). Optional.
     # business_email_verified says the owner proved they receive mail
     # there; only a verified address is used to send anything.

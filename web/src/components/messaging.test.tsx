@@ -8,6 +8,8 @@ import { type Call, json, SIGNED_IN, stubFetch } from '@/test/fixtures'
 import { EnquiryThread } from './EnquiryThread'
 import { InboxView } from './InboxView'
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }))
+
 const THREAD = '/api/stores/s1/enquiries'
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 18, 5, minute)).toISOString()
 const message = (id: string, role: 'buyer' | 'seller', content: string, minute: number, over: Record<string, unknown> = {}) => ({
