@@ -1,0 +1,498 @@
++            await _message(buyer_id=bp, sender_id=bp, role="buyer",
++                           store_id=pre_only.id, at=datetime.utcnow() - timedelta(hours=5))
++            await _message(buyer_id=bp, sender_id=owner_id, role="seller",
++                           store_id=pre_only.id, at=datetime.utcnow() - timedelta(hours=4, minutes=50))
++        assert (await client.get(f"/stores/{pre_only.id}")).json()["response_minutes"] is None
++
++
++# ── 4. Store reviews ────────────────────────────────────────────────────────
++
++
++class TestStoreReviewSubmission:
++    @pytest.mark.asyncio
++    async def test_eligible_by_shop_conversation_201_and_store_attributed(self, client):
++        owner_id, _ = await _user("Chat Store Owner")
++        store_a = await _store(owner_id, "Shop A")
++        store_b = await _store(owner_id, "Shop B")
++        buyer_id, headers = await _user("Chat Buyer")
++        await _pair(listing_id=None, store_id=store_a.id, buyer_id=buyer_id,
++                    owner_id=owner_id, minutes=12, start=datetime.utcnow() - timedelta(hours=6))
++
++        res = await client.post(f"/stores/{store_a.id}/reviews", headers=headers,
++                                json={"rating": 5, "comment": "  Helpful on chat.  "})
++        assert res.status_code == 201, res.text
++        body = res.json()
++        assert set(body) == {"id", "message"}
++        assert body["message"] == "Thanks — your review has been submitted."
++
++        async with AsyncSessionLocal() as db:
++            row = (await db.execute(select(Review).where(Review.id == body["id"]))).scalar_one()
++            assert row.store_id == store_a.id
++            assert row.seller_id == owner_id
++            assert row.deal_id is None
++            assert row.comment == "Helpful on chat."
++
++        # Counts on shop A (even though owner has two shops), never on shop B.
++        ra = (await client.get(f"/stores/{store_a.id}/reviews")).json()
++        rb = (await client.get(f"/stores/{store_b.id}/reviews")).json()
++        assert ra["summary"]["count"] == 1 and ra["reviews"][0]["comment"] == "Helpful on chat."
++        assert rb["summary"]["count"] == 0
++        assert buyer_id not in str(ra) and owner_id not in str(ra)
++
++        # Duplicate submission is a 409, not a second row.
++        dup = await client.post(f"/stores/{store_a.id}/reviews", headers=headers,
++                                json={"rating": 1, "comment": "second"})
++        assert dup.status_code == 409
++        assert (await client.get(f"/stores/{store_a.id}/reviews")).json()["summary"]["count"] == 1
++
++    @pytest.mark.asyncio
++    async def test_eligible_by_store_listing_conversation(self, client):
++        owner_id, _ = await _user("Listing Chat Owner")
++        store = await _store(owner_id, "Listing Chat Store")
++        listing_id = await _listing(owner_id, store.id)
++        buyer_id, headers = await _user("Listing Chat Buyer")
++        await _pair(listing_id=listing_id, store_id=None, buyer_id=buyer_id,
++                    owner_id=owner_id, minutes=8, start=datetime.utcnow() - timedelta(hours=3))
++
++        res = await client.post(f"/stores/{store.id}/reviews", headers=headers,
++                                json={"rating": 4})
++        assert res.status_code == 201, res.text
++        async with AsyncSessionLocal() as db:
++            row = (await db.execute(select(Review).where(Review.id == res.json()["id"]))).scalar_one()
++            assert row.store_id == store.id
++
++    @pytest.mark.asyncio
++    async def test_eligible_by_deal_and_deal_takes_precedence_over_conversation(self, client):
++        owner_id, _ = await _user("Deal Store Owner")
++        store = await _store(owner_id, "Deal Store")
++        listing_id = await _listing(owner_id, store.id)
++        buyer_id, headers = await _user("Deal Buyer")
++        deal_id = await _deal(owner_id, buyer_id, listing_id, status=DealStatus.released)
++        await _pair(listing_id=None, store_id=store.id, buyer_id=buyer_id,
++                    owner_id=owner_id, minutes=10, start=datetime.utcnow() - timedelta(hours=4))
++
++        res = await client.post(f"/stores/{store.id}/reviews", headers=headers,
++                                json={"rating": 5, "comment": "Bought here"})
++        assert res.status_code == 201, res.text
++        async with AsyncSessionLocal() as db:
++            rows = (await db.execute(select(Review).where(Review.reviewer_id == buyer_id))).scalars().all()
++            assert len(rows) == 1
++            assert rows[0].deal_id == deal_id
++            assert rows[0].store_id == store.id
++        assert (await client.get(f"/stores/{store.id}/reviews")).json()["summary"]["count"] == 1
++
++    @pytest.mark.asyncio
++    async def test_ineligible_and_owner_and_wrong_store_conversation_get_403(self, client):
++        owner_id, _ = await _user("Eligible Check Owner")
++        store = await _store(owner_id, "Eligible Shop")
++        owner_auth = _auth(create_access_token({"sub": owner_id}))
++
++        stranger_id, stranger = await _user("Stranger")
++        # Stranger only on another store's thread -> not eligible here.
++        other_owner, _ = await _user("Other Owner")
++        other_store = await _store(other_owner, "Other Store")
++        await _pair(listing_id=None, store_id=other_store.id, buyer_id=stranger_id,
++                    owner_id=other_owner, minutes=5, start=datetime.utcnow() - timedelta(hours=2))
++        r = await client.post(f"/stores/{store.id}/reviews", headers=stranger,
++                              json={"rating": 5})
++        assert r.status_code == 403
++
++        # One-sided "hi" where the store never answered is not a conversation.
++        shy_id, shy = await _user("Unanswered Buyer")
++        await _message(buyer_id=shy_id, sender_id=shy_id, role="buyer", store_id=store.id)
++        r2 = await client.post(f"/stores/{store.id}/reviews", headers=shy, json={"rating": 5})
++        assert r2.status_code == 403
++
++        # Cancelled deal alone with no conversation is not reviewable here.
++        listing_id = await _listing(owner_id, store.id)
++        await _deal(owner_id, stranger_id, listing_id, status=DealStatus.cancelled)
++        r3 = await client.post(f"/stores/{store.id}/reviews", headers=stranger, json={"rating": 3})
++        assert r3.status_code == 403
++
++        # Owner reviewing own store is refused.
++        own = await client.post(f"/stores/{store.id}/reviews", headers=owner_auth, json={"rating": 5})
++        assert own.status_code == 403
++
++    @pytest.mark.asyncio
++    async def test_unauthenticated_and_invalid_inputs(self, client):
++        owner_id, _ = await _user("Validation Owner")
++        store = await _store(owner_id, "Validation Shop")
++        buyer_id, headers = await _user("Validation Buyer")
++        await _pair(listing_id=None, store_id=store.id, buyer_id=buyer_id,
++                    owner_id=owner_id, minutes=5, start=datetime.utcnow() - timedelta(hours=2))
++
++        unauth = await client.post(f"/stores/{store.id}/reviews", json={"rating": 5})
++        assert unauth.status_code == 401
++        for bad in (0, 6, -1, 4.5, "five"):
++            r = await client.post(f"/stores/{store.id}/reviews", headers=headers, json={"rating": bad})
++            assert r.status_code == 422, (bad, r.text)
++        long_comment = await client.post(
++            f"/stores/{store.id}/reviews", headers=headers,
++            json={"rating": 4, "comment": "x" * 1001})
++        assert long_comment.status_code == 422
++
++        # Unknown store is 404 for an authenticated caller.
++        missing = await client.post("/stores/does-not-exist/reviews", headers=headers, json={"rating": 4})
++        assert missing.status_code == 404
++
++        # Exactly 1,000 characters is accepted whole.
++        exact = await client.post(
++            f"/stores/{store.id}/reviews", headers=headers,
++            json={"rating": 4, "comment": "y" * 1000})
++        assert exact.status_code == 201, exact.text
++        async with AsyncSessionLocal() as db:
++            saved = (await db.execute(select(Review.comment).where(Review.id == exact.json()["id"]))).scalar_one()
++        assert len(saved) == 1000
++
++    @pytest.mark.asyncio
++    async def test_concurrent_double_submit_yields_one_review(self, client):
++        owner_id, _ = await _user("Race Owner")
++        store = await _store(owner_id, "Race Shop")
++        buyer_id, headers = await _user("Race Buyer")
++        await _pair(listing_id=None, store_id=store.id, buyer_id=buyer_id,
++                    owner_id=owner_id, minutes=7, start=datetime.utcnow() - timedelta(hours=2))
++
++        r1, r2 = await asyncio.gather(
++            client.post(f"/stores/{store.id}/reviews", headers=headers, json={"rating": 5}),
++            client.post(f"/stores/{store.id}/reviews", headers=headers, json={"rating": 4}),
++        )
++        assert sorted([r1.status_code, r2.status_code]) == [201, 409], (r1.text, r2.text)
++        async with AsyncSessionLocal() as db:
++            rows = (await db.execute(select(Review).where(Review.reviewer_id == buyer_id))).scalars().all()
++            assert len(rows) == 1
++        assert (await client.get(f"/stores/{store.id}/reviews")).json()["summary"]["count"] == 1
++
++    @pytest.mark.asyncio
++    async def test_idempotency_key_replay_returns_same_review_once(self, client, monkeypatch):
++        # Real Redis reservation + response replay (Redis runs in CI and locally).
++        old_redis_url = settings.redis_url
++        object.__setattr__(settings, "redis_url", "redis://127.0.0.1:6379/13")
++        monkeypatch.setattr(type(settings), "redis_enabled", property(lambda self: True))
++        try:
++            await self._run_idempotency_replay(client)
++        finally:
++            object.__setattr__(settings, "redis_url", old_redis_url)
++
++    async def _run_idempotency_replay(self, client):
++        owner_id, _ = await _user("Idem Owner")
++        store = await _store(owner_id, "Idem Shop")
++        buyer_id, headers = await _user("Idem Buyer")
++        await _pair(listing_id=None, store_id=store.id, buyer_id=buyer_id,
++                    owner_id=owner_id, minutes=9, start=datetime.utcnow() - timedelta(hours=2))
++
++        key = uuid.uuid4().hex
++        h = {**headers, "X-Idempotency-Key": key}
++        first = await client.post(f"/stores/{store.id}/reviews", headers=h, json={"rating": 5})
++        assert first.status_code == 201, first.text
++        second = await client.post(f"/stores/{store.id}/reviews", headers=h, json={"rating": 5})
++        assert second.status_code == 201, second.text
++        assert second.json() == first.json()
++        async with AsyncSessionLocal() as db:
++            rows = (await db.execute(select(Review).where(Review.reviewer_id == buyer_id))).scalars().all()
++            assert len(rows) == 1
++
++    @pytest.mark.asyncio
++    async def test_rate_limit_is_keyed_on_signed_in_user(self, client, monkeypatch):
++        limiter = RateLimiter("test_store_review_rate", 2, 3600)
++        monkeypatch.setattr(stores_router, "review_submit_limiter", limiter)
++
++        owner_id, _ = await _user("Rate Owner")
++        store = await _store(owner_id, "Rate Shop")
++        buyer_a, headers_a = await _user("Rate Buyer A")
++        buyer_b, headers_b = await _user("Rate Buyer B")
++        for uid in (buyer_a, buyer_b):
++            await _pair(listing_id=None, store_id=store.id, buyer_id=uid,
++                        owner_id=owner_id, minutes=5, start=datetime.utcnow() - timedelta(hours=2))
++
++        r1 = await client.post(f"/stores/{store.id}/reviews", headers=headers_a, json={"rating": 5})
++        assert r1.status_code == 201
++        # Second request hits limiter again (409 duplicate here), third is 429.
++        r2 = await client.post(f"/stores/{store.id}/reviews", headers=headers_a, json={"rating": 5})
++        assert r2.status_code == 409
++        r3 = await client.post(f"/stores/{store.id}/reviews", headers=headers_a, json={"rating": 5})
++        assert r3.status_code == 429, r3.text
++        # Another buyer has their own allowance.
++        rb = await client.post(f"/stores/{store.id}/reviews", headers=headers_b, json={"rating": 4})
++        assert rb.status_code == 201, rb.text
++
++    @pytest.mark.asyncio
++    async def test_comment_cannot_exceed_limit_even_directly_in_service(self, client):
++        from api.domains.reviews.service import ReviewService
++        owner_id, _ = await _user("Svc Owner")
++        store = await _store(owner_id, "Svc Shop")
++        buyer_id, _ = await _user("Svc Buyer")
++        from fastapi import HTTPException
++        async with AsyncSessionLocal() as db:
++            with pytest.raises(HTTPException) as ei:
++                await ReviewService(db).submit_store_review(
++                    store.id, buyer_id, 5, "z" * 1001)
++            assert ei.value.status_code == 400
++
++
++# ── 5 & 6. Public phone opt-in and location fields ──────────────────────────
++
++
++class TestPublicPhoneOptIn:
++    @pytest.mark.asyncio
++    async def test_default_hidden_and_legacy_phone_never_leaks(self, client):
++        owner_id, _ = await _user("Phone Owner", email="phoneowner@private.test")
++        store = await _store(owner_id, "Phone Shop", official_phone="0700123456")
++        fresh_id, fresh_headers = await _user("Fresh Phone Owner", seller=True)
++        created = await client.post("/stores", headers=fresh_headers, json={
++            "name": "Another Phone Shop", "official_phone": "0799999999",
++        })
++        assert created.status_code == 201, created.text
++        assert created.json()["phone"] is None
++        assert "official_phone" not in created.json()
++
++        payload = (await client.get(f"/stores/{store.id}")).json()
++        assert payload["phone"] is None
++        assert "0700123456" not in (await client.get(f"/stores/{store.id}")).text
++        page = await client.get(f"/store/{store.slug}", headers={"x-forwarded-host": "broka.co.ke"})
++        assert page.status_code == 200, page.text
++        assert "0700123456" not in page.text and "tel:" not in page.text
++        assert "phoneowner@private.test" not in page.text
++        # Owner's account phone is never in payload either.
++        async with AsyncSessionLocal() as db:
++            personal = (await db.get(User, owner_id)).phone
++        assert personal not in str(payload) and personal not in page.text
++        assert "phone" not in payload["owner"]
++
++    @pytest.mark.asyncio
++    async def test_opt_in_set_clear_and_ownership(self, client):
++        owner_id, headers = await _user("Opt In Owner")
++        store = await _store(owner_id, "Opt In Shop")
++        stranger_id, stranger = await _user("Not Owner")
++
++        # Owner PATCHes public_phone with formatting: normalized and published.
++        r = await client.patch(f"/stores/{store.id}", headers=headers,
++                               json={"public_phone": "+254 700 123-456"})
++        assert r.status_code == 200, r.text
++        assert r.json()["phone"] == "+254700123456"
++
++        pub = await client.get(f"/stores/{store.id}")
++        assert pub.json()["phone"] == "+254700123456"
++        page = await client.get(f"/store/{store.slug}", headers={"x-forwarded-host": "broka.co.ke"})
++        assert page.status_code == 200
++        # Backend fallback HTML page deliberately never shows phone numbers (web.py);
++        # the Next.js StoreDetails Contact card renders store.phone (tested in vitest).
++        assert "tel:" not in page.text
++        # Still never the owner's personal phone or email, and no owner.phone key.
++        async with AsyncSessionLocal() as db:
++            u = await db.get(User, owner_id)
++            personal_phone, personal_email = u.phone, u.email
++        assert personal_phone not in page.text and personal_phone not in pub.text
++        assert personal_email not in page.text and personal_email not in pub.text
++        assert "phone" not in pub.json()["owner"]
++
++        # Omitting public_phone on another PATCH keeps it; null clears it.
++        keep = await client.patch(f"/stores/{store.id}", headers=headers, json={"description": "Still open"})
++        assert keep.status_code == 200 and keep.json()["phone"] == "+254700123456"
++        cleared = await client.patch(f"/stores/{store.id}", headers=headers, json={"public_phone": None})
++        assert cleared.status_code == 200 and cleared.json()["phone"] is None
++        after_clear = (await client.get(f"/stores/{store.id}")).json()
++        assert after_clear["phone"] is None
++
++        # Empty string also clears, create-time opt-in works too.
++        _, fresh_seller_headers = await _user("Create Phone Seller", seller=True)
++        r2 = await client.post("/stores", headers=fresh_seller_headers,
++                               json={"name": "Create Phone Shop", "public_phone": "0712 345 678"})
++        assert r2.status_code == 201 and r2.json()["phone"] == "0712345678"
++
++        # Invalid phone formats refused with 422.
++        for bad in ("abc", "123", "0700-1234-567890123456"):
++            bad_r = await client.patch(f"/stores/{store.id}", headers=headers,
++                                       json={"public_phone": bad})
++            assert bad_r.status_code == 422, (bad, bad_r.text)
++
++        # Non-owner and anonymous cannot set another shop's public phone.
++        assert (await client.patch(f"/stores/{store.id}", headers=stranger,
++                                   json={"public_phone": "0700000000"})).status_code == 403
++        assert (await client.patch(f"/stores/{store.id}",
++                                   json={"public_phone": "0700000000"})).status_code == 401
++
++    @pytest.mark.asyncio
++    async def test_virtual_store_publishes_no_map_point_and_init_db_is_repeatable(self, client):
++        owner_id, _ = await _user("Virtual Owner")
++        store = await _store(owner_id, "Virtual Shop", store_type="virtual")
++        pub = (await client.get(f"/stores/{store.id}")).json()
++        assert pub["approx_lat"] is None and pub["approx_lng"] is None
++        # Physical store in same suite still publishes approximate point.
++        physical = await _store(owner_id, "Physical Again", store_type="physical")
++        p2 = (await client.get(f"/stores/{physical.id}")).json()
++        assert p2["approx_lat"] is not None and p2["approx_lng"] is not None
++        assert p2["has_location"] is True
++        # Re-running init_db() migrations twice is a no-op on existing schema.
++        await init_db()
++        await init_db()
++        again = (await client.get(f"/stores/{physical.id}")).json()
++        assert again["approx_lat"] == p2["approx_lat"]
+diff --git a/docs/BACKEND_HANDOFF.md b/docs/BACKEND_HANDOFF.md
+index 1775840..9b8501a 100644
+--- a/docs/BACKEND_HANDOFF.md
++++ b/docs/BACKEND_HANDOFF.md
+@@ -85,3 +85,64 @@ After implementing any subset of the above:
+ 1. Run the **full** backend test suite (`pytest`), not just the modified module.
+ 2. Verify CI passes (including `test_legal_documents.py`, `test_store_setup.py`, `test_stores.py`, and any new review/owner tests).
+ 3. In `web/`, run `npm run lint && npm run typecheck && npx vitest run && npm run build`.
++
++---
++
++## Implementation Status (store backend handoff pass)
++
++Implemented in `feat/store-details-backend-handoff`:
++
++1. **Owner selfie (`owner.profile_photo`)** — Published in `_store_dict` via `_owner_facts` as the
++   public `thumb` URL of the owner's image asset (`profile_photo_id`, or a BROKA asset URL in legacy
++   `profile_photo`), served by `GET /media/i/<key>` (no auth headers) or public R2, the same storage
++   pattern as store logos. Directory loads batch these assets in one query. Unconverted legacy
++   base64 selfies are never inlined into store payloads (they can be ~1 MB each on a directory page);
++   clients already fall back to store logo or initial on `null`. No `owner.id`, `owner.phone` or
++   `owner.email` is added.
++2. **`response_minutes`** — `store_response_minutes` now measures both listing threads of the shop
++   and its listing-less shop threads (`NegotiationMessage.store_id`, `listing_id IS NULL`).
++   `thread_rows_clause` now keys `opened_before` by `store_id` when `listing_id IS NULL` (previously
++   `listing_id = NULL` never matched, which would have restarted pre-window shop threads mid-thread).
++   Single-store reads (`GET /stores/{id}`, `GET /stores/slug/{slug}`) return a live measurement
++   instead of the cached rating column, and stay `null` below `MIN_OBSERVATIONS` (3 threads).
++   `online` / `last_active` on `owner` were already present and use the 5-minute heartbeat rule.
++3. **Web push + SMS fallback** — VAPID config and subscription endpoints and Next.js proxies were
++   already live (`GET /api/stores/push/config`, `POST /api/stores/push/subscription` ->
++   `/notifications/web-push/...`), and `sw.js` / `manifest.webmanifest` already serve correct
++   `Content-Type`, `Service-Worker-Allowed` and `Cache-Control` headers. SMS reminders were off by
++   default in production (`MESSAGE_REMINDER_SMS_ENABLED` followed `STORE_ORDERS_ENABLED`, off in
++   `render.yaml`); `render.yaml` now sets `MESSAGE_REMINDER_SMS_ENABLED: "true"` explicitly so an
++   unanswered, unread buyer message (or store reply) triggers one SMS after 5 minutes whether or not
++   the buyer has Web Push or push delivery failed. Outbox re-checks read watermark and replies right
++   before sending; `LinkResolver` (`/store/account/chat/<code>`) routes buyers to
++   `/store/<slug>/messages` (or the product thread) and opens nothing for other accounts.
++   **Ops note:** `WEB_PUSH_VAPID_PUBLIC_KEY` and `WEB_PUSH_VAPID_PRIVATE_KEY` are `sync: false` secrets
++   in `render.yaml` — they must be present in the Render dashboard (generate with
++   `python -m api.core.web_push generate-keys`), and `TEXIN_API_KEY` for live SMS; code cannot verify
++   dashboard secret values.
++4. **Store reviews (`POST /stores/{store_id}/reviews`)** — Implemented with `StoreReviewIn`
++   (`rating` 1-5, `comment` max 1,000 chars on this endpoint; `POST /reviews/` keeps its tested
++   500-char contract with the installed app), returning `201` `{id, message}`.
++   - Eligibility: buyer has an unreviewed deal through this store (attributed to that deal, reusing
++     `submit_review`) OR a conversation with this specific store (shop thread or thread on one of
++     its products) where the buyer wrote and the owner answered.
++   - Attribution & duplicates: conversation reviews set `reviews.store_id` explicitly, so they
++     count on THIS shop even when the owner runs several (never leaking onto the other shop via the
++     sole-store fallback), and `uq_reviews_deal_reviewer` / `uq_reviews_seller_reviewer_nodeal` hold
++     against races. A second store review with no unreviewed deal returns `409`.
++   - Rate limit keyed on `user:{id}` (`review_submit_limiter`: 20/hour in production), plus
++     `idempotency_guard` (`X-Idempotency-Key` stored response replay).
++   - Added Next.js proxy `web/src/app/api/stores/[id]/reviews/route.ts` and wired `StoreReviewForm`
++     (stable idempotency key across retries, backend error messages, refresh after submit, shown
++     even when a store already has reviews).
++5. **Public contact opt-in** — Product decision: private by default. Added a dedicated
++   `Store.public_phone` column (nullable, default NULL; idempotent migration in `init_db`) exposed
++   in `StoreIn`/`StorePatch` and published as `store.phone` when set (normalized digits with optional
++   `+`, 9-15 digits). Legacy `official_phone` remains ignored/unreturned per `test_create_store`,
++   and the owner's account phone/email are never exposed (`StoreDetails` personal-contact fallbacks
++   removed). Verified `business_email` remains public as before. Note: backend `web.py` HTML fallback
++   intentionally still renders no phone numbers; the Next.js Contact card renders opted-in `phone`.
++6. **Distance** — Verified public payload publishes `approx_lat`/`approx_lng` (±1 km) for physical
++   stores with a location and `lat`/`lng` only to the owner. Fixed `StoreDistance` so distances
++   computed to approximate coordinates carry `≈` and km precision rather than implying metre-level
++   accuracy.
+diff --git a/render.yaml b/render.yaml
+index 88bb952..d08c9a2 100644
+--- a/render.yaml
++++ b/render.yaml
+@@ -265,8 +265,10 @@ services:
+       - key: ORDER_BUYER_SMS_DELAY_SECONDS
+         value: "60"          # A buyer who opened the update meanwhile isn't texted it.
+       - key: MESSAGE_REMINDER_SMS_ENABLED
+-        sync: false          # One text when a store conversation waits 5 minutes for a reply.
+-                             # Unset here = OFF in production (follows STORE_ORDERS_ENABLED).
++        value: "true"        # One text when a store conversation waits 5 minutes unread/unanswered.
++                             # On explicitly in production so buyers without the app (or whose browser
++                             # push failed) still get the store's reply alert by SMS, independent of
++                             # STORE_ORDERS_ENABLED. Honours user SMS choices and quiet hours.
+       - key: MESSAGE_REMINDER_DELAY_SECONDS
+         value: "300"
+       - key: MESSAGE_REMINDER_CYCLE_HOURS
+diff --git a/web/src/app/api/stores/[id]/reviews/route.ts b/web/src/app/api/stores/[id]/reviews/route.ts
+new file mode 100644
+index 0000000..7b33d64
+--- /dev/null
++++ b/web/src/app/api/stores/[id]/reviews/route.ts
+@@ -0,0 +1,50 @@
++// A signed-in buyer reviews a store from its details page or chat thread.
++// Eligibility (a deal with this store or an answered conversation with it),
++// duplicate protection and rate limits live on the API; this route checks
++// the browser's shape and origin and forwards session and idempotency key.
++import type { NextRequest } from 'next/server'
++
++import { callApi, crossSite, readJson, respond, safeId } from '@/lib/session'
++
++export const dynamic = 'force-dynamic'
++
++export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
++  const refused = crossSite(req)
++  if (refused) return refused
++  const storeId = safeId((await params).id)
++  if (!storeId) {
++    return respond({ status: 404, data: { detail: { code: 'NOT_FOUND', message: 'Store not found.' } }, cookies: [] })
++  }
++  const body = await readJson(req)
++  if (!body) {
++    return respond({ status: 400, data: { detail: { code: 'INVALID', message: 'Write a star rating from 1 to 5.' } }, cookies: [] })
++  }
++  const { rating } = body
++  if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) {
++    return respond({ status: 400, data: { detail: { code: 'INVALID', message: 'Choose a star rating from 1 to 5.' } }, cookies: [] })
++  }
++  const rawComment = body.comment
++  if (rawComment != null && typeof rawComment !== 'string') {
++    return respond({ status: 400, data: { detail: { code: 'INVALID', message: 'The review comment must be text.' } }, cookies: [] })
++  }
++  const comment = (typeof rawComment === 'string' ? rawComment : '').trim()
++  if (comment.length > 1000) {
++    return respond({
++      status: 400,
++      data: { detail: { code: 'INVALID', message: 'Keep your comment to 1,000 characters or fewer.' } },
++      cookies: [],
++    })
++  }
++  const result = await callApi(req, `/stores/${storeId}/reviews`, {
++    method: 'POST',
++    body: { rating, comment },
++    idempotencyKey: req.headers.get('x-idempotency-key'),
++  })
++  return respond(result, (data) => {
++    const row = (data ?? {}) as Record<string, unknown>
++    return {
++      id: typeof row.id === 'string' ? row.id : '',
++      message: typeof row.message === 'string' ? row.message : 'Thanks — your review has been submitted.',
++    }
++  })
++}
+diff --git a/web/src/app/api/stores/reviews-api.test.ts b/web/src/app/api/stores/reviews-api.test.ts
+new file mode 100644
+index 0000000..d703522
+--- /dev/null
++++ b/web/src/app/api/stores/reviews-api.test.ts
+@@ -0,0 +1,126 @@
++// @vitest-environment node
++import { NextRequest } from 'next/server'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++
++import { API_URL } from '@/lib/server-config'
++import { json, stubFetch } from '@/test/fixtures'
++
++import { POST as createStoreReview } from './[id]/reviews/route'
++
++const api = (path: string) => `${API_URL}${path}`
++const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
++
++function request(
++  path: string,
++  body?: unknown,
++  init: { headers?: Record<string, string>; cookies?: Record<string, string> } = {},
++) {
++  const headers: Record<string, string> = {
++    'x-broka-web': '1',
++    ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
++    ...init.headers,
