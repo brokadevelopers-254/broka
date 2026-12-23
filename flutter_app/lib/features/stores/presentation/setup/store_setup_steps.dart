@@ -1374,8 +1374,37 @@ class _EmailStepState extends State<EmailStep> {
       if (c.email.trim().isNotEmpty) _verification(),
       const SizedBox(height: 18),
       const _Hint('Order updates and receipts go here, and buyers see it on your '
-          "store once it's verified. We never show your phone number. Skip this "
-          'if you do not have one - you can add it later.'),
+          "store once it's verified. Your personal account number is never shown. "
+          'Skip this if you do not have one - you can add it later.'),
+      const SizedBox(height: 24),
+      _SyncedField(
+        fieldKey: const Key('public-phone-field'),
+        value: c.publicPhone,
+        onChanged: (v) {
+          c.setPublicPhone(v);
+          widget.onError(null);
+        },
+        label: 'Public store phone (shown on your store page)',
+        hint: 'e.g. +254 700 123 456',
+        icon: Icons.phone_outlined,
+        keyboardType: TextInputType.phone,
+        maxLength: 25,
+      ),
+      if (c.publicPhoneProblem != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6, left: 2),
+          child: Text(
+            c.publicPhoneProblem!,
+            key: const Key('public-phone-error'),
+            style: const TextStyle(color: BrokaColors.danger, fontSize: 12.5),
+          ),
+        ),
+      const SizedBox(height: 10),
+      const _Hint(
+        'Optional. Buyers see this number on your web store page as a call button. '
+        'It is private by default - leave it empty to hide it.',
+        icon: Icons.public_rounded,
+      ),
     ]);
   }
 
@@ -1549,6 +1578,9 @@ class ReviewStep extends StatelessWidget {
       ].join(', '), StoreSetupStep.logo),
       _row('Business email',
           c.email.trim().isEmpty ? 'None' : '${c.email.trim()}${c.emailVerified ? ' (verified)' : ''}',
+          StoreSetupStep.email),
+      _row('Public phone',
+          c.normalizedPublicPhone ?? 'Hidden (not shown to buyers)',
           StoreSetupStep.email),
     ]);
   }

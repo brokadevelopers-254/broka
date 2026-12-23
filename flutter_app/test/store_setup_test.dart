@@ -64,6 +64,7 @@ Map<String, dynamic> _storeJson({
   bool active = true,
   String? email,
   bool emailVerified = false,
+  String? publicPhone,
   List<String> categories = const ['Electronics'],
 }) =>
     {
@@ -79,6 +80,7 @@ Map<String, dynamic> _storeJson({
       'location_description': 'Moi Avenue',
       'business_email': email,
       'business_email_verified': emailVerified,
+      'phone': publicPhone,
       'logo': null,
       'cover': null,
       'photo_images': [],
@@ -358,6 +360,14 @@ void main() {
       expect(s.owner!.completedDeals, 12);
       expect(s.businessEmailVerified, isTrue);
       expect(s.locationLine, 'Starehe, Nairobi');
+    });
+
+    test('parses the opt-in public store phone (phone or public_phone)', () {
+      expect(Store.fromJson(_storeJson(publicPhone: '+254700123456')).publicPhone,
+          '+254700123456');
+      final legacy = Store.fromJson(_storeJson()..['public_phone'] = '0712345678');
+      expect(legacy.publicPhone, '0712345678');
+      expect(Store.fromJson(_storeJson()..['phone'] = '  ').publicPhone, isNull);
     });
 
     test('a store selling in several categories keeps them in order', () {
@@ -792,6 +802,84 @@ void main() {
       c.dispose();
     });
 
+    test('public store phone validation matches the backend rule', () {
+      expect(StoreSetupController.normalizePublicPhone(''), isNull);
+      expect(StoreSetupController.normalizePublicPhone('   '), isNull);
+      expect(StoreSetupController.normalizePublicPhone('+254 700 123-456'), '+254700123456');
+      expect(StoreSetupController.normalizePublicPhone('0712 345 678'), '0712345678');
+      expect(StoreSetupController.normalizePublicPhone('(0712) 345.678'), '0712345678');
+      for (final bad in ['abc', '123', '0700-1234-567890123456', '+254 700 12']) {
+        expect(StoreSetupController.publicPhoneProblemOf(bad), contains('9 to 15 digits'),
+            reason: bad);
+      }
+      expect(StoreSetupController.publicPhoneProblemOf(''), isNull);
+      expect(StoreSetupController.publicPhoneProblemOf('+254 700 123 456'), isNull);
+    });
+
+    test('an empty public store phone stays private and is omitted on create', () async {
+      final backend = FakeBackend({
+        'GET /auth/me': (_) => _json(_owner()),
+        'GET /stores/name-available': (r) => _json({'name': r.url.queryParameters['name'],
+            'available': true}),
+        'POST /stores': (_) => _json(_storeJson(slug: 'clanix-electronics'), 201),
+      });
+      final c = StoreSetupController(repository: backend.repo, linkCheckDelay: Duration.zero);
+      await c.load();
+      await pumpEventQueue();
+      c
+        ..setSubcounty('Starehe')
+        ..photos = [const DraftImage(id: 'p1')];
+      expect(c.validate(StoreSetupStep.email), isNull);
+      final (store, problem) = await c.launch();
+      expect(problem, isNull);
+      expect(store, isNotNull);
+      expect(backend.bodiesFor('POST', '/stores').single.containsKey('public_phone'), isFalse);
+      c.dispose();
+    });
+
+    test('a valid public store phone is normalized and sent on create', () async {
+      final backend = FakeBackend({
+        'GET /auth/me': (_) => _json(_owner()),
+        'GET /stores/name-available': (r) => _json({'name': r.url.queryParameters['name'],
+            'available': true}),
+        'POST /stores': (_) => _json(_storeJson(slug: 'clanix-electronics',
+            publicPhone: '+254700123456'), 201),
+      });
+      final c = StoreSetupController(repository: backend.repo, linkCheckDelay: Duration.zero);
+      await c.load();
+      await pumpEventQueue();
+      c
+        ..setSubcounty('Starehe')
+        ..setPublicPhone('+254 700 123-456')
+        ..photos = [const DraftImage(id: 'p1')];
+      expect(c.validate(StoreSetupStep.email), isNull);
+      final (store, problem) = await c.launch();
+      expect(problem, isNull);
+      expect(store!.publicPhone, '+254700123456');
+      expect(backend.bodiesFor('POST', '/stores').single['public_phone'], '+254700123456');
+      c.dispose();
+    });
+
+    test('clearing an existing public store phone sends null on edit', () async {
+      final backend = FakeBackend({
+        'PATCH /stores/s1': (r) => _json({..._storeJson(), ...jsonDecode(r.body) as Map}),
+      });
+      final c = StoreSetupController.edit(
+          Store.fromJson(_storeJson(email: 'sales@clanix.co.ke', emailVerified: true,
+              publicPhone: '+254700123456')),
+          repository: backend.repo);
+      expect(c.publicPhone, '+254700123456');
+      c.setPublicPhone('');
+      expect(c.normalizedPublicPhone, isNull);
+      final (store, problem) = await c.saveSection(StoreSetupStep.email);
+      expect(problem, isNull);
+      final body = backend.bodiesFor('PATCH', '/stores/s1').single;
+      expect(body.containsKey('public_phone'), isTrue);
+      expect(body['public_phone'], isNull);
+      expect(store!.publicPhone, isNull);
+      c.dispose();
+    });
+
     test('settings save only the part being edited', () async {
       final backend = FakeBackend({
         'PATCH /stores/s1': (r) => _json({..._storeJson(), ...jsonDecode(r.body) as Map}),
@@ -986,6 +1074,25 @@ void main() {
             reason: '$excluded must not be offered for an online store');
       }
       expect(find.byKey(const Key('store-category-chip-Electronics')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('an invalid public phone is rejected inline on the contact step', (tester) async {
+      final backend = FakeBackend({
+        'GET /auth/me': (_) => _json(_owner()),
+        'GET /stores/name-available': (r) => _json({'name': r.url.queryParameters['name'],
+            'available': true}),
+      });
+      final c = StoreSetupController(repository: backend.repo, linkCheckDelay: Duration.zero);
+      await c.load();
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+          child: ListenableBuilder(listenable: c,
+              builder: (_, __) => EmailStep(c, onError: (_) {}))))));
+      await tester.enterText(find.byKey(const Key('public-phone-field')), '12-34');
+      await tester.pump();
+      expect(find.byKey(const Key('public-phone-error')), findsOneWidget);
+      expect(find.textContaining('9 to 15 digits'), findsOneWidget);
+      expect(c.validate(StoreSetupStep.email), contains('9 to 15 digits'));
       c.dispose();
     });
 

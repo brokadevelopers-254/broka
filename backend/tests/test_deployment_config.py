@@ -172,6 +172,23 @@ class TestRenderConfig:
         assert len(values) == 1, values
         assert values[0].get("value") == "true" and values[0].get("sync") is not True
 
+    def test_render_requires_the_storefront_launch_secrets_in_the_dashboard(self):
+        """These three have no safe default: the Render dashboard must hold them
+        before launch or storefront push / SMS silently stays off."""
+        cfg = yaml.safe_load((REPO_ROOT / "render.yaml").read_text())
+        env = {e["key"]: e for s in cfg["services"] if s.get("type") == "web"
+               for e in s.get("envVars", [])}
+        for key in ("WEB_PUSH_VAPID_PUBLIC_KEY", "WEB_PUSH_VAPID_PRIVATE_KEY", "TEXIN_API_KEY"):
+            assert key in env, f"{key} missing from render.yaml"
+            assert env[key].get("sync") is False, f"{key} must be sync: false (dashboard-only seed)"
+            assert "value" not in env[key], f"{key} must not carry a repository value"
+
+    def test_render_keeps_the_five_minute_sms_reminder_delay(self):
+        cfg = yaml.safe_load((REPO_ROOT / "render.yaml").read_text())
+        env = {e["key"]: e for s in cfg["services"] if s.get("type") == "web"
+               for e in s.get("envVars", [])}
+        assert env["MESSAGE_REMINDER_DELAY_SECONDS"]["value"] == "300"
+
     def test_render_does_not_advertise_auto_migrations(self):
         """The header claimed "Alembic auto-migrations" it never performed.
 

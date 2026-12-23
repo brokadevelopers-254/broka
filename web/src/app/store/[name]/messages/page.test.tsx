@@ -163,6 +163,35 @@ describe('messaging a store on its website', () => {
     expect(stub.to('/api/stores/conversations')[0]!.url).toBe('/api/stores/conversations?user=u1')
   })
 
+  it('shows the owner selfie on the store side of the conversation from owner.profile_photo', async () => {
+    api.getStore.mockResolvedValue(
+      store({
+        owner: {
+          name: 'Jane Wanjiru',
+          profile_photo: '/media/i/img/owner-selfie/thumb.webp',
+          verified: true,
+          rating: 4.8,
+          review_count: 12,
+          completed_deals: 12,
+          member_since: '2025-01-10T00:00:00',
+        },
+      }),
+    )
+    stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/s1/enquiries': json({
+        messages: [
+          { id: 'm2', role: 'seller', content: 'Yes, two left.', kind: 'text', created_at: '2026-11-17T08:05:00Z' },
+        ],
+      }),
+      '/api/stores/conversations': json({ conversations: [], partial: false }),
+    })
+    render(await MessagesPage(props()))
+    const bubble = await screen.findByText('Yes, two left.')
+    const avatar = bubble.closest('li')!.querySelector('img')
+    expect(avatar?.getAttribute('src')).toMatch(/^https?:\/\/.+\/media\/i\/img\/owner-selfie\/thumb\.webp$/)
+  })
+
   it("asks about the store's own product in that product's thread", async () => {
     api.getStore.mockResolvedValue(store())
     api.getListing.mockResolvedValue({ id: 'l1', name: 'Samsung A15', store_id: 's1' } as Listing)

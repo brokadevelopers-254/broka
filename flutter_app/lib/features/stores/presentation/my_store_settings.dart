@@ -277,6 +277,13 @@ class _SettingsTabState extends State<_SettingsTab> {
                   ])
                 : null,
           ),
+          CcListRow(
+            icon: Icons.phone_outlined,
+            title: 'Public store phone',
+            value: store.publicPhone ?? 'Hidden - not shown to buyers',
+            valueMissing: store.publicPhone == null,
+            onTap: () => _edit(context, StoreSetupStep.email),
+          ),
         ]),
         const SizedBox(height: CcSpace.x6),
         const CcEyebrow('Your selling'),

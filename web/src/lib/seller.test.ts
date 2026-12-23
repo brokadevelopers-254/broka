@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { GET as manifestRoute } from '@/app/store/manifest.webmanifest/route'
+import { GET as serviceWorkerRoute } from '@/app/store/sw.js/route'
 
 import { SERVICE_WORKER_SOURCE } from './service-worker'
 import { parseShillings, shillingsText, threadKey } from './seller'
@@ -56,6 +57,14 @@ describe('BROKA on a Home Screen', () => {
     expect(MANIFEST_PATH).toBe('/store/manifest.webmanifest')
     const res = manifestRoute()
     expect(res.headers.get('content-type')).toContain('application/manifest+json')
+    expect(res.headers.get('cache-control')).toBe('public, max-age=3600')
     expect(await res.json()).toEqual(webAppManifest())
+  })
+
+  it('serves the service worker with the scope header and no long cache', async () => {
+    const res = serviceWorkerRoute()
+    expect(res.headers.get('content-type')).toContain('application/javascript')
+    expect(res.headers.get('service-worker-allowed')).toBe('/store/')
+    expect(res.headers.get('cache-control')).toBe('no-cache, max-age=0')
   })
 })

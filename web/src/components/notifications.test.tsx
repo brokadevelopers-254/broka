@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { NotificationSettings, UpdatesFeed } from '@/lib/notifications'
 import { releaseBeforeSignOut, resetPushConfig, syncForUser } from '@/lib/push-client'
+import { resetPwaInstall } from '@/lib/pwa-install'
 import { resetSession } from '@/lib/session-client'
 import { json, SIGNED_IN, stubFetch } from '@/test/fixtures'
 
@@ -81,7 +82,18 @@ const enableButton = () => screen.findByRole('button', { name: 'Enable order and
 beforeEach(() => {
   resetSession()
   resetPushConfig()
+  resetPwaInstall()
+  localStorage.clear()
 })
+
+/** Chrome's install offer, as the browser dispatches it after load. */
+function fireInstallPrompt(outcome: 'accepted' | 'dismissed' = 'accepted') {
+  const prompt = vi.fn(async () => {})
+  const event = new Event('beforeinstallprompt')
+  Object.assign(event, { prompt, userChoice: Promise.resolve({ outcome, platform: 'web' }) })
+  window.dispatchEvent(event)
+  return { prompt, event }
+}
 
 afterEach(() => {
   delete (navigator as { serviceWorker?: unknown }).serviceWorker
@@ -173,6 +185,68 @@ describe('asking for browser notifications', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(screen.queryByTestId('push-offer')).toBeNull()
     expect(browser.notification.requestPermission).not.toHaveBeenCalled()
+  })
+})
+
+describe('adding BROKA to an Android Home Screen', () => {
+  it('captures beforeinstallprompt, shows the button beside the opt-in, and installs on press', async () => {
+    fakeBrowser()
+    api()
+    const { prompt } = fireInstallPrompt('accepted')
+    render(<NotificationOptIn context="order" />)
+    const install = await screen.findByRole('button', { name: 'Add BROKA to Home Screen' })
+    expect(await enableButton()).toBeTruthy()
+    // Capturing the event never prompts the person on its own.
+    expect(prompt).not.toHaveBeenCalled()
+
+    fireEvent.click(install)
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
+    // One press, one use: the button is gone for this page.
+    await waitFor(() => expect(screen.queryByTestId('pwa-install')).toBeNull())
+  })
+
+  it('hides the button when the browser prompt is dismissed', async () => {
+    fakeBrowser()
+    api()
+    const { prompt } = fireInstallPrompt('dismissed')
+    render(<NotificationOptIn context="messages" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add BROKA to Home Screen' }))
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByTestId('pwa-install')).toBeNull())
+  })
+
+  it('"Not now" snoozes the install offer for 14 days too', async () => {
+    fakeBrowser()
+    api()
+    fireInstallPrompt()
+    const { unmount } = render(<NotificationOptIn context="order" />)
+    await screen.findByRole('button', { name: 'Add BROKA to Home Screen' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Not now' }))
+    expect(screen.queryByTestId('pwa-install')).toBeNull()
+    expect(Number(localStorage.getItem('broka_push_snoozed_until'))).toBeGreaterThan(Date.now())
+    unmount()
+    render(<NotificationOptIn context="order" />)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(screen.queryByTestId('pwa-install')).toBeNull()
+  })
+
+  it('hides the button once the app is installed', async () => {
+    fakeBrowser()
+    api()
+    fireInstallPrompt()
+    render(<NotificationOptIn context="order" />)
+    await screen.findByRole('button', { name: 'Add BROKA to Home Screen' })
+    window.dispatchEvent(new Event('appinstalled'))
+    await waitFor(() => expect(screen.queryByTestId('pwa-install')).toBeNull())
+  })
+
+  it('never offers install while BROKA is already open from the Home Screen', async () => {
+    fakeBrowser({ standalone: true })
+    api()
+    fireInstallPrompt()
+    render(<NotificationOptIn context="order" />)
+    expect(await enableButton()).toBeTruthy()
+    expect(screen.queryByTestId('pwa-install')).toBeNull()
   })
 })
 

@@ -310,6 +310,11 @@ class Store {
   final String? businessEmail;
   final bool businessEmailVerified;
 
+  /// Optional opt-in phone published on the web storefront Contact card
+  /// (backend `phone`, set through `public_phone`). Private by default; the
+  /// owner's account phone is never exposed here.
+  final String? publicPhone;
+
   // Images. [logo]/[cover]/[photoImages] are stored images in three sizes;
   // [logoUrl]/[photos] are the plain strings older responses carry (a URL,
   // or base64 for a store the backend hasn't converted yet) - render any of
@@ -426,6 +431,7 @@ class Store {
     this.locationDescription,
     this.businessEmail,
     this.businessEmailVerified = false,
+    this.publicPhone,
     this.logo,
     this.cover,
     this.photoImages = const [],
@@ -468,6 +474,10 @@ class Store {
     final slug = json['slug'] as String;
     // `specialization` is what backends before phase 2 send.
     final category = json['category'] as String? ?? json['specialization'] as String?;
+    // The public payload says `phone`; accepting `public_phone` too lets an
+    // older/mirrored payload read the same opt-in field.
+    final rawPhone = (json['phone'] ?? json['public_phone']) as String?;
+    final publicPhone = rawPhone?.trim();
     return Store(
       id:   json['id']   as String,
       name: json['name'] as String,
@@ -488,6 +498,7 @@ class Store {
       locationDescription: json['location_description'] as String?,
       businessEmail: json['business_email'] as String?,
       businessEmailVerified: json['business_email_verified'] as bool? ?? false,
+      publicPhone: publicPhone == null || publicPhone.isEmpty ? null : publicPhone,
       logo:  ListingPhoto.fromJson(json['logo']),
       cover: ListingPhoto.fromJson(json['cover']),
       photoImages: ListingPhoto.listFromJson(json['photo_images']),

@@ -319,7 +319,29 @@ describe('StoreDetails', () => {
     expect(screen.getByText('3 products on sale')).toBeTruthy()
   })
 
-  it('shows an opted-in store phone as tel: and never falls back to personal owner phone or email', () => {
+  it('shows the owner selfie on the seller card from owner.profile_photo', () => {
+    render(
+      <StoreDetails
+        view={storeView(
+          shop({
+            owner: {
+              name: 'Jane Wanjiru',
+              profile_photo: '/media/i/img/owner-selfie/thumb.webp',
+              verified: true,
+              rating: 4.8,
+              review_count: 12,
+              completed_deals: 12,
+              member_since: '2025-01-10T00:00:00',
+            },
+          }),
+        )}
+      />,
+    )
+    const photo = screen.getByRole('img', { name: 'Jane Wanjiru' })
+    expect(photo.getAttribute('src')).toMatch(/^https?:\/\/.+\/media\/i\/img\/owner-selfie\/thumb\.webp$/)
+  })
+
+  it('shows an opted-in store phone as tel: directly under Location and never falls back to personal owner phone or email', () => {
     render(
       <StoreDetails
         view={storeView(
@@ -340,9 +362,27 @@ describe('StoreDetails', () => {
         )}
       />,
     )
-    expect(screen.getByText('+254700123456').getAttribute('href')).toBe('tel:+254700123456')
+    const phone = screen.getByText('+254700123456')
+    expect(phone.getAttribute('href')).toBe('tel:+254700123456')
     expect(screen.queryByText('+254799999999')).toBeNull()
     expect(screen.queryByText('personal@example.com')).toBeNull()
+    // The Contact card sits immediately after Location, and the number is
+    // inside it.
+    const location = screen.getByRole('heading', { name: 'Location' })
+    const contact = screen.getByRole('heading', { name: 'Contact' })
+    expect(location.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(contact.parentElement!.contains(phone)).toBe(true)
+  })
+
+  it('puts Show distance from you directly above Find it on the map for an approximate point', () => {
+    render(
+      <StoreDetails
+        view={storeView(shop({ approx_lat: -1.29, approx_lng: 36.82, distance_label: null }))}
+      />,
+    )
+    const distance = screen.getByRole('button', { name: 'Show distance from you' })
+    const map = screen.getByText('Find it on the map')
+    expect(distance.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('offers Write a review even when a store already has reviews, without saying only the app writes them', () => {

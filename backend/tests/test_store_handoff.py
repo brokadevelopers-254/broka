@@ -198,6 +198,34 @@ class TestOwnerProfilePhoto:
         assert payload["approx_lat"] is not None and payload["approx_lng"] is not None
 
     @pytest.mark.asyncio
+    async def test_legacy_asset_url_profile_photo_resolves_to_the_public_thumb(self, client):
+        owner_id, _ = await _user("Legacy Asset Owner")
+        asset_id = str(uuid.uuid4())
+        key = f"img/{asset_id}/thumb.webp"
+        photo_bytes = b"RIFF\x00\x00\x00\x00WEBPvp8-legacy-bytes"
+        async with AsyncSessionLocal() as db:
+            db.add(MediaAsset(
+                id=asset_id, owner_id=owner_id, purpose="avatar", storage="db",
+                width=480, height=480, sha256="x",
+                variants=json.dumps({"thumb": {"key": key, "w": 480, "h": 480}}),
+            ))
+            db.add(MediaBlob(key=key, content_type="image/webp", data=photo_bytes))
+            user = await db.get(User, owner_id)
+            # Older app build stored BROKA's own asset URL, not the asset id.
+            user.profile_photo_id = None
+            user.profile_photo = f"/media/i/{key}"
+            await db.commit()
+        store = await _store(owner_id, "Legacy Asset Shop")
+
+        payload = (await client.get(f"/stores/slug/{store.slug}")).json()
+        photo = payload["owner"]["profile_photo"]
+        assert isinstance(photo, str) and photo and not photo.startswith("data:")
+        path = urlsplit(photo).path
+        assert path == f"/media/i/{key}"
+        res = await client.get(path)
+        assert res.status_code == 200 and res.content == photo_bytes
+
+    @pytest.mark.asyncio
     async def test_unconverted_base64_or_missing_photo_is_null_not_base64(self, client):
         owner_id, _ = await _user("Legacy Photo")
         async with AsyncSessionLocal() as db:
@@ -624,6 +652,8 @@ class TestPublicPhoneOptIn:
 
         pub = await client.get(f"/stores/{store.id}")
         assert pub.json()["phone"] == "+254700123456"
+        by_slug = await client.get(f"/stores/slug/{store.slug}")
+        assert by_slug.json()["phone"] == "+254700123456"
         page = await client.get(f"/store/{store.slug}", headers={"x-forwarded-host": "broka.co.ke"})
         assert page.status_code == 200
         # Backend fallback HTML page deliberately never shows phone numbers (web.py);

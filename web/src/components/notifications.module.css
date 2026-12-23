@@ -78,6 +78,34 @@
   align-items: center;
 }
 
+/* Room for the push confirmation and an install button beside each other. */
+.installStack {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+/* One-tap Home Screen install: no box-shadow or transform transition, so
+   pressing it does not repaint the constellation backdrop. */
+.installButton {
+  min-height: 42px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 13px;
+  border: 1px solid rgb(84 215 233 / 0.45);
+  background: rgb(84 215 233 / 0.08);
+  color: var(--text-high);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.installButton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .steps {
   margin: 0;
   padding-left: 20px;
