@@ -40,11 +40,14 @@ export function MessagingWorkspace({
   store,
   product,
   back,
+  ownerPhoto = null,
 }: {
   store: ChatStore
   product: ChatProduct | null
   /** Where the conversation was opened from: the product, or the store. */
   back: { href: string; label: string }
+  /** Store owner selfie for incoming chat bubble avatars, falling back to store.logo. */
+  ownerPhoto?: string | null
 }) {
   const session = useSession()
   const wide = useWide()
@@ -87,7 +90,7 @@ export function MessagingWorkspace({
           key={activeKey}
           storeId={store.id}
           storeName={store.name}
-          storeLogo={store.logo}
+          storeLogo={ownerPhoto ?? store.logo}
           listingId={product?.id}
           productName={product?.name}
           header={<ConversationHeader store={store} product={product} back={back} />}

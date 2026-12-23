@@ -65,6 +65,13 @@ export default async function StoreMessagesPage({ params, searchParams }: Props)
   // The small size for the conversation's header, never a legacy base64
   // photo (the product page shows those).
   const thumb = product ? resolveSizes(product.cover ?? product.photos?.[0] ?? null, API_URL)?.thumb ?? null : null
+  const rawOwnerPhoto = store.owner?.profile_photo?.trim() ?? null
+  const ownerPhoto =
+    rawOwnerPhoto && !rawOwnerPhoto.startsWith('data:')
+      ? rawOwnerPhoto.startsWith('http://') || rawOwnerPhoto.startsWith('https://')
+        ? rawOwnerPhoto
+        : `${API_URL.replace(/\/+$/, '')}/${rawOwnerPhoto.replace(/^\/+/, '')}`
+      : null
 
   return (
     <StorefrontShell layout="chat">
@@ -90,6 +97,7 @@ export default async function StoreMessagesPage({ params, searchParams }: Props)
             href: view.path,
             shopHref: storeShopPath(store.slug),
           }}
+          ownerPhoto={ownerPhoto}
           product={
             product && card
               ? {
