@@ -344,6 +344,12 @@ scam_report_limiter = _make_limiter(
 feedback_submit_limiter = _make_limiter(
     "feedback_submit", limit=1000 if _settings.is_test else 10, window_seconds=3600)
 
+# Store reviews (POST /stores/{id}/reviews), keyed by the signed-in buyer.
+# One buyer writes a handful of reviews at most; 20 an hour is generous for
+# a busy shopping day and stops a script farming ratings on a shop.
+review_submit_limiter = _make_limiter(
+    "review_submit", limit=1000 if _settings.is_test else 20, window_seconds=3600)
+
 # Store orders (api/domains/store_orders/router.py). Submissions are keyed
 # by the signed-in buyer AND by their address (client_ip): each one lands in
 # a seller's queue and buzzes their phone, so one account - or one script
