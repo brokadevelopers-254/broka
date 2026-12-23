@@ -2173,6 +2173,7 @@ Modules:
 - `web/src/components/StoreHero.tsx` — The store's cover-led opening card: its own sign and name, what and where it sells, a compact trust row, then the two useful next actions.
 - `web/src/components/StoreLanding.tsx` — A store's home: an inventory-aware shopfront, not a dashboard of widgets.
 - `web/src/components/StoreOwnerReport.tsx`
+- `web/src/components/StoreReviewForm.tsx`
 - `web/src/components/StorefrontShell.tsx` — Shared, store-agnostic canvas over BROKA's connected constellation background: every store page and the buyer's account pages.
 - `web/src/components/TransactionPrep.tsx` — "Prepare your deal": the step between "I want to use this escrow provider" and the provider's own website, in a dialog over the page.
 - `web/src/components/TrustChips.tsx` — The seller's real record: verified, completed deals, rating, deal time, since.
