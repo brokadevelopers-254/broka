@@ -1,0 +1,498 @@
++  }
++  if (init.cookies) {
++    headers.cookie = Object.entries(init.cookies).map(([k, v]) => `${k}=${v}`).join('; ')
++  }
++  return new NextRequest(`https://broka.co.ke${path}`, {
++    method: 'POST',
++    headers,
++    body: body === undefined ? undefined : JSON.stringify(body),
++  })
++}
++
++afterEach(() => vi.unstubAllGlobals())
++
++describe('POST /api/stores/[id]/reviews', () => {
++  it('forwards the buyer session, rating, trimmed comment and idempotency key', async () => {
++    const { fn, to } = stubFetch({
++      [api('/stores/s1/reviews')]: json({ id: 'r1', message: 'Thanks — your review has been submitted.', internal: 'x' }, 201),
++    })
++    const res = await createStoreReview(
++      request('/api/stores/s1/reviews', { rating: 5, comment: '  Great store.  ', store_id: 'ignored' }, {
++        cookies: { broka_at: 'tok-1' },
++        headers: { 'x-idempotency-key': 'idem-123' },
++      }),
++      ctx('s1'),
++    )
++    expect(res.status).toBe(201)
++    expect(await res.json()).toEqual({ id: 'r1', message: 'Thanks — your review has been submitted.' })
++    expect(to(api('/stores/s1/reviews'), 'POST')).toHaveLength(1)
++    const sent = to(api('/stores/s1/reviews'), 'POST')[0]!
++    expect(sent.headers.authorization).toBe('Bearer tok-1')
++    expect(sent.headers['x-idempotency-key']).toBe('idem-123')
++    expect(sent.body).toEqual({ rating: 5, comment: 'Great store.' })
++    expect(fn).toHaveBeenCalledTimes(1)
++  })
++
++  it('refuses cross-site posts without calling the API', async () => {
++    const { fn } = stubFetch({})
++    const noHeader = new NextRequest('https://broka.co.ke/api/stores/s1/reviews', {
++      method: 'POST',
++      headers: { 'content-type': 'application/json', cookie: 'broka_at=tok' },
++      body: JSON.stringify({ rating: 5 }),
++    })
++    expect((await createStoreReview(noHeader, ctx('s1'))).status).toBe(403)
++    const crossSite = await createStoreReview(
++      request('/api/stores/s1/reviews', { rating: 5 }, {
++        cookies: { broka_at: 'tok' },
++        headers: { 'sec-fetch-site': 'cross-site' },
++      }),
++      ctx('s1'),
++    )
++    expect(crossSite.status).toBe(403)
++    expect(fn).not.toHaveBeenCalled()
++  })
++
++  it('returns 401 for a signed-out visitor without calling the API', async () => {
++    const { fn } = stubFetch({})
++    const res = await createStoreReview(request('/api/stores/s1/reviews', { rating: 4 }), ctx('s1'))
++    expect(res.status).toBe(401)
++    expect((await res.json()).error.code).toBe('SIGNED_OUT')
++    expect(fn).not.toHaveBeenCalled()
++  })
++
++  it('rejects invalid store ids, ratings and over-long comments before calling the API', async () => {
++    const { fn } = stubFetch({})
++    expect((await createStoreReview(
++      request('/api/stores/bad/reviews', { rating: 5 }, { cookies: { broka_at: 'tok' } }),
++      ctx('../bad'),
++    )).status).toBe(404)
++    for (const rating of [0, 6, -1, 4.5, '5', undefined]) {
++      const res = await createStoreReview(
++        request('/api/stores/s1/reviews', { rating }, { cookies: { broka_at: 'tok' } }),
++        ctx('s1'),
++      )
++      expect(res.status).toBe(400)
++    }
++    const long = await createStoreReview(
++      request('/api/stores/s1/reviews', { rating: 5, comment: 'a'.repeat(1001) }, { cookies: { broka_at: 'tok' } }),
++      ctx('s1'),
++    )
++    expect(long.status).toBe(400)
++    expect(fn).not.toHaveBeenCalled()
++  })
++
++  it('passes backend 403, 409 and 422 messages through in the web error shape', async () => {
++    stubFetch({
++      [api('/stores/s403/reviews')]: json({ detail: 'You can review this store once you have talked with them' }, 403),
++      [api('/stores/s409/reviews')]: json({ detail: 'You have already reviewed this store' }, 409),
++      [api('/stores/s422/reviews')]: json({ detail: [{ msg: 'Input should be less than or equal to 5' }] }, 422),
++    })
++    const r403 = await createStoreReview(
++      request('/api/stores/s403/reviews', { rating: 4 }, { cookies: { broka_at: 'tok' } }), ctx('s403'))
++    expect(r403.status).toBe(403)
++    expect((await r403.json()).error.message).toContain('review this store')
++
++    const r409 = await createStoreReview(
++      request('/api/stores/s409/reviews', { rating: 4 }, { cookies: { broka_at: 'tok' } }), ctx('s409'))
++    expect(r409.status).toBe(409)
++    expect((await r409.json()).error.message).toBe('You have already reviewed this store')
++
++    const r422 = await createStoreReview(
++      request('/api/stores/s422/reviews', { rating: 4 }, { cookies: { broka_at: 'tok' } }), ctx('s422'))
++    expect(r422.status).toBe(422)
++    expect(typeof (await r422.json()).error.message).toBe('string')
++  })
++})
+diff --git a/web/src/app/store/[name]/about/page.test.tsx b/web/src/app/store/[name]/about/page.test.tsx
+index 3de6f53..875f653 100644
+--- a/web/src/app/store/[name]/about/page.test.tsx
++++ b/web/src/app/store/[name]/about/page.test.tsx
+@@ -11,6 +11,7 @@ class Navigated extends Error {
+   }
+ }
+ vi.mock('next/navigation', () => ({
++  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+   notFound: () => {
+     throw new Navigated('notFound')
+   },
+diff --git a/web/src/components/StoreDetails.tsx b/web/src/components/StoreDetails.tsx
+index 62476d8..753ae61 100644
+--- a/web/src/components/StoreDetails.tsx
++++ b/web/src/components/StoreDetails.tsx
+@@ -79,10 +79,10 @@ export function StoreDetails({
+   const area = placeLine(store.subcounty, store.county) ?? store.country
+   const landmark = store.location_description?.trim() || null
+   const mapQuery = placeLine(store.location_description, store.subcounty, store.country)
+-  const email =
+-    (store.business_email && store.business_email_verified ? store.business_email : null) ||
+-    (owner?.email?.trim() || null)
+-  const phone = (owner?.phone?.trim() || store.phone?.trim() || null)
++  // Only the store's own business contact fields are public: never an
++  // owner's personal account email or phone.
++  const email = store.business_email && store.business_email_verified ? store.business_email : null
++  const phone = store.phone?.trim() || null
+   const seenPhoto = new Set<string>()
+   const photoSlides: HeroSlide[] = []
+   if (view.cover?.src) {
+@@ -176,6 +176,7 @@ export function StoreDetails({
+               <StoreDistance
+                 lat={store.lat ?? store.approx_lat}
+                 lng={store.lng ?? store.approx_lng}
++                approximate={store.lat == null}
+                 className={`${styles.mutedLine} ${styles.iconLine}`}
+                 buttonClassName={styles.distanceButton}
+               />
+@@ -435,9 +436,10 @@ export function StoreDetails({
+                     Showing {reviews?.reviews.length ?? 0} of {reviewCountLabel(summary.count)}
+                   </p>
+                 )}
++                <StoreReviewForm storeId={store.id} storeName={store.name} />
+                 <p className={styles.reviewsNote}>
+-                  Reviews are written in the BROKA app by buyers who had a deal on this store&apos;s products, or a
+-                  chat the store answered.
++                  Reviews come from buyers who had a deal on this store&apos;s products, or a conversation with
++                  this store that the owner answered.
+                 </p>
+               </>
+             )}
+diff --git a/web/src/components/StoreDistance.tsx b/web/src/components/StoreDistance.tsx
+index c52495e..93f8cb9 100644
+--- a/web/src/components/StoreDistance.tsx
++++ b/web/src/components/StoreDistance.tsx
+@@ -14,7 +14,12 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
+   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+ }
+ 
+-function formatDistance(km: number): string {
++function formatDistance(km: number, approximate = false): string {
++  if (approximate) {
++    // Public location is rounded to ~1 km (approx_lat/approx_lng): label it
++    // approximate rather than claiming metre-level precision to a pin.
++    return `≈ ${km < 10 ? km.toFixed(1) : Math.round(km)} km away`
++  }
+   if (km < 1) {
+     const meters = Math.max(50, Math.round((km * 1000) / 50) * 50)
+     return `${meters} m away`
+@@ -25,11 +30,13 @@ function formatDistance(km: number): string {
+ export function StoreDistance({
+   lat,
+   lng,
++  approximate = false,
+   className,
+   buttonClassName,
+ }: {
+   lat: number | null | undefined
+   lng: number | null | undefined
++  approximate?: boolean
+   className?: string
+   buttonClassName?: string
+ }) {
+@@ -47,7 +54,7 @@ export function StoreDistance({
+     navigator.geolocation.getCurrentPosition(
+       (pos) => {
+         const km = haversineKm(pos.coords.latitude, pos.coords.longitude, lat, lng)
+-        setLabel(formatDistance(km))
++        setLabel(formatDistance(km, approximate))
+         setStatus('idle')
+       },
+       () => {
+diff --git a/web/src/components/StoreReviewForm.test.tsx b/web/src/components/StoreReviewForm.test.tsx
+index 2eb484b..bc1812e 100644
+--- a/web/src/components/StoreReviewForm.test.tsx
++++ b/web/src/components/StoreReviewForm.test.tsx
+@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
+ 
+ import { StoreReviewForm } from './StoreReviewForm'
+ 
+-afterEach(() => vi.unstubAllGlobals())
++const refreshMock = vi.fn()
++vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: refreshMock }) }))
++
++afterEach(() => {
++  vi.unstubAllGlobals()
++  vi.clearAllMocks()
++})
+ 
+ describe('StoreReviewForm', () => {
+   it('submits a star rating and comment to the store reviews endpoint', async () => {
+@@ -43,4 +49,41 @@ describe('StoreReviewForm', () => {
+ 
+     expect((await screen.findByRole('alert')).textContent).toContain('Sign in to BROKA')
+   })
++  it('reuses one idempotency key across retries and refreshes reviews on success', async () => {
++    const fetchMock = vi.fn()
++      .mockRejectedValueOnce(new Error('network down'))
++      .mockResolvedValueOnce(new Response(
++        JSON.stringify({ id: 'rev-2', message: 'Thanks — your review has been submitted.' }),
++        { status: 201, headers: { 'Content-Type': 'application/json' } },
++      ))
++    vi.stubGlobal('fetch', fetchMock)
++
++    render(<StoreReviewForm storeId="s1" storeName="Clanix" />)
++    fireEvent.click(screen.getByRole('button', { name: 'Write a review' }))
++    fireEvent.click(screen.getByRole('radio', { name: '4 stars' }))
++    fireEvent.click(screen.getByRole('button', { name: 'Submit review' }))
++    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't reach BROKA")
++    fireEvent.click(screen.getByRole('button', { name: 'Submit review' }))
++    expect((await screen.findByRole('status')).textContent).toContain('submitted')
++
++    expect(fetchMock).toHaveBeenCalledTimes(2)
++    const key1 = new Headers(fetchMock.mock.calls[0]![1]?.headers).get('x-idempotency-key')
++    const key2 = new Headers(fetchMock.mock.calls[1]![1]?.headers).get('x-idempotency-key')
++    expect(key1).toBeTruthy()
++    expect(key2).toBe(key1)
++    expect(refreshMock).toHaveBeenCalledTimes(1)
++  })
++
++  it('shows the backend ineligibility or duplicate message instead of a generic failure', async () => {
++    vi.stubGlobal('fetch', vi.fn(async () => new Response(
++      JSON.stringify({ error: { code: 'HTTP_409', message: 'You have already reviewed this store' } }),
++      { status: 409, headers: { 'Content-Type': 'application/json' } },
++    )))
++    render(<StoreReviewForm storeId="s1" storeName="Clanix" />)
++    fireEvent.click(screen.getByRole('button', { name: 'Write a review' }))
++    fireEvent.click(screen.getByRole('radio', { name: '5 stars' }))
++    fireEvent.click(screen.getByRole('button', { name: 'Submit review' }))
++    expect((await screen.findByRole('alert')).textContent).toBe('You have already reviewed this store')
++    expect(refreshMock).not.toHaveBeenCalled()
++  })
+ })
+diff --git a/web/src/components/StoreReviewForm.tsx b/web/src/components/StoreReviewForm.tsx
+index 120fc05..5835389 100644
+--- a/web/src/components/StoreReviewForm.tsx
++++ b/web/src/components/StoreReviewForm.tsx
+@@ -1,5 +1,6 @@
+ 'use client'
+ 
++import { useRouter } from 'next/navigation'
+ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+ 
+ import { newKey, webFetch } from '@/lib/web-api'
+@@ -26,7 +27,11 @@ export function StoreReviewForm({
+   const [pending, setPending] = useState(false)
+   const [error, setError] = useState<string | null>(null)
+   const [success, setSuccess] = useState<string | null>(null)
++  const router = useRouter()
+   const dialogRef = useRef<HTMLDivElement>(null)
++  // One key per review draft (kept across retries on a flaky connection),
++  // replaced when a new review dialog is opened or after a success.
++  const idempotencyKeyRef = useRef<string | null>(null)
+   const closeRef = useRef<HTMLButtonElement>(null)
+   const titleId = useId()
+ 
+@@ -43,6 +48,7 @@ export function StoreReviewForm({
+   }, [open])
+ 
+   function close() {
++    idempotencyKeyRef.current = null
+     setOpen(false)
+     setRating(0)
+     setComment('')
+@@ -59,6 +65,7 @@ export function StoreReviewForm({
+ 
+   async function submit(event: FormEvent<HTMLFormElement>) {
+     event.preventDefault()
++    if (pending) return
+     if (rating < 1 || rating > 5) {
+       setError('Pick a star rating from 1 to 5.')
+       return
+@@ -66,25 +73,26 @@ export function StoreReviewForm({
+     const trimmed = comment.trim()
+     setPending(true)
+     setError(null)
++    idempotencyKeyRef.current ??= newKey()
+     const result = await webFetch<{ id: string; message?: string }>(`/api/stores/${storeId}/reviews`, {
+       method: 'POST',
+       body: { rating, comment: trimmed },
+-      idempotencyKey: newKey(),
++      idempotencyKey: idempotencyKeyRef.current,
+     })
+     setPending(false)
+     if (!result.ok) {
+       if (result.status === 401) {
+         setError('Sign in to BROKA from this store page, then try again.')
+-      } else if (result.status === 404) {
+-        setError('Online review submission is not available for this store yet. Please try again later or review in the BROKA app.')
+       } else {
+         setError(result.error.message)
+       }
+       return
+     }
++    idempotencyKeyRef.current = null
+     setSuccess(result.data.message ?? 'Thanks — your review has been submitted.')
+     setComment('')
+     setRating(0)
++    router.refresh()
+   }
+ 
+   return (
+diff --git a/web/src/components/components.test.tsx b/web/src/components/components.test.tsx
+index 8b34e7e..1ca1748 100644
+--- a/web/src/components/components.test.tsx
++++ b/web/src/components/components.test.tsx
+@@ -35,7 +35,7 @@ import { TrustChips } from './TrustChips'
+ import { VisitBeacon } from './VisitBeacon'
+ 
+ const push = vi.fn()
+-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
++vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }))
+ 
+ const card = (id: string, name = `Item ${id}`): ProductCardData => ({
+   id,
+@@ -319,6 +319,45 @@ describe('StoreDetails', () => {
+     expect(screen.getByText('3 products on sale')).toBeTruthy()
+   })
+ 
++  it('shows an opted-in store phone as tel: and never falls back to personal owner phone or email', () => {
++    render(
++      <StoreDetails
++        view={storeView(
++          shop({
++            phone: '+254700123456',
++            owner: {
++              name: 'Jane Wanjiru',
++              verified: true,
++              rating: 4.8,
++              review_count: 12,
++              completed_deals: 12,
++              member_since: '2025-01-10T00:00:00',
++              // Even if a stray payload ever carried these, the Contact card ignores them:
++              phone: '+254799999999',
++              email: 'personal@example.com',
++            } as never,
++          }),
++        )}
++      />,
++    )
++    expect(screen.getByText('+254700123456').getAttribute('href')).toBe('tel:+254700123456')
++    expect(screen.queryByText('+254799999999')).toBeNull()
++    expect(screen.queryByText('personal@example.com')).toBeNull()
++  })
++
++  it('offers Write a review even when a store already has reviews, without saying only the app writes them', () => {
++    const reviews: StoreReviews = {
++      summary: { avg: 5, count: 1, distribution: { '5': 1, '4': 0, '3': 0, '2': 0, '1': 0 } },
++      reviews: [
++        { id: 'r1', rating: 5, comment: 'Quick replies.', created_at: '2026-12-01T10:00:00', reviewer_name: 'Amina W.' },
++      ],
++    }
++    render(<StoreDetails view={storeView(shop())} reviews={reviews} />)
++    expect(screen.getByText('Quick replies.')).toBeTruthy()
++    expect(screen.getByRole('button', { name: 'Write a review' })).toBeTruthy()
++    expect(screen.queryByText(/written in the BROKA app/i)).toBeNull()
++  })
++
+   it('tells buyers to pay the store directly after seeing the item - never to pay through BROKA', () => {
+     render(<StoreDetails view={storeView(shop())} />)
+     const safety = screen.getByRole('heading', { name: 'Buying safely' }).parentElement!
+     expect(within(safety).getByText('Pay the store directly.')).toBeTruthy()
+diff --git a/web/src/components/messaging.test.tsx b/web/src/components/messaging.test.tsx
+index 097d8fd..0d2f0a3 100644
+--- a/web/src/components/messaging.test.tsx
++++ b/web/src/components/messaging.test.tsx
+@@ -8,6 +8,8 @@ import { type Call, json, SIGNED_IN, stubFetch } from '@/test/fixtures'
+ import { EnquiryThread } from './EnquiryThread'
+ import { InboxView } from './InboxView'
+ 
++vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }))
++
+ const THREAD = '/api/stores/s1/enquiries'
+ const at = (minute: number) => new Date(Date.UTC(2026, 10, 18, 5, minute)).toISOString()
+ const message = (id: string, role: 'buyer' | 'seller', content: string, minute: number, over: Record<string, unknown> = {}) => ({
+diff --git a/web/src/components/order-lists.test.tsx b/web/src/components/order-lists.test.tsx
+index 2bc100a..4f0eefa 100644
+--- a/web/src/components/order-lists.test.tsx
++++ b/web/src/components/order-lists.test.tsx
+@@ -1,5 +1,5 @@
+ import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+-import { beforeEach, describe, expect, it } from 'vitest'
++import { beforeEach, describe, expect, it, vi } from 'vitest'
+ 
+ import type { OrderSummary } from '@/lib/orders'
+ import { resetSession } from '@/lib/session-client'
+@@ -8,6 +8,8 @@ import { json, SIGNED_IN, stubFetch } from '@/test/fixtures'
+ import { EnquiryThread } from './EnquiryThread'
+ import { OrdersList } from './OrdersList'
+ 
++vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }))
++
+ beforeEach(() => resetSession())
+ 
+ const summary = (over: Partial<OrderSummary> = {}): OrderSummary => ({
+diff --git a/web/src/components/store-distance.test.tsx b/web/src/components/store-distance.test.tsx
+new file mode 100644
+index 0000000..b676e3a
+--- /dev/null
++++ b/web/src/components/store-distance.test.tsx
+@@ -0,0 +1,46 @@
++// @vitest-environment jsdom
++import { fireEvent, render, screen, waitFor } from '@testing-library/react'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++
++import { StoreDistance } from './StoreDistance'
++
++afterEach(() => {
++  vi.restoreAllMocks()
++  vi.unstubAllGlobals()
++})
++
++function stubGeolocation(latitude: number, longitude: number) {
++  Object.defineProperty(navigator, 'permissions', {
++    configurable: true,
++    value: { query: vi.fn(async () => ({ state: 'prompt' })) },
++  })
++  Object.defineProperty(navigator, 'geolocation', {
++    configurable: true,
++    value: {
++      getCurrentPosition: vi.fn((ok: PositionCallback) => {
++        ok({ coords: { latitude, longitude } } as GeolocationPosition)
++      }),
++    },
++  })
++}
++
++describe('StoreDistance', () => {
++  it('labels a distance to approximate public coordinates with ≈ and no metre precision', async () => {
++    // ~0.35 km from (-1.286, 36.817) to (-1.29, 36.82), an approx_* area point.
++    stubGeolocation(-1.286, 36.817)
++    render(<StoreDistance lat={-1.29} lng={36.82} approximate />)
++    fireEvent.click(screen.getByRole('button', { name: /Show distance from you/i }))
++    await waitFor(() => expect(screen.getByTestId('store-distance').textContent).toContain('≈'))
++    expect(screen.getByTestId('store-distance').textContent).not.toMatch(/\d+\s*m away/)
++  })
++
++  it('keeps exact distance unmarked when measuring to an exact pin', async () => {
++    // ~1.11 km north of start point.
++    stubGeolocation(-1.286, 36.817)
++    render(<StoreDistance lat={-1.276} lng={36.817} approximate={false} />)
++    fireEvent.click(screen.getByRole('button', { name: /Show distance from you/i }))
++    await waitFor(() => expect(screen.getByTestId('store-distance')).toBeTruthy())
++    expect(screen.getByTestId('store-distance').textContent).not.toContain('≈')
++    expect(screen.getByTestId('store-distance').textContent).toContain('km away')
++  })
++})
+diff --git a/web/src/lib/types.ts b/web/src/lib/types.ts
+index 8cdb8fa..c71f771 100644
+--- a/web/src/lib/types.ts
++++ b/web/src/lib/types.ts
+@@ -15,11 +15,8 @@ export interface ImageSizes {
+ export interface StoreOwner {
+   /** Who runs the store. Absent from API versions before "Store details". */
+   name?: string | null
+-  /** Owner's profile picture (selfie URL/path), when published by the API. */
++  /** Public owner selfie URL from their image asset, when published (never base64). */
+   profile_photo?: string | null
+-  /** Owner phone/email when explicitly exposed by the API. */
+-  phone?: string | null
+-  email?: string | null
+   verified: boolean
+   /**
+    * The owner's buyer-review average, 1-5. Null when nobody has reviewed
+@@ -59,6 +56,7 @@ export interface Store {
+   distance_label?: string | null
+   business_email: string | null
+   business_email_verified: boolean
++  /** Opt-in public business phone set on the store; null/absent until published. */
+   phone?: string | null
+   logo: ImageSizes | null
+   cover: ImageSizes | null
