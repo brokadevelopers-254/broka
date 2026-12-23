@@ -171,6 +171,7 @@ export function EnquiryThread({
   storeId,
   storeName,
   storeLogo = null,
+  responseMinutes = null,
   listingId,
   productName,
   header,
@@ -180,6 +181,8 @@ export function EnquiryThread({
   storeId: string
   storeName: string
   storeLogo?: string | null
+  /** Measured average reply time in minutes, when provided by the API. */
+  responseMinutes?: number | null
   listingId?: string
   productName?: string
   /** The conversation's header (ConversationHeader): who, and what about. */
@@ -576,10 +579,21 @@ export function EnquiryThread({
             Couldn&apos;t check for new messages just now - trying again shortly.
           </p>
         )}
-        {/* Once the buyer has written: invite them to review the store (as in
-            the BROKA app chat), and offer browser notifications for replies. */}
+        {/* Once the buyer has written: set reply-time expectations, invite them
+            to review the store (as in the BROKA app chat), and offer browser /
+            Home Screen notifications for instant replies. */}
         {!asStore && shown.some((m) => m.role === 'buyer') && (
           <>
+            <p className={styles.replyExpectation} role="status" data-testid="reply-expectation">
+              <Icon name="clock" size={14} />
+              <span>
+                {responseMinutes && responseMinutes > 0
+                  ? responseMinutes < 60
+                    ? `${storeName} usually replies within ${Math.round(responseMinutes)} min. We'll alert you when they reply.`
+                    : `${storeName} usually replies within ~${Math.round(responseMinutes / 60)}h. We'll alert you when they reply.`
+                  : `We'll text you when ${storeName} replies — turn on notifications below for instant alerts.`}
+              </span>
+            </p>
             <div className={styles.threadReview}>
               <StoreReviewForm
                 storeId={storeId}

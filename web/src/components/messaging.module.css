@@ -527,6 +527,28 @@
 }
 
 /* The offer of browser notifications, under the buyer's messages. */
+.replyExpectation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: 440px;
+  margin: 14px auto 2px;
+  padding: 7px 12px;
+  border: 1px solid rgb(84 215 233 / 0.22);
+  border-radius: 999px;
+  background: rgb(12 24 38 / 0.65);
+  color: rgb(196 226 236 / 0.9);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.replyExpectation svg {
+  flex: none;
+  color: var(--cyan, #54d7e9);
+}
+
 .threadReview {
   display: flex;
   justify-content: center;

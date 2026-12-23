@@ -98,6 +98,7 @@ export default async function StoreMessagesPage({ params, searchParams }: Props)
             shopHref: storeShopPath(store.slug),
           }}
           ownerPhoto={ownerPhoto}
+          responseMinutes={typeof store.response_minutes === 'number' && store.response_minutes > 0 ? store.response_minutes : null}
           product={
             product && card
               ? {

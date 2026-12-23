@@ -41,6 +41,7 @@ export function MessagingWorkspace({
   product,
   back,
   ownerPhoto = null,
+  responseMinutes = null,
 }: {
   store: ChatStore
   product: ChatProduct | null
@@ -48,6 +49,8 @@ export function MessagingWorkspace({
   back: { href: string; label: string }
   /** Store owner selfie for incoming chat bubble avatars, falling back to store.logo. */
   ownerPhoto?: string | null
+  /** Measured average reply time in minutes, when provided by the API. */
+  responseMinutes?: number | null
 }) {
   const session = useSession()
   const wide = useWide()
@@ -91,6 +94,7 @@ export function MessagingWorkspace({
           storeId={store.id}
           storeName={store.name}
           storeLogo={ownerPhoto ?? store.logo}
+          responseMinutes={responseMinutes}
           listingId={product?.id}
           productName={product?.name}
           header={<ConversationHeader store={store} product={product} back={back} />}
