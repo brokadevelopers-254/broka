@@ -122,7 +122,7 @@ index 62476d8..753ae61 100644
 @@ -79,10 +79,10 @@ export function StoreDetails({
    const area = placeLine(store.subcounty, store.county) ?? store.country
    const landmark = store.location_description?.trim() || null
-   const mapQuery = placeLine(store.location_description, store.subcounty, store.country)
+   const mapQuery = placeLine(store.location_description, store.subcounty, store.county, store.country)
 -  const email =
 -    (store.business_email && store.business_email_verified ? store.business_email : null) ||
 -    (owner?.email?.trim() || null)
