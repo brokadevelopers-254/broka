@@ -95,7 +95,7 @@ export function StoreOwnerReport({ storeId, storeName }: { storeId: string; stor
     <>
       <button type="button" className={styles.reportButton} onClick={() => setOpen(true)}>
         <Icon name="alert" size={16} />
-        <span>Report store owner</span>
+        <span>Report store</span>
       </button>
       {open && (
         <div className={styles.scrim} onClick={close}>
@@ -111,7 +111,7 @@ export function StoreOwnerReport({ storeId, storeName }: { storeId: string; stor
             <header className={styles.header}>
               <div>
                 <h2 id={titleId}>Report {storeName}</h2>
-                <p>Report the store owner to BROKA&apos;s trust and safety team.</p>
+                <p>Report this store to BROKA&apos;s trust and safety team.</p>
               </div>
               <button ref={closeRef} type="button" className={styles.close} onClick={close} aria-label="Close report dialog">
                 ×

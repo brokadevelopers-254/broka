@@ -1,0 +1,216 @@
+.trigger {
+  margin-top: 14px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgb(139 117 255 / 0.45);
+  border-radius: 14px;
+  background: rgb(139 117 255 / 0.14);
+  color: var(--text-high, #f6f7ff);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 11px 16px;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.trigger:hover,
+.trigger:focus-visible {
+  border-color: rgb(84 215 233 / 0.7);
+  background: rgb(139 117 255 / 0.24);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.scrim {
+  align-items: center;
+  background: rgb(3 4 10 / 0.8);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 20px;
+  position: fixed;
+  z-index: 60;
+}
+
+.dialog {
+  background: var(--bg-card, #0a0e1d);
+  border: 1px solid var(--border-strong, rgb(196 204 232 / 0.22));
+  border-radius: 20px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 0.55);
+  max-height: min(680px, 92vh);
+  max-width: 520px;
+  overflow-y: auto;
+  width: 100%;
+}
+
+.header {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border, rgb(196 204 232 / 0.11));
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 20px;
+}
+
+.header h2 {
+  color: var(--text-high, #f6f7ff);
+  font-size: 20px;
+  margin: 0;
+}
+
+.header p {
+  color: var(--text-mid, #c6cbde);
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+
+.close {
+  background: transparent;
+  border: 0;
+  color: var(--text-mid, #c6cbde);
+  cursor: pointer;
+  font-size: 26px;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.close:hover,
+.close:focus-visible {
+  color: var(--text-high, #f6f7ff);
+  outline: none;
+}
+
+.body {
+  padding: 20px;
+}
+
+.note,
+.hint {
+  color: var(--text-low, #9ea6bf);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.note {
+  margin: 0 0 18px;
+}
+
+.field {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.label {
+  color: var(--text-high, #f6f7ff);
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.stars {
+  display: flex;
+  gap: 8px;
+}
+
+.starButton {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgb(196 204 232 / 0.11));
+  background: rgb(3 5 12 / 0.8);
+  color: var(--text-low, #9ea6bf);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.starButton:hover,
+.starButton:focus-visible {
+  transform: translateY(-1px);
+  border-color: rgb(242 193 78 / 0.65);
+  outline: none;
+}
+
+.starActive {
+  color: var(--amber, #f2c14e);
+  border-color: rgb(242 193 78 / 0.6);
+  background: rgb(242 193 78 / 0.12);
+}
+
+.textarea {
+  background: var(--surface-input, rgb(3 5 12 / 0.8));
+  border: 1px solid var(--border, rgb(196 204 232 / 0.11));
+  border-radius: 12px;
+  color: var(--text-high, #f6f7ff);
+  font: inherit;
+  font-size: 14px;
+  padding: 11px 12px;
+  width: 100%;
+  resize: vertical;
+}
+
+.textarea:focus {
+  border-color: var(--violet, #8b75ff);
+  outline: 2px solid rgb(139 117 255 / 0.25);
+}
+
+.hint {
+  display: block;
+  margin-top: 6px;
+  text-align: right;
+}
+
+.error {
+  color: #fda4af;
+  font-size: 13px;
+  margin: 0 0 16px;
+}
+
+.success {
+  color: #6ee7b7;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.primary,
+.secondary {
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 10px 18px;
+}
+
+.primary {
+  background: var(--cta, linear-gradient(120deg, #7a5cf0 0%, #5d61ea 52%, #4a68e0 100%));
+  border: 1px solid rgb(255 255 255 / 0.16);
+  color: #ffffff;
+}
+
+.primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.secondary {
+  background: transparent;
+  border: 1px solid var(--border-strong, rgb(196 204 232 / 0.22));
+  color: var(--text-mid, #c6cbde);
+}

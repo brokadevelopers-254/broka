@@ -33,6 +33,7 @@ import { Icon } from './Icon'
 import { Stars } from './Stars'
 import { StoreDistance } from './StoreDistance'
 import { StoreOwnerReport } from './StoreOwnerReport'
+import { StoreReviewForm } from './StoreReviewForm'
 import styles from './store.module.css'
 
 export function StoreDetails({
@@ -78,7 +79,10 @@ export function StoreDetails({
   const area = placeLine(store.subcounty, store.county) ?? store.country
   const landmark = store.location_description?.trim() || null
   const mapQuery = placeLine(store.location_description, store.subcounty, store.county, store.country)
-  const email = store.business_email && store.business_email_verified ? store.business_email : null
+  const email =
+    (store.business_email && store.business_email_verified ? store.business_email : null) ||
+    (owner?.email?.trim() || null)
+  const phone = (owner?.phone?.trim() || store.phone?.trim() || null)
   const seenPhoto = new Set<string>()
   const photoSlides: HeroSlide[] = []
   if (view.cover?.src) {
@@ -193,6 +197,43 @@ export function StoreDetails({
       {/* Two columns on a wide screen - the store's record and reviews, and
           beside them where it is, when it opens and how to buy safely - one
           after the other on a phone, in the same order as before. */}
+      <section aria-labelledby="contact-title">
+        <h2 id="contact-title" className={styles.detailsLabel}>
+          Contact
+        </h2>
+        <div className={`card ${styles.detailsCard}`}>
+          {email && (
+            <p className={styles.contactRow}>
+              <span className={styles.mutedLine}>Email</span>
+              <a className={styles.detailsAction} href={`mailto:${email}`}>
+                {email}
+              </a>
+            </p>
+          )}
+          {phone && (
+            <p className={styles.contactRow}>
+              <span className={styles.mutedLine}>Phone</span>
+              <a className={styles.detailsAction} href={`tel:${phone}`}>
+                {phone}
+              </a>
+            </p>
+          )}
+          {!email && !phone && (
+            <p className={styles.contactRow}>
+              <span className={styles.mutedLine}>Direct contact</span>
+              <span>No public email or phone number has been added yet.</span>
+            </p>
+          )}
+          <p className={styles.contactRow}>
+            <span className={styles.mutedLine}>Asking about a product</span>
+            <span>
+              Open a product to chat or make an offer in the BROKA app. Zeno, BROKA&apos;s AI assistant, helps take your
+              questions and offers to the seller.
+            </span>
+          </p>
+        </div>
+      </section>
+
       {view.sellCategories.length > 0 && (
         <section aria-labelledby="categories-title">
           <h2 id="categories-title" className={styles.detailsLabel}>
@@ -332,9 +373,10 @@ export function StoreDetails({
               <div className={`card ${styles.detailsCard}`}>
                 <p className={styles.strongLine}>No reviews yet</p>
                 <p className={styles.mutedLine}>
-                  Reviews come from buyers who had a deal on this store&apos;s products, or a chat the store
-                  answered. They are written in the BROKA app, and yours will help the next buyer.
+                  Reviews come from buyers who had a deal on this store&apos;s products, or a conversation with the
+                  seller. Yours will help the next buyer.
                 </p>
+                <StoreReviewForm storeId={store.id} storeName={store.name} />
               </div>
             ) : (
               <>
@@ -431,35 +473,6 @@ export function StoreDetails({
               </div>
             </section>
           )}
-
-          <section aria-labelledby="contact-title">
-            <h2 id="contact-title" className={styles.detailsLabel}>
-              Contact
-            </h2>
-            <div className={`card ${styles.detailsCard}`}>
-              {email && (
-                <p className={styles.contactRow}>
-                  <span className={styles.mutedLine}>Email</span>
-                  <a className={styles.detailsAction} href={`mailto:${email}`}>
-                    {email}
-                  </a>
-                </p>
-              )}
-              {!email && (
-                <p className={styles.contactRow}>
-                  <span className={styles.mutedLine}>Direct contact</span>
-                  <span>No public email has been added yet.</span>
-                </p>
-              )}
-              <p className={styles.contactRow}>
-                <span className={styles.mutedLine}>Asking about a product</span>
-                <span>
-                  Open a product to chat or make an offer in the BROKA app. Zeno, BROKA&apos;s AI assistant, helps take your
-                  questions and offers to the seller.
-                </span>
-              </p>
-            </div>
-          </section>
 
           <section aria-labelledby="info-title">
             <h2 id="info-title" className={styles.detailsLabel}>

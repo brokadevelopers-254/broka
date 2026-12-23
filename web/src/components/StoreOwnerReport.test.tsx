@@ -6,7 +6,7 @@ import { StoreOwnerReport } from './StoreOwnerReport'
 
 function openDialog() {
   render(<StoreOwnerReport storeId="s1" storeName="Clanix" />)
-  fireEvent.click(screen.getByRole('button', { name: 'Report store owner' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Report store' }))
   return screen.getByRole('dialog')
 }
 
