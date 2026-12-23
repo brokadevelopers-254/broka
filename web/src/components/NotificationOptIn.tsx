@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { disablePush, enablePush, pushState, type PushState } from '@/lib/push-client'
+import { usePwaInstall } from '@/lib/pwa-install'
 import { useSession } from '@/lib/session-client'
 
 import { Icon } from './Icon'
@@ -57,6 +58,11 @@ export function NotificationOptIn({ context, onChange }: { context: OptInContext
   const [hidden, setHidden] = useState(false)
   // Turned on with this card just now: it says so, rather than vanishing.
   const [justEnabled, setJustEnabled] = useState(false)
+  // Android Chrome's install prompt (lib/pwa-install). False everywhere else
+  // and once installed: this card only ever shows the button after the buyer
+  // is already interacting with the site (EnquiryThread, orders, settings).
+  const { canInstall, promptInstall } = usePwaInstall()
+  const [installing, setInstalling] = useState(false)
 
   useEffect(() => {
     if (!userId) return
@@ -84,13 +90,39 @@ export function NotificationOptIn({ context, onChange }: { context: OptInContext
 
   const inSettings = context === 'settings'
 
+  // One tap adds BROKA to the Home Screen. A plain bordered button with no
+  // shadow or transform transition, so it stays compositor-friendly over the
+  // constellation backdrop.
+  const installButton = canInstall ? (
+    <button
+      type="button"
+      className={styles.installButton}
+      data-testid="pwa-install"
+      disabled={installing}
+      onClick={async () => {
+        setInstalling(true)
+        await promptInstall()
+        setInstalling(false)
+      }}
+    >
+      <Icon name="home" size={16} /> Add BROKA to Home Screen
+    </button>
+  ) : null
+
   if (state === 'enabled') {
     if (!inSettings) {
-      return justEnabled ? (
-        <p className={styles.optInDone} role="status" data-testid="push-enabled">
-          <Icon name="check" size={16} /> Notifications are on. We&apos;ll let you know when there&apos;s news.
-        </p>
-      ) : null
+      if (justEnabled) {
+        return (
+          <div className={styles.installStack}>
+            <p className={styles.optInDone} role="status" data-testid="push-enabled">
+              <Icon name="check" size={16} /> Notifications are on. We&apos;ll let you know when there&apos;s news.
+            </p>
+            {installButton}
+          </div>
+        )
+      }
+      if (!installButton) return null
+      return <div className={styles.optInActions}>{installButton}</div>
     }
     return (
       <section className={styles.optIn} aria-labelledby="push-title" data-testid="push-enabled">
@@ -119,6 +151,7 @@ export function NotificationOptIn({ context, onChange }: { context: OptInContext
           >
             Turn off in this browser
           </button>
+          {installButton}
         </div>
       </section>
     )
@@ -159,20 +192,32 @@ export function NotificationOptIn({ context, onChange }: { context: OptInContext
 
   if (state === 'unsupported' || state === 'unavailable' || state === 'denied') {
     // Elsewhere it is not shown at all - unless the person just pressed the
-    // button here and needs to know why nothing came of it.
-    if (!inSettings && !message) return null
+    // button here and needs to know why nothing came of it, or install is
+    // available while notifications are not.
+    if (!inSettings && !message && !installButton) return null
     const text =
       state === 'denied'
         ? 'Notifications are blocked for BROKA in this browser. To turn them on, allow notifications for this site in the browser’s site settings, then come back here.'
         : state === 'unavailable'
           ? 'Browser notifications aren’t available yet. We still text you the important updates below.'
           : 'This browser can’t show notifications from websites. We still text you the important updates below.'
+    const showText = inSettings || Boolean(message)
     return (
-      <section className={styles.optIn} aria-labelledby="push-title" data-testid={`push-${state}`}>
-        <h2 id="push-title" className={styles.optInTitle}>
-          Browser notifications
-        </h2>
-        <p className={styles.optInText}>{text}</p>
+      <section
+        className={styles.optIn}
+        aria-labelledby={showText ? 'push-title' : undefined}
+        aria-label={showText ? undefined : 'Add BROKA to your Home Screen'}
+        data-testid={`push-${state}`}
+      >
+        {showText && (
+          <>
+            <h2 id="push-title" className={styles.optInTitle}>
+              Browser notifications
+            </h2>
+            <p className={styles.optInText}>{text}</p>
+          </>
+        )}
+        {installButton && <div className={styles.optInActions}>{installButton}</div>}
       </section>
     )
   }
@@ -220,6 +265,7 @@ export function NotificationOptIn({ context, onChange }: { context: OptInContext
         >
           {busy ? 'Waiting for your browser…' : 'Enable order and message notifications'}
         </button>
+        {installButton}
         {!inSettings && (
           <button type="button" className={styles.textButton} onClick={() => (snooze(), setHidden(true))}>
             Not now

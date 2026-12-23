@@ -97,6 +97,38 @@ class StoreSetupController extends ChangeNotifier {
   static const maxLinkLength = 30;
   static final _linkPattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  static const minPublicPhoneDigits = 9;
+  static const maxPublicPhoneDigits = 15;
+  static final _phoneFormatting = RegExp(r'[\s\-().]');
+
+  /// Normalizes a public store phone exactly as the backend's
+  /// `_normalize_public_phone` does: optional leading `+`, formatting
+  /// spaces/dashes/dots/parentheses stripped, then 9-15 digits. Empty
+  /// returns null (hidden); an invalid value also returns null - use
+  /// [publicPhoneProblemOf] to tell "empty" from "invalid".
+  static String? normalizePublicPhone(String? raw) {
+    final value = (raw ?? '').trim();
+    if (value.isEmpty) return null;
+    final plus = value.startsWith('+');
+    final digits = (plus ? value.substring(1) : value).replaceAll(_phoneFormatting, '');
+    if (!RegExp(r'^\d+$').hasMatch(digits) ||
+        digits.length < minPublicPhoneDigits ||
+        digits.length > maxPublicPhoneDigits) {
+      return null;
+    }
+    return '${plus ? '+' : ''}$digits';
+  }
+
+  /// Null when the public phone is empty (hidden) or valid; otherwise the
+  /// inline message the email/contact step shows.
+  static String? publicPhoneProblemOf(String? raw) {
+    final value = (raw ?? '').trim();
+    if (value.isEmpty) return null;
+    if (normalizePublicPhone(value) == null) {
+      return 'Enter a phone number with 9 to 15 digits, e.g. +254 700 123 456.';
+    }
+    return null;
+  }
 
   StoreSetupController({
     StoresRepository? repository,
@@ -150,6 +182,7 @@ class StoreSetupController extends ChangeNotifier {
     email = s.businessEmail ?? '';
     emailVerified = s.businessEmailVerified;
     _savedEmail = s.businessEmail;
+    publicPhone = s.publicPhone ?? '';
     loading = false;
     _listenToUploads();
   }
@@ -225,6 +258,10 @@ class StoreSetupController extends ChangeNotifier {
   bool emailCodeSent = false;
   String? _emailToken;
   String? _savedEmail;
+
+  /// The opt-in public store phone as typed. Empty hides it from the web
+  /// storefront; it is never the owner's personal account number.
+  String publicPhone = '';
 
   /// Development servers return the emailed code; shown so testing
   /// doesn't need a real inbox. Always null in production.
@@ -343,6 +380,7 @@ class StoreSetupController extends ChangeNotifier {
           if (DraftImage.fromJson(p) case final DraftImage image) image,
       ];
       email = d['email'] as String? ?? '';
+      publicPhone = d['public_phone'] as String? ?? '';
       // A verification is only good for a while, so it isn't kept - except
       // for the owner's own verified account email, which needs none.
       final o = owner;
@@ -401,6 +439,7 @@ class StoreSetupController extends ChangeNotifier {
         'cover': cover?.toJson(),
         'photos': [for (final p in photos) p.toJson()],
         'email': email,
+        'public_phone': publicPhone,
       }));
     } catch (_) {}
   }
@@ -752,6 +791,14 @@ class StoreSetupController extends ChangeNotifier {
 
   bool get emailLooksValid => _emailPattern.hasMatch(email.trim());
 
+  String? get publicPhoneProblem => publicPhoneProblemOf(publicPhone);
+  String? get normalizedPublicPhone => normalizePublicPhone(publicPhone);
+
+  void setPublicPhone(String v) {
+    publicPhone = v;
+    _changed();
+  }
+
   /// Emails a code to the address. Returns an error message, or null.
   Future<String?> sendEmailCode() async {
     if (!emailLooksValid) return 'Enter a valid email address.';
@@ -853,10 +900,13 @@ class StoreSetupController extends ChangeNotifier {
         if (photos.isEmpty) return 'Add at least one photo of your shop.';
         return null;
       case StoreSetupStep.email:
-        if (email.trim().isEmpty) return null;
-        if (!emailLooksValid) return 'Enter a valid email address, or clear it to skip.';
-        if (!emailVerified) return 'Verify the email with the code we send, or clear it to skip.';
-        return null;
+        if (email.trim().isNotEmpty) {
+          if (!emailLooksValid) return 'Enter a valid email address, or clear it to skip.';
+          if (!emailVerified) return 'Verify the email with the code we send, or clear it to skip.';
+        }
+        // Optional like the backend: empty hides it, a malformed number is
+        // refused here rather than as a 422 after the owner thought it saved.
+        return publicPhoneProblem;
       case StoreSetupStep.review:
         for (final s in steps) {
           if (s == StoreSetupStep.review) continue;
@@ -912,6 +962,11 @@ class StoreSetupController extends ChangeNotifier {
     };
   }
 
+  /// Always carries the key on an edit: null clears a number the owner
+  /// removed, matching the backend's PATCH rule (omitted keeps it).
+  Map<String, dynamic> _publicPhonePayload() =>
+      {'public_phone': normalizedPublicPhone};
+
   String? _clean(String v) => v.trim().isEmpty ? null : v.trim();
 
   /// Opens the store. The error, if any, says which step to go back to.
@@ -942,6 +997,8 @@ class StoreSetupController extends ChangeNotifier {
         'delivery_note': _clean(deliveryNote),
         ...await _imagePayload(),
         if (email.trim().isNotEmpty) ..._emailPayload(),
+        // Empty on create is omitted: the store starts private by default.
+        if (normalizedPublicPhone != null) 'public_phone': normalizedPublicPhone,
       };
       final result = await _repo.createStore(payload);
       switch (result) {
@@ -975,6 +1032,10 @@ class StoreSetupController extends ChangeNotifier {
     if (statusCode == 400 && message.toLowerCase().contains('verify')) {
       emailVerified = false;
       _emailToken = null;
+      return SetupProblem(message, StoreSetupStep.email);
+    }
+    if ((statusCode == 400 || statusCode == 422) &&
+        message.toLowerCase().contains('phone')) {
       return SetupProblem(message, StoreSetupStep.email);
     }
     if (statusCode == 400 && message.toLowerCase().contains('photo')) {
@@ -1040,7 +1101,10 @@ class StoreSetupController extends ChangeNotifier {
             'service_areas': serviceAreas,
             'delivery_note': _clean(deliveryNote) ?? '',
           },
-        StoreSetupStep.email => _emailPayload(),
+        StoreSetupStep.email => {
+            ..._emailPayload(),
+            ..._publicPhonePayload(),
+          },
         _ => const {},
       };
       final result = await _repo.updateStore(store.id, payload);

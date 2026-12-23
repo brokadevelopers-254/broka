@@ -158,6 +158,8 @@ class StoresRepository {
         'nearby': [for (final s in nearby) stripLargeInlineMedia(s)],
       });
 
+  /// Creates the store. The payload is sent as given, so `public_phone`
+  /// rides along on create (and `null` on update clears it).
   Future<Result<Store>> createStore(Map<String, dynamic> payload) => _guard(
       () async => Store.fromJson(await _client.post('/stores', payload)));
 
@@ -223,6 +225,8 @@ class StoresRepository {
     }
   }
 
+  /// Updates one part of the store. `public_phone: null` is kept in the
+  /// JSON body so the owner can clear a previously published number.
   Future<Result<Store>> updateStore(
           String storeId, Map<String, dynamic> payload) =>
       _guard(() async =>

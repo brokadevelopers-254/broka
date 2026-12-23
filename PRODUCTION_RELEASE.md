@@ -46,6 +46,44 @@ actions and must be evidenced separately.
 - [ ] Sentry/error tracking and alert routing are configured.
 - [ ] Health/readiness checks are configured at the hosting layer.
 
+## Storefront launch smoke checks (PR #81)
+
+These confirm the store details, web chat and browser-notification features
+work on the deployed storefront. Code-level checks are covered by tests; the
+dashboard values and the live header checks are operator actions.
+
+- [ ] In the Render dashboard (broka-api → Environment), confirm these
+  `sync: false` secrets are set before launch:
+  - `WEB_PUSH_VAPID_PUBLIC_KEY` — generate the pair with
+    `python -m api.core.web_push generate-keys`.
+  - `WEB_PUSH_VAPID_PRIVATE_KEY` — backend-only; changing it re-subscribes
+    every browser.
+  - `TEXIN_API_KEY` — primary SMS provider (OTP and message reminders).
+- [ ] Confirm `MESSAGE_REMINDER_SMS_ENABLED=true` and
+  `MESSAGE_REMINDER_DELAY_SECONDS=300` are live.
+- [ ] Confirm `/store/manifest.webmanifest` answers with
+  `Content-Type: application/manifest+json` and
+  `Cache-Control: public, max-age=3600`.
+- [ ] Confirm `/store/sw.js` answers with
+  `Content-Type: application/javascript`,
+  `Service-Worker-Allowed: /store/` and
+  `Cache-Control: no-cache, max-age=0`.
+- [ ] Send a message as a signed-in web buyer **without** browser
+  notifications enabled. After 5 minutes the store's reply produces one SMS
+  whose `/store/account/chat/<code>` link resolves (signed in as that buyer)
+  to `/store/<slug>/messages`.
+- [ ] Open a store with an uploaded owner selfie and an optional public phone:
+  `GET /stores/slug/<slug>` returns `owner.profile_photo` as a public
+  thumb URL and `phone` only after the seller saves `public_phone`; the About
+  page shows the selfie, the `tel:` link under Location, and chat bubbles use
+  the selfie.
+- [ ] On a phone, open a physical store with a saved pin: **Show distance
+  from you** sits directly above **Find it on the map** and reads
+  `≈ X km away` for an approximate point.
+- [ ] On Android Chrome, after writing to a store, the opt-in card offers
+  **Add BROKA to Home Screen** once; iOS Safari keeps its manual Add to Home
+  Screen steps.
+
 ## Financial and operational verification
 
 - [ ] Payment callback secret/path and amount validation were checked in the
