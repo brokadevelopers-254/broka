@@ -2768,6 +2768,9 @@ async def _init_db_impl():
             # (Store.public_phone). NULL on every existing store: private
             # until the owner explicitly publishes a number.
             "ALTER TABLE stores ADD COLUMN public_phone VARCHAR(20)",
+            # Opt-in WhatsApp contact number on the storefront (Store.whatsapp_phone).
+            # NULL on existing stores: private until the owner adds it in setup.
+            "ALTER TABLE stores ADD COLUMN whatsapp_phone VARCHAR(20)",
             # Web sign-in codes (OtpPurpose.sign_in). PostgreSQL only.
             _add_enum_value_sql("otppurpose", "sign_in"),
             _add_enum_value_sql("otppurpose", "admin_sender"),

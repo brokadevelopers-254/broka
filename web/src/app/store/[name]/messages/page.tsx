@@ -96,6 +96,7 @@ export default async function StoreMessagesPage({ params, searchParams }: Props)
             logo: view.logo && !view.logo.startsWith('data:') ? view.logo : null,
             href: view.path,
             shopHref: storeShopPath(store.slug),
+            whatsappPhone: store.whatsapp_phone ?? null,
           }}
           ownerPhoto={ownerPhoto}
           responseMinutes={typeof store.response_minutes === 'number' && store.response_minutes > 0 ? store.response_minutes : null}

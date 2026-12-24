@@ -6,6 +6,7 @@ import { resetSession } from '@/lib/session-client'
 import { type Call, json, SIGNED_IN, stubFetch } from '@/test/fixtures'
 
 import { EnquiryThread } from './EnquiryThread'
+import { ConversationHeader } from './ConversationHeader'
 import { InboxView } from './InboxView'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }))
@@ -21,25 +22,21 @@ const message = (id: string, role: 'buyer' | 'seller', content: string, minute: 
   ...over,
 })
 
-// jsdom draws nothing, so where the page is scrolled to is set by hand: the
-// page is `pageHeight` tall in a 768px window, scrolled to the top.
+// jsdom doesn't lay out or scroll: the message list's scrollTo is recorded so
+// tests can tell when the thread jumped to the newest message.
 const scrolled = vi.fn()
-let pageHeight = 768
-const originalScrollIntoView = Element.prototype.scrollIntoView
+const originalScrollTo = Element.prototype.scrollTo
 
 beforeEach(() => {
   resetSession()
   scrolled.mockClear()
-  pageHeight = 768
-  Element.prototype.scrollIntoView = scrolled
-  Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, get: () => pageHeight })
+  Element.prototype.scrollTo = scrolled as unknown as typeof Element.prototype.scrollTo
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
 })
 
 afterEach(() => {
-  if (originalScrollIntoView) Element.prototype.scrollIntoView = originalScrollIntoView
-  else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
-  delete (document.documentElement as { scrollHeight?: unknown }).scrollHeight
+  if (originalScrollTo) Element.prototype.scrollTo = originalScrollTo
+  else delete (Element.prototype as { scrollTo?: unknown }).scrollTo
   delete (document as { visibilityState?: unknown }).visibilityState
 })
 
@@ -239,8 +236,11 @@ describe('reading a conversation', () => {
     await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1))
 
     // The buyer scrolls up to read; the store answers meanwhile.
-    pageHeight = 4000
-    fireEvent.scroll(window)
+    const log = screen.getByRole('log', { name: 'Messages with Clanix' }) as HTMLOListElement
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 4000 })
+    Object.defineProperty(log, 'clientHeight', { configurable: true, value: 800 })
+    log.scrollTop = 0
+    fireEvent.scroll(log)
     thread = [...thread, message('m3', 'seller', 'Do you want it delivered?', 2)]
     await readAgain()
     await screen.findByText('Do you want it delivered?')
@@ -252,8 +252,8 @@ describe('reading a conversation', () => {
     expect(screen.queryByRole('button', { name: 'New messages' })).toBeNull()
 
     // At the bottom again, the next answer is followed.
-    pageHeight = 800
-    fireEvent.scroll(window)
+    log.scrollTop = 3200
+    fireEvent.scroll(log)
     thread = [...thread, message('m4', 'seller', 'Delivery is KES 200.', 3)]
     await readAgain()
     await screen.findByText('Delivery is KES 200.')
@@ -297,16 +297,21 @@ describe('reading a conversation', () => {
     })
     render(<EnquiryThread storeId="s1" storeName="Clanix" />)
     await screen.findByText('Yes, sent the offer.')
-    const log = screen.getByRole('log', { name: 'Messages with Clanix' })
-    const rows = [...log.querySelectorAll('li > ol > li')].map((li) => li.textContent)
-    expect(rows).toEqual([
-      'Do you have it in black?You · Sent · 08:00',
-      'Order BK-1001Requested08:05You sent an order request',
-      'Order BK-1001Accepted08:19The store accepted your order',
-      'CYes, sent the offer.Clanix · 08:20',
-    ])
+    // Consecutive steps of the same order share one compact timeline card:
+    // the order reference is printed once, and both steps sit inside it.
+    const groups = screen.getAllByTestId('order-group')
+    expect(groups).toHaveLength(1)
+    expect(screen.getAllByText('Order BK-1001')).toHaveLength(1)
+    expect(groups[0]!.textContent).toContain('You sent an order request')
+    expect(groups[0]!.textContent).toContain('The store accepted your order')
     const steps = screen.getAllByTestId('order-step')
+    expect(steps).toHaveLength(2)
     expect(steps.map((s) => s.querySelector('a')!.getAttribute('href'))).toEqual(['/store/orders/o1', '/store/orders/o1'])
+    // Order between messages is kept: group sits after the buyer's message and before the reply.
+    const log = screen.getByRole('log', { name: 'Messages with Clanix' })
+    const text = log.textContent ?? ''
+    expect(text.indexOf('Do you have it in black?')).toBeLessThan(text.indexOf('Order BK-1001'))
+    expect(text.indexOf('The store accepted your order')).toBeLessThan(text.indexOf('Yes, sent the offer.'))
   })
 
   it('invites a buyer who has messaged the store to review it right inside the chat', async () => {
@@ -391,5 +396,33 @@ describe("the buyer's messages from every store", () => {
     render(<InboxView />)
     expect(await screen.findByRole('heading', { name: 'Sign in to see your messages' })).toBeTruthy()
     expect(stub.to('/api/stores/conversations')).toHaveLength(0)
+  })
+})
+
+describe('ConversationHeader deal tools', () => {
+  const baseStore = {
+    id: 's1',
+    slug: 'clanix',
+    name: 'Clanix',
+    logo: null,
+    href: '/store/clanix',
+    shopHref: '/store/clanix/shop',
+  }
+  const back = { href: '/store/clanix', label: 'Back to Clanix' }
+
+  it('offers a WhatsApp chat link alongside Escrow when the seller set whatsapp_phone, with reply time', () => {
+    render(<ConversationHeader store={{ ...baseStore, whatsappPhone: '+254712345678' }} product={null} back={back} responseMinutes={20} />)
+    const wa = screen.getByTestId('chat-whatsapp')
+    expect(wa.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/254712345678\?text=/)
+    expect(wa.getAttribute('target')).toBe('_blank')
+    expect(wa.getAttribute('rel')).toContain('noopener')
+    expect(wa.getAttribute('rel')).toContain('noreferrer')
+    expect(screen.getByText('Usually replies in about 20 min')).toBeTruthy()
+  })
+
+  it('keeps WhatsApp hidden when the seller did not opt in, and never falls back to other numbers', () => {
+    render(<ConversationHeader store={{ ...baseStore, whatsappPhone: null }} product={null} back={back} />)
+    expect(screen.queryByTestId('chat-whatsapp')).toBeNull()
+    expect(screen.getByText('Store on BROKA')).toBeTruthy()
   })
 })

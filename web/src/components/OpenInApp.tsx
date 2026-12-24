@@ -11,6 +11,7 @@ import { androidAppLink } from '@/lib/links'
 import styles from './OpenInApp.module.css'
 
 const DISMISSED = 'broka_open_in_app_dismissed'
+const CHAT_PATH = /^\/store\/[^/]+\/messages\/?$/
 
 export function OpenInApp() {
   const android = useIsAndroid()
@@ -18,7 +19,18 @@ export function OpenInApp() {
   const dismissedBefore = useSessionFlag(DISMISSED)
   const [dismissed, setDismissed] = useState(false)
 
-  if (!android || !pageUrl || dismissedBefore || dismissed) return null
+  // The store messages page on a phone is a full-screen chat of exact viewport
+  // height; a banner above it pushes the composer below the screen's bottom.
+  let onChat = false
+  if (pageUrl) {
+    try {
+      onChat = CHAT_PATH.test(new URL(pageUrl).pathname)
+    } catch {
+      onChat = false
+    }
+  }
+
+  if (!android || !pageUrl || onChat || dismissedBefore || dismissed) return null
   return (
     <div className={styles.banner} role="region" aria-label="Open in the BROKA app">
       <span className={styles.text}>Shop faster in the BROKA app</span>

@@ -182,7 +182,8 @@
 
 /* The way in: a lit capsule. */
 .primaryAction,
-.secondaryAction {
+.secondaryAction,
+.whatsappAction {
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -243,6 +244,18 @@
 
 .primaryAction:hover svg {
   transform: translate(3px, -3px);
+}
+
+.whatsappAction {
+  border: 1px solid rgb(37 211 102 / 0.45);
+  background: rgb(37 211 102 / 0.14);
+  color: #4ade80;
+}
+
+.whatsappAction:hover {
+  transform: translateY(-2px);
+  border-color: rgb(37 211 102 / 0.8);
+  background: rgb(37 211 102 / 0.24);
 }
 
 .secondaryAction {
@@ -1694,7 +1707,8 @@
   }
 
   .primaryAction,
-  .secondaryAction {
+  .secondaryAction,
+  .whatsappAction {
     flex: 1 1 100%;
   }
 

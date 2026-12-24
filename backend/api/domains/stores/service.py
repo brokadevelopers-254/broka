@@ -230,6 +230,7 @@ class StoreService:
             # Opt-in public business phone (StoreIn validates and normalises
             # it); NULL/empty means the storefront publishes no number.
             store.public_phone = data.get("public_phone") or None
+            store.whatsapp_phone = data.get("whatsapp_phone") or None
             for field, value in text_values.items():
                 setattr(store, field, value)
             for column, value in image_columns.items():
@@ -1490,6 +1491,8 @@ class StoreService:
             store.orders_pause_note = note[:160] or None
         if "public_phone" in data:
             store.public_phone = data.get("public_phone") or None
+        if "whatsapp_phone" in data:
+            store.whatsapp_phone = data.get("whatsapp_phone") or None
 
         if "business_email" in data or "official_email" in data:
             owner = await self.db.get(User, requester_id)
@@ -2157,6 +2160,9 @@ class StoreService:
             # Opt-in public business phone only: never the owner's account
             # phone and never the legacy official_phone column.
             "phone": store.public_phone or None,
+            # Opt-in WhatsApp number only: never legacy official_whatsapp and
+            # never public_phone by default (owner chooses WhatsApp separately).
+            "whatsapp_phone": store.whatsapp_phone or None,
             "owner": self._owner_facts(owner, owner_review, owner_photo),
             "rating": rating_block["rating"],
             "review_count": rating_block["review_count"],

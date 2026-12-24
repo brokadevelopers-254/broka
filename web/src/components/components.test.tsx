@@ -374,6 +374,61 @@ describe('StoreDetails', () => {
     expect(contact.parentElement!.contains(phone)).toBe(true)
   })
 
+  it('shows WhatsApp contact only when whatsapp_phone is set - never borrowing public phone or legacy numbers', () => {
+    const { rerender } = render(
+      <StoreDetails
+        view={storeView(
+          shop({
+            phone: '+254700123456',
+            whatsapp_phone: '+254712345678',
+            owner: { ...shop().owner, phone: '+254799999999' } as never,
+          }),
+        )}
+      />,
+    )
+    const wa = screen.getByTestId('contact-whatsapp')
+    expect(wa.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/254712345678\?text=/)
+    expect(wa.getAttribute('target')).toBe('_blank')
+    expect(wa.getAttribute('rel')).toContain('noopener')
+    const contact = screen.getByRole('heading', { name: 'Contact' })
+    expect(contact.parentElement!.contains(wa)).toBe(true)
+    expect(screen.queryByText('+254799999999')).toBeNull()
+
+    // Only public call phone set: no WhatsApp button appears.
+    rerender(<StoreDetails view={storeView(shop({ phone: '+254700123456', whatsapp_phone: null }))} />)
+    expect(screen.queryByTestId('contact-whatsapp')).toBeNull()
+
+    // Only WhatsApp set: the empty-contact fallback is not shown.
+    rerender(<StoreDetails view={storeView(shop({ whatsapp_phone: '+254712345678' }))} />)
+    expect(screen.getByTestId('contact-whatsapp')).toBeTruthy()
+    expect(screen.queryByText(/No public email or phone number/)).toBeNull()
+  })
+
+  it('offers a WhatsApp hero action on the storefront when the seller enabled it', () => {
+    render(
+      <StoreLanding
+        view={storeView(shop({ whatsapp_phone: '+254712345678' }))}
+        storeId="s1"
+        products={[]}
+        categories={[]}
+      />,
+    )
+    const wa = screen.getByTestId('landing-whatsapp')
+    expect(wa.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/254712345678\?text=/)
+  })
+
+  it('hides the storefront WhatsApp action when the seller has not set a WhatsApp number', () => {
+    render(
+      <StoreLanding
+        view={storeView(shop({ phone: '+254700123456', whatsapp_phone: null }))}
+        storeId="s1"
+        products={[]}
+        categories={[]}
+      />,
+    )
+    expect(screen.queryByTestId('landing-whatsapp')).toBeNull()
+  })
+
   it('puts Show distance from you directly above Find it on the map for an approximate point', () => {
     render(
       <StoreDetails
@@ -847,6 +902,17 @@ describe('Opening the app', () => {
     expect(withStoreChat('http://localhost/store/clanix?via=qr')).toBe(
       'http://localhost/store/clanix?via=qr&message=1',
     )
+  })
+  it('hides the Open banner on a store chat page so it never pushes the composer off screen', () => {
+    setUserAgent(ANDROID_UA)
+    const before = window.location.pathname + window.location.search
+    window.history.replaceState({}, '', '/store/clanix/messages?product=l1')
+    try {
+      render(<OpenInApp />)
+      expect(screen.queryByText('Open')).toBeNull()
+    } finally {
+      window.history.replaceState({}, '', before)
+    }
   })
   it('other visitors see no banner, and the app button is the download', () => {
     setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/604.1')

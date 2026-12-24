@@ -58,6 +58,8 @@ export interface Store {
   business_email_verified: boolean
   /** Opt-in public business phone set on the store; null/absent until published. */
   phone?: string | null
+  /** Opt-in WhatsApp number in E.164 form; null/absent until the owner adds it. */
+  whatsapp_phone?: string | null
   logo: ImageSizes | null
   cover: ImageSizes | null
   photo_images: ImageSizes[]

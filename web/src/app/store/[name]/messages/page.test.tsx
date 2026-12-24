@@ -192,6 +192,33 @@ describe('messaging a store on its website', () => {
     expect(avatar?.getAttribute('src')).toMatch(/^https?:\/\/.+\/media\/i\/img\/owner-selfie\/thumb\.webp$/)
   })
 
+  it("passes the store's opt-in WhatsApp number to the chat header, with the product in the greeting", async () => {
+    api.getStore.mockResolvedValue(store({ whatsapp_phone: '+254712345678' }))
+    api.getListing.mockResolvedValue({
+      id: 'l1', name: 'Samsung A15', store_id: 's1', price: 15000, category: 'Electronics', photos: [], cover: null,
+    } as unknown as Listing)
+    stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/s1/enquiries': json({ messages: [] }),
+    })
+    render(await MessagesPage(props('clanix', { product: 'l1' })))
+    const wa = await screen.findByTestId('chat-whatsapp')
+    const href = wa.getAttribute('href') ?? ''
+    expect(href).toMatch(/^https:\/\/wa\.me\/254712345678\?text=/)
+    expect(decodeURIComponent(href)).toContain('Samsung A15')
+  })
+
+  it("shows no WhatsApp button in the chat when the store left whatsapp_phone unset, even with a public phone", async () => {
+    api.getStore.mockResolvedValue(store({ phone: '+254700123456', whatsapp_phone: null }))
+    stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/s1/enquiries': json({ messages: [] }),
+    })
+    render(await MessagesPage(props()))
+    await screen.findByTestId('enquiry-thread')
+    expect(screen.queryByTestId('chat-whatsapp')).toBeNull()
+  })
+
   it("asks about the store's own product in that product's thread", async () => {
     api.getStore.mockResolvedValue(store())
     api.getListing.mockResolvedValue({ id: 'l1', name: 'Samsung A15', store_id: 's1' } as Listing)

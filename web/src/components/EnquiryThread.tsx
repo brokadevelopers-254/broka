@@ -52,9 +52,6 @@ import { StoreReviewForm } from './StoreReviewForm'
 const POLL_MS = 20_000
 /** Within this of the newest message, the view keeps following new ones. */
 const NEAR_LATEST_PX = 140
-/** Wider than this the thread scrolls inside its panel; narrower, the page
- *  is the chat screen and scrolls itself (messaging.module.css). */
-const PANEL_LAYOUT = '(min-width: 861px)'
 
 interface Pending {
   /** The client_msg_id it is sent with. */
@@ -93,7 +90,6 @@ function writeDraft(key: string, text: string) {
 }
 
 const media = (query: string) => typeof window.matchMedia === 'function' && window.matchMedia(query).matches
-const inPanel = () => media(PANEL_LAYOUT)
 const smoothly = (): ScrollBehavior => (media('(prefers-reduced-motion: reduce)') ? 'auto' : 'smooth')
 
 /** A message's identity across the browser's copy and the stored one. */
@@ -231,23 +227,20 @@ export function EnquiryThread({
     activity.current = onActivity
   }, [onActivity])
 
+  // The message list itself is the scroll box on every screen (phone and
+  // desktop alike: the header and composer sit outside it in a fixed-height
+  // column), so scrolling never slides a message underneath the composer.
   const isNearLatest = useCallback((): boolean => {
     const el = historyRef.current
-    if (el && inPanel()) return el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_LATEST_PX
-    const doc = document.documentElement
-    return doc.scrollHeight - window.scrollY - window.innerHeight <= NEAR_LATEST_PX
+    if (!el) return true
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_LATEST_PX
   }, [])
 
   const scrollToLatest = useCallback((behavior: ScrollBehavior) => {
     const el = historyRef.current
-    if (el && inPanel()) {
-      if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior })
-      else el.scrollTop = el.scrollHeight
-    } else {
-      // The page scrolls on a phone; the end marker keeps clear of the
-      // composer pinned along the bottom (scroll-margin in the CSS).
-      endRef.current?.scrollIntoView?.({ block: 'end', behavior })
-    }
+    if (!el) return
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior })
+    else el.scrollTop = el.scrollHeight
     nearLatest.current = true
   }, [])
 
@@ -583,7 +576,7 @@ export function EnquiryThread({
             to review the store (as in the BROKA app chat), and offer browser /
             Home Screen notifications for instant replies. */}
         {!asStore && shown.some((m) => m.role === 'buyer') && (
-          <>
+          <div className={styles.threadSummaryCard}>
             <p className={styles.replyExpectation} role="status" data-testid="reply-expectation">
               <Icon name="clock" size={14} />
               <span>
@@ -605,38 +598,40 @@ export function EnquiryThread({
             <div className={styles.threadOptIn}>
               <NotificationOptIn context="messages" />
             </div>
-          </>
+          </div>
         )}
         <div ref={endRef} className={styles.end} aria-hidden="true" />
       </div>
-      {unseen && (
-        <button
-          type="button"
-          className={styles.unseen}
-          onClick={() => {
-            scrollToLatest(smoothly())
-            setUnseen(false)
+      <div className={styles.composerDock}>
+        {unseen && (
+          <button
+            type="button"
+            className={styles.unseen}
+            onClick={() => {
+              scrollToLatest(smoothly())
+              setUnseen(false)
+            }}
+          >
+            <Icon name="down" size={16} /> New messages
+          </button>
+        )}
+        <MessageComposer
+          value={text}
+          onChange={setText}
+          onSend={submit}
+          sending={busy}
+          storeName={otherName}
+          inputRef={inputRef}
+          onFocusChange={(focused) => {
+            typing.current = focused
           }}
-        >
-          <Icon name="down" size={16} /> New messages
-        </button>
-      )}
-      <MessageComposer
-        value={text}
-        onChange={setText}
-        onSend={submit}
-        sending={busy}
-        storeName={otherName}
-        inputRef={inputRef}
-        onFocusChange={(focused) => {
-          typing.current = focused
-        }}
-        note={
-          asStore
-            ? `${asStore.buyerName} sees your reply here and in the BROKA app. Never ask for payment to a number or a link in a chat - agree the order on BROKA first.`
-            : undefined
-        }
-      />
+          note={
+            asStore
+              ? `${asStore.buyerName} sees your reply here and in the BROKA app. Never ask for payment to a number or a link in a chat - agree the order on BROKA first.`
+              : undefined
+          }
+        />
+      </div>
     </section>
   )
 }

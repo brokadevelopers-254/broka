@@ -1,11 +1,15 @@
 // The top of a conversation with a store: who it is with - the store's sign
-// and name, a link to its shop - and, for a question about one product,
-// that product, its price and the way back to it. On a phone it is the
-// chat screen's header: the way back first, then the store, then every
-// other conversation.
+// and name, a link to its shop, and how quickly it usually replies - and,
+// for a question about one product, that product, its price and the way
+// back to it. On a phone it is the chat screen's header: the way back first,
+// then the store, then every other conversation. Deal tools sit on one slim
+// bar under it: the Escrow guide and, only when the seller opted in, a direct
+// WhatsApp button.
 import Link from 'next/link'
 
 import { accountMessagesPath, storeDetailsPath } from '@/lib/links'
+import { replyTimeLabel } from '@/lib/ratings'
+import { whatsappGreeting, whatsappUrl } from '@/lib/whatsapp'
 
 import { Icon } from './Icon'
 import styles from './messaging.module.css'
@@ -21,6 +25,8 @@ export interface ChatStore {
   href: string
   /** Its catalogue: where "Continue shopping" goes. */
   shopHref: string
+  /** Seller's opt-in WhatsApp number (E.164). Null/absent hides WhatsApp. */
+  whatsappPhone?: string | null
 }
 
 export interface ChatProduct {
@@ -37,26 +43,30 @@ export function ConversationHeader({
   store,
   product,
   back,
+  responseMinutes = null,
 }: {
   store: ChatStore
   product: ChatProduct | null
   back: { href: string; label: string }
+  responseMinutes?: number | null
 }) {
   const escrowPrompt = product
     ? `Help me pay for ${product.name}${product.priceLabel ? ` (${product.priceLabel})` : ''} from ${store.name} with escrow, step by step.`
     : `Help me pay ${store.name} with escrow, step by step.`
+  const replyLabel = replyTimeLabel(responseMinutes)
+  const whatsappHref = whatsappUrl(store.whatsappPhone, whatsappGreeting(store.name, product?.name))
 
   return (
     <div className={styles.chatTop}>
       <header className={styles.chatHead}>
         <Link href={back.href} className={styles.backButton} aria-label={back.label}>
-          <Icon name="back" size={20} />
+          <Icon name="back" size={19} />
         </Link>
         <Link href={store.href} className={styles.identity}>
-          <StoreAvatar name={store.name} logo={store.logo} size={40} />
+          <StoreAvatar name={store.name} logo={store.logo} size={38} />
           <span className={styles.identityText}>
             <strong>{store.name}</strong>
-            <small>Store on BROKA</small>
+            <small>{replyLabel ?? 'Store on BROKA'}</small>
           </span>
         </Link>
         <div className={styles.headActions}>
@@ -78,6 +88,18 @@ export function ConversationHeader({
           prompt={escrowPrompt}
           servicesHref={`${storeDetailsPath(store.slug)}#safety-title`}
         />
+        {whatsappHref && (
+          <a
+            href={whatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.whatsappCta}
+            data-testid="chat-whatsapp"
+          >
+            <Icon name="whatsapp" size={16} />
+            <span>WhatsApp</span>
+          </a>
+        )}
       </div>
       {product && (
         <Link href={product.href} className={styles.productContext} data-testid="chat-product">

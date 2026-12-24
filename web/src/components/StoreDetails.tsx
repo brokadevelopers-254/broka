@@ -23,6 +23,7 @@ import {
   starsFromStoreScore,
 } from '@/lib/ratings'
 import { PAYING_SAFELY } from '@/lib/safety'
+import { whatsappGreeting, whatsappUrl } from '@/lib/whatsapp'
 import type { StoreView } from '@/lib/storefront'
 import type { StoreReviews } from '@/lib/types'
 
@@ -83,6 +84,7 @@ export function StoreDetails({
   // owner's personal account email or phone.
   const email = store.business_email && store.business_email_verified ? store.business_email : null
   const phone = store.phone?.trim() || null
+  const whatsapp = whatsappUrl(store.whatsapp_phone, whatsappGreeting(store.name))
   const seenPhoto = new Set<string>()
   const photoSlides: HeroSlide[] = []
   if (view.cover?.src) {
@@ -219,7 +221,21 @@ export function StoreDetails({
               </a>
             </p>
           )}
-          {!email && !phone && (
+          {whatsapp && (
+            <p className={styles.contactRow}>
+              <span className={styles.mutedLine}>WhatsApp</span>
+              <a
+                className={styles.whatsappAction}
+                href={whatsapp}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="contact-whatsapp"
+              >
+                <Icon name="whatsapp" size={16} /> Chat on WhatsApp
+              </a>
+            </p>
+          )}
+          {!email && !phone && !whatsapp && (
             <p className={styles.contactRow}>
               <span className={styles.mutedLine}>Direct contact</span>
               <span>No public email or phone number has been added yet.</span>

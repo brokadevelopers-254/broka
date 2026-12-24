@@ -14,6 +14,7 @@
 import Link from 'next/link'
 
 import {
+  groupTimelineEntries,
   mention,
   type OrderStep,
   orderStepMeta,
@@ -84,45 +85,55 @@ export function MessageHistory({
             <span>{day.label}</span>
           </p>
           <ol className={styles.turns}>
-            {day.entries.map((entry) => {
-              if (entry.type === 'step') {
-                const { step } = entry
-                const meta = orderStepMeta(step.kind)
-                const body = (
-                  <>
-                    <span className={styles.orderStepIcon} data-tone={meta.tone} aria-hidden="true">
-                      <Icon name={meta.icon} size={15} />
-                    </span>
-                    <span className={styles.orderStepBody}>
-                      <span className={styles.orderStepTop}>
-                        <span className={styles.orderStepRef}>
-                          <strong>Order {step.reference}</strong>
-                          <span className={styles.orderStepTag} data-tone={meta.tone}>
-                            {meta.tag}
-                          </span>
-                        </span>
-                        <time dateTime={step.created_at ?? undefined}>{timeLabel(step.created_at)}</time>
-                      </span>
-                      <span className={styles.orderStepText}>{step.label}</span>
-                    </span>
-                    {stepPath && (
-                      <span className={styles.orderStepChevron} aria-hidden="true">
-                        <Icon name="chevron" size={15} />
-                      </span>
-                    )}
-                  </>
-                )
+            {groupTimelineEntries(day.entries).map((entry) => {
+              if (entry.type === 'steps') {
+                const first = entry.steps[0]!
+                const last = entry.steps.at(-1)!
                 return (
-                  <li key={entry.key} className={styles.orderStep} data-testid="order-step" data-tone={meta.tone}>
-                    {stepPath ? (
-                      <Link href={stepPath(step)} className={styles.orderStepLink} data-tone={meta.tone}>
-                        {body}
-                      </Link>
-                    ) : (
-                      <span className={styles.orderStepLink} data-tone={meta.tone}>
-                        {body}
+                  <li key={entry.key} className={styles.orderGroup} data-testid="order-group">
+                    <div className={styles.orderGroupHead}>
+                      <span className={styles.orderGroupTitle}>
+                        <Icon name="receipt" size={14} aria-hidden="true" />
+                        <strong>Order {first.reference}</strong>
                       </span>
-                    )}
+                      {stepPath && (
+                        <Link href={stepPath(last)} className={styles.orderGroupLink}>
+                          View order <Icon name="chevron" size={13} />
+                        </Link>
+                      )}
+                    </div>
+                    <ol className={styles.orderGroupList}>
+                      {entry.steps.map((step) => {
+                        const meta = orderStepMeta(step.kind)
+                        const row = (
+                          <>
+                            <span className={styles.orderStepIcon} data-tone={meta.tone} aria-hidden="true">
+                              <Icon name={meta.icon} size={14} />
+                            </span>
+                            <span className={styles.orderStepBody}>
+                              <span className={styles.orderStepText}>{step.label}</span>
+                              <span className={styles.orderStepMeta}>
+                                <span className={styles.orderStepTag} data-tone={meta.tone}>
+                                  {meta.tag}
+                                </span>
+                                <time dateTime={step.created_at ?? undefined}>{timeLabel(step.created_at)}</time>
+                              </span>
+                            </span>
+                          </>
+                        )
+                        return (
+                          <li key={step.id} className={styles.orderRow} data-testid="order-step" data-tone={meta.tone}>
+                            {stepPath ? (
+                              <Link href={stepPath(step)} className={styles.orderRowLink}>
+                                {row}
+                              </Link>
+                            ) : (
+                              <span className={styles.orderRowLink}>{row}</span>
+                            )}
+                          </li>
+                        )
+                      })}
+                    </ol>
                   </li>
                 )
               }

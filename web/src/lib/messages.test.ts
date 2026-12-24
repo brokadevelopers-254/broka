@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   dayLabel,
   daysOf,
+  groupTimelineEntries,
   listTime,
   mention,
   type OrderStep,
@@ -182,5 +183,31 @@ describe('orderStepMeta', () => {
     expect(orderStepMeta('seller_proposed_changes')).toMatchObject({ tone: 'warn', icon: 'alert', tag: 'Updated' })
     expect(orderStepMeta('seller_cancelled')).toMatchObject({ tone: 'bad', icon: 'close', tag: 'Cancelled' })
     expect(orderStepMeta('unknown_event')).toMatchObject({ tone: 'info', icon: 'receipt', tag: 'Update' })
+  })
+})
+
+describe('groupTimelineEntries', () => {
+  const step = (id: string, orderId: string, minute: number): OrderStep => ({
+    id,
+    order_id: orderId,
+    reference: `BK-${orderId}`,
+    kind: 'preparing',
+    label: `Update ${id}`,
+    created_at: new Date(Date.UTC(2026, 10, 18, 5, minute)).toISOString(),
+  })
+
+  it('merges only adjacent steps of the same order - never across a message or another order', () => {
+    const m = msg('m1', 'buyer', '2026-11-18T05:10:00Z')
+    const groups = groupTimelineEntries([
+      { type: 'step', key: 's1', step: step('e1', 'o1', 1) },
+      { type: 'step', key: 's2', step: step('e2', 'o1', 2) },
+      { type: 'turn', key: 't1', turn: { key: 't1', role: 'buyer', messages: [m], at: m.created_at } },
+      { type: 'step', key: 's3', step: step('e3', 'o1', 11) },
+      { type: 'step', key: 's4', step: step('e4', 'o2', 12) },
+    ])
+    expect(groups.map((g) => g.type)).toEqual(['steps', 'turn', 'steps', 'steps'])
+    expect(groups[0]!.type === 'steps' && groups[0]!.steps.map((s) => s.id)).toEqual(['e1', 'e2'])
+    expect(groups[2]!.type === 'steps' && groups[2]!.steps.map((s) => s.id)).toEqual(['e3'])
+    expect(groups[3]!.type === 'steps' && groups[3]!.steps.map((s) => s.id)).toEqual(['e4'])
   })
 })

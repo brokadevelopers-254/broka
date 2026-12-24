@@ -97,7 +97,7 @@ export function MessagingWorkspace({
           responseMinutes={responseMinutes}
           listingId={product?.id}
           productName={product?.name}
-          header={<ConversationHeader store={store} product={product} back={back} />}
+          header={<ConversationHeader store={store} product={product} back={back} responseMinutes={responseMinutes} />}
           onActivity={() => setVersion((v) => v + 1)}
         />
       </div>
