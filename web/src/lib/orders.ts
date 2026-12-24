@@ -119,13 +119,15 @@ export interface Order {
   buyer_note: string | null
   seller_note: string | null
   decline_reason: string | null
+  decline_reason_code?: string | null
   cancel_reason: string | null
   cancelled_by: string | null
   problem: { note: string | null; reported_at: string | null } | null
   revision: number
   expires_at: string | null
   expires_in_seconds: number | null
-  expiry_stage: 'seller_response' | 'buyer_confirmation' | null
+  expiry_stage: 'seller_response' | 'buyer_confirmation' | 'buyer_payment' | null
+  chat_url?: string | null
   allowed_actions: string[]
   payment: OrderPayment
   events: OrderEvent[]
@@ -237,10 +239,11 @@ export const orderPath = (id: string) => `/store/orders/${encodeURIComponent(id)
  *  (backend stores/naming.py), so no store can own these addresses. */
 export const sellerPath = '/store/seller'
 export const sellerOrderPath = (id: string) => `${sellerPath}/orders/${encodeURIComponent(id)}`
-export const sellerMessagesPath = (conversation?: { storeId: string; buyerId: string; listingId?: string | null }) => {
+export const sellerMessagesPath = (conversation?: { storeId: string; buyerId: string; listingId?: string | null; orderId?: string | null }) => {
   if (!conversation) return `${sellerPath}/messages`
   const q = new URLSearchParams({ store: conversation.storeId, buyer: conversation.buyerId })
   if (conversation.listingId) q.set('product', conversation.listingId)
+  if (conversation.orderId) q.set('order', conversation.orderId)
   return `${sellerPath}/messages?${q}`
 }
 

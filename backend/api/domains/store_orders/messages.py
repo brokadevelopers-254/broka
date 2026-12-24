@@ -152,7 +152,7 @@ def sms_rule(kind: str, recipient_role: str, *, from_status: Optional[str],
         return None
     # The buyer hears that the store never answered. An offer the buyer let
     # lapse is their own doing, and in the updates.
-    if kind == EXPIRED and (detail or {}).get("stage") != "seller_response":
+    if kind == EXPIRED and (detail or {}).get("stage") not in ("seller_response", "buyer_payment"):
         return None
     return rule
 
@@ -179,7 +179,10 @@ def fit_sms(build, store_name: str, first_name: Optional[str]) -> str:
 
 
 def sms_text(kind: str, recipient_role: str, *, first_name: Optional[str], store_name: str,
-             reference: str, item_count: int, total_minor: Optional[int], link: str) -> Optional[str]:
+             reference: str, item_count: int, total_minor: Optional[int], link: str,
+             detail: Optional[dict] = None, reason_code: Optional[str] = None) -> Optional[str]:
+    detail = detail or {}
+    reason_code = reason_code or detail.get("reason_code")
     """What the text says. Facts the person already has a right to - the
     store, the order reference, its count and total - and where to act. No
     reason, note or address a person typed: those stay on the order page,
@@ -200,16 +203,33 @@ def sms_text(kind: str, recipient_role: str, *, first_name: Optional[str], store
             PROBLEM_REPORTED: lambda s: f"the buyer reported a problem with order {reference} for {s}. See it:",
         }
     else:
+        def _accepted(s):
+            if detail.get("instant"):
+                return f"{s} accepted order {reference}{what}. Pay now to keep it reserved:"
+            return f"{s} accepted order {reference}{what}. Confirm it to go ahead:"
+
+        def _declined(s):
+            if reason_code == "out_of_stock":
+                return f"{s} says the item is no longer available ({reference})."
+            if reason_code == "delivery_unavailable":
+                return f"{s} can't deliver to that area (order {reference})."
+            return f"{s} declined order {reference}. Details:"
+
+        def _expired(s):
+            if detail.get("stage") == "buyer_payment":
+                return f"payment time ran out for order {reference}, so {s}'s reservation ended. Rebook:"
+            return f"{s} didn't answer order {reference} in time, so the request expired. Details:"
+
         builds = {
-            SELLER_ACCEPTED: lambda s: f"{s} accepted order {reference}{what}. Confirm it to go ahead:",
+            SELLER_ACCEPTED: _accepted,
             SELLER_PROPOSED_CHANGES: lambda s: f"{s} proposed changes to order {reference}. Review them:",
-            SELLER_DECLINED: lambda s: f"{s} declined order {reference}. Details:",
+            SELLER_DECLINED: _declined,
             SELLER_CANCELLED: lambda s: f"{s} cancelled order {reference}. Details:",
             READY_FOR_PICKUP: lambda s: f"order {reference} from {s} is ready for collection. Details:",
             DISPATCHED: lambda s: f"order {reference} from {s} is on its way. Details:",
             # The store's word, not the buyer's: only the buyer completes it.
             DELIVERED: lambda s: f"{s} reports order {reference} delivered. Got it? Confirm or report a problem:",
-            EXPIRED: lambda s: f"{s} didn't answer order {reference} in time, so the request expired. Details:",
+            EXPIRED: _expired,
         }
     sentence = builds.get(kind)
     if sentence is None:
@@ -218,7 +238,10 @@ def sms_text(kind: str, recipient_role: str, *, first_name: Optional[str], store
 
 
 def web_push_note(kind: str, recipient_role: str, *, reference: str,
-                  store_name: str) -> tuple[str, str]:
+                  store_name: str, detail: Optional[dict] = None,
+                  reason_code: Optional[str] = None) -> tuple[str, str]:
+    detail = detail or {}
+    reason_code = reason_code or detail.get("reason_code")
     """A browser notification's title and body. A browser notification shows
     on a lock screen and on a shared computer, so it carries less than the
     in-app feed: no buyer's name, no amount, no reason or note anyone typed,
@@ -239,9 +262,15 @@ def web_push_note(kind: str, recipient_role: str, *, reference: str,
         }
     else:
         notes = {
-            SELLER_ACCEPTED: (f"{store} accepted your order", f"Order {reference}: confirm the final details to go ahead."),
+            SELLER_ACCEPTED: ((f"{store} accepted your request", f"Order {reference}: stock is reserved. Pay now to go ahead.")
+                              if detail.get("instant") else
+                              (f"{store} accepted your order", f"Order {reference}: confirm the final details to go ahead.")),
             SELLER_PROPOSED_CHANGES: (f"{store} proposed changes", f"Order {reference}: review the new details."),
-            SELLER_DECLINED: (f"{store} declined your order", f"Order {reference}. Open it for the details."),
+            SELLER_DECLINED: ((f"{store} - item unavailable", f"{store} says the item you asked for is no longer available.")
+                              if reason_code == "out_of_stock" else
+                              (f"{store} - delivery not possible", f"{store} can't deliver to that area right now.")
+                              if reason_code == "delivery_unavailable" else
+                              (f"{store} declined your order", f"Order {reference}. Open it for the details.")),
             SELLER_CANCELLED: (f"{store} cancelled your order", f"Order {reference}. Open it for the details."),
             READY_FOR_PICKUP: ("Your order is ready for collection", f"Order {reference} from {store}."),
             DISPATCHED: ("Your order is on its way", f"Order {reference} from {store}."),
@@ -280,6 +309,9 @@ def notes_for(
         return [Note(lc.SELLER, "New order request",
                      f"{buyer} wants {_items(item_count)} ({total}). Check availability and reply.", True)]
     if kind == SELLER_ACCEPTED:
+        if detail.get("instant"):
+            return [Note(lc.BUYER, f"{store_name} accepted your request",
+                         f"Order {reference}: {total}. Stock reserved for you - pay now to go ahead.", True)]
         return [Note(lc.BUYER, f"{store_name} accepted your order",
                      f"Order {reference}: {total}. Confirm the final details to go ahead.", True)]
     if kind == SELLER_PROPOSED_CHANGES:
@@ -320,8 +352,10 @@ def notes_for(
     if kind == EXPIRED:
         stage = detail.get("stage")
         buyer_body = (f"{store_name} didn't reply in time to order {reference}."
-                      if stage == "seller_response"
-                      else f"Order {reference} wasn't confirmed in time, so the store's offer lapsed.")
+                      if stage == "seller_response" else
+                      (f"The payment window for order {reference} ran out, so {store_name}'s stock reservation ended."
+                       if stage == "buyer_payment" else
+                       f"Order {reference} wasn't confirmed in time, so the store's offer lapsed."))
         return [
             Note(lc.BUYER, "Your order request expired", buyer_body, True),
             Note(lc.SELLER, f"Order {reference} expired",

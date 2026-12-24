@@ -236,6 +236,26 @@ export function SellerHome() {
         </p>
       </header>
 
+      {seller.orders_new > 0 && (
+        <div className={`${styles.section} ${orders.needsAction}`} role="status" data-testid="unattended-orders-banner" style={{ marginBottom: 16 }}>
+          <p className={styles.sectionTitle} style={{ margin: 0 }}>
+            {seller.orders_new} {seller.orders_new === 1 ? 'order request is' : 'order requests are'} waiting for your reply
+          </p>
+          <p className={orders.muted} style={{ margin: '6px 0 12px' }}>
+            Open the customer&apos;s message thread to Accept or Decline. Accepting reserves their stock for 60 minutes and
+            tells them right away to pay.
+          </p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <Link href={`/store/seller/messages?store=${encodeURIComponent(seller.store.id)}`} className="button">
+              Open order requests
+            </Link>
+            <button type="button" className={orders.linkish} onClick={() => setGroup('new')}>
+              Show in list below
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className={styles.statGrid} data-testid="store-stats">
         {stats.map((s) =>
           s.href ? (

@@ -459,6 +459,9 @@ class MessageOut(BaseModel):
     # Photos sent together: the album the app draws them in, one frame
     # (NegotiationMessage.album_id).
     album_id:         Optional[str] = None
+    # msg_type "order_request": the StoreOrder this chat message renders as an
+    # interactive card for. Only ever set on the buyer's own order request.
+    store_order_id:   Optional[str] = None
     # Zeno's escrow walkthrough, in this room (_escrow_guide_turn): the
     # replies to tap under Zeno's line, and its "Open <provider>" link -
     # both written from BROKA's own provider list, never by a model.
@@ -3984,6 +3987,7 @@ def _direct_message_out(m: NegotiationMessage) -> dict:
         "deleted":       deleted_at is not None,
         "reply_to_message_id": getattr(m, "reply_to_message_id", None),
         "reply_preview": preview,
+        "store_order_id": getattr(m, "store_order_id", None) if deleted_at is None else None,
     }
 
 

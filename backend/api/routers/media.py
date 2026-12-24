@@ -888,6 +888,14 @@ async def broadcast_store_message_update(store_id: str, buyer_id: str, payload: 
     await _broadcast(key, payload)
 
 
+async def broadcast_store_order_card(store_id: str, buyer_id: str, order_id: str) -> None:
+    """An order whose request card lives in this store thread just changed
+    (accepted, declined, payment reported, ...). The thread updates its card
+    in place instead of receiving a new chat bubble for every step."""
+    key = _store_thread_key(store_id, buyer_id)
+    await _broadcast(key, {"type": "order_card", "store_order_id": order_id})
+
+
 def _receipt_frame(role: str, delivered_at: Optional[_dt], read_at: Optional[_dt],
                    message_ids: Optional[list], up_to_message_id: Optional[str]) -> dict:
     """One side's ticks moved. `message_ids` are the server ids this receipt

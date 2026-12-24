@@ -30,6 +30,7 @@ from typing import Iterable, Optional
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.models.store import Store
 from api.models.store_order import StoreOrder, StoreOrderNotification
 
 logger = logging.getLogger(__name__)
@@ -86,13 +87,19 @@ async def _deliver_one(nid: str) -> None:
                 StoreOrderNotification.title, StoreOrderNotification.body,
                 StoreOrderNotification.order_id, StoreOrderNotification.kind,
                 StoreOrderNotification.push_attempts, StoreOrder.status,
+                StoreOrder.store_id, StoreOrder.buyer_id,
+                Store.slug,
             )
             .join(StoreOrder, StoreOrder.id == StoreOrderNotification.order_id)
+            .join(Store, Store.id == StoreOrder.store_id)
             .where(StoreOrderNotification.id == nid)
         )).one()
         await db.commit()  # ends the read: nothing is held through the push
 
-    recipient_id, role, title, body, order_id, kind, attempts, status = row
+    recipient_id, role, title, body, order_id, kind, attempts, status, store_id, buyer_id, store_slug = row
+    from api.domains.store_orders.service import chat_thread_path
+    chat_url = chat_thread_path(store_slug=store_slug, store_id=store_id,
+                                buyer_id=buyer_id, role=role, order_id=order_id)
     from api.core import push_devices
 
     outcome = push_devices.PushOutcome()
@@ -104,6 +111,9 @@ async def _deliver_one(nid: str) -> None:
             data={
                 "type": PUSH_TYPE,
                 "order_id": order_id,
+                "store_id": store_id,
+                "buyer_id": buyer_id,
+                "chat_url": chat_url,
                 "status": status,
                 "event": kind,
                 "role": role,

@@ -5,8 +5,9 @@
 import { type NextRequest } from 'next/server'
 
 import type { OrderStep } from '@/lib/messages'
+import type { Order } from '@/lib/orders'
 import { callApi, crossSite, readJson, respond, safeId } from '@/lib/session'
-import { isClientId, stepsFrom, threadFrom } from '@/lib/thread-shape'
+import { cardsFrom, isClientId, stepsFrom, threadFrom } from '@/lib/thread-shape'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,11 +31,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // history, and only with the cookies it used - a session renewed just now
   // reads them on the next poll rather than renewing twice at once.
   let steps: OrderStep[] = []
+  let cards: Record<string, Order> = {}
   if (history.status === 200 && history.cookies.length === 0) {
-    const timeline = await callApi(req, `/orders/timeline?store_id=${storeId}`)
-    if (timeline.status === 200) steps = stepsFrom(timeline.data)
+    const timeline = await callApi(req, `/orders/timeline?store_id=${storeId}&cards=true`)
+    if (timeline.status === 200) {
+      steps = stepsFrom(timeline.data)
+      cards = cardsFrom((timeline.data as { cards?: unknown } | null)?.cards)
+    }
   }
-  return respond(history, (data) => ({ ...thread(data), steps }))
+  return respond(history, (data) => ({ ...thread(data), steps, cards }))
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

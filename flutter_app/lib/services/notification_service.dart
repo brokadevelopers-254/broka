@@ -1861,7 +1861,12 @@ class NotificationService {
       } catch (_) {}
     }
     await showStoreOrderUpdate(
-        orderId: id, title: _nonEmpty(data['title']), body: _nonEmpty(data['body']));
+        orderId: id,
+        title: _nonEmpty(data['title']),
+        body: _nonEmpty(data['body']),
+        storeId: _nonEmpty(data['store_id']),
+        buyerId: _nonEmpty(data['buyer_id']),
+        role: _nonEmpty(data['role']));
   }
 
   /// Something to tell the app when an order push arrives with it in
@@ -1891,6 +1896,9 @@ class NotificationService {
     String? title,
     String? body,
     bool silent = false,
+    String? storeId,
+    String? buyerId,
+    String? role,
   }) async {
     if (!_ready) return;
     final id = orderId;
@@ -1920,7 +1928,13 @@ class NotificationService {
           iOS: DarwinNotificationDetails(
               threadIdentifier: tag, presentSound: silent ? false : null),
         ),
-        payload: jsonEncode({'type': storeOrderType, 'order_id': id}),
+        payload: jsonEncode({
+          'type': storeOrderType,
+          'order_id': id,
+          if (storeId != null) 'store_id': storeId,
+          if (buyerId != null) 'buyer_id': buyerId,
+          if (role != null) 'role': role,
+        }),
       );
     } catch (e) {
       debugPrint('[Notifications] showStoreOrder failed: $e');
@@ -2241,6 +2255,20 @@ class NotificationService {
       // The owner came for this order: the orders popup (checkOrderAttention)
       // does not also draw itself over it.
       _orderPopupCheckedAt = DateTime.now();
+      // Chat-first orders (2026-12-24): a push opens the conversation with
+      // the live order card, where Accept / Decline / Pay sit right in chat.
+      // Pushes from before store_id rode on them still open the order page.
+      final storeId = _nonEmpty(data['store_id']) ?? _nonEmpty(data['storeId']);
+      if (storeId != null) {
+        final isSeller = data['role'] == 'seller';
+        nav.pushNamed('/direct-chat', arguments: {
+          'storeId': storeId,
+          'role': isSeller ? 'seller' : 'buyer',
+          if (isSeller && _nonEmpty(data['buyer_id']) != null) 'buyer_id': data['buyer_id'],
+          if (_nonEmpty(data['order_id']) != null) 'order_id': data['order_id'],
+        });
+        return;
+      }
       final orderId = _nonEmpty(data['order_id']);
       if (orderId == null) {
         if (topRouteName(nav) != '/store-manage') nav.pushNamed('/store-manage');

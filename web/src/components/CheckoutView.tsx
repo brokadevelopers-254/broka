@@ -170,8 +170,8 @@ export function CheckoutView({
             </div>
           </dl>
           <p className={styles.stepsNote} data-testid="confirm-note">
-            {storeName} confirms availability, quantities, prices and any delivery charge before anything is final. You
-            see the final total and confirm it yourself.
+            Your order request arrives in your chat with {storeName}. {storeName} replies with one tap (Accept or Decline), and
+            you pay only after they accept - no double confirmation.
           </p>
           <WebCheckout
             storeId={storeId}
@@ -179,6 +179,8 @@ export function CheckoutView({
             lines={lines}
             accepting={ordering.accepting}
             pauseNote={ordering.pauseNote}
+            storePath={storePath}
+            providers={escrow?.providers ?? []}
           />
           <EscrowBox compact directory={escrow} />
           <p className={styles.stepsNote}>

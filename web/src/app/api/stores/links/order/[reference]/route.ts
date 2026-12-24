@@ -21,6 +21,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ refe
     const d = (data ?? {}) as Record<string, unknown>
     const id = safeId(d.id)
     if (!id) return { path: null }
-    return { role: d.role, path: d.role === 'seller' ? sellerOrderPath(id) : orderPath(id) }
+    const chatUrl = typeof d.chat_url === 'string' && d.chat_url.startsWith('/store/') && !d.chat_url.startsWith('//') ? d.chat_url : null
+    return { role: d.role, path: chatUrl ?? (d.role === 'seller' ? sellerOrderPath(id) : orderPath(id)) }
   })
 }

@@ -232,6 +232,15 @@ DIRECT_TO_SELLER = "direct_to_seller"
 INDEPENDENT_ESCROW = "independent_escrow"
 ARRANGEMENTS: tuple[str, ...] = (DIRECT_TO_SELLER, INDEPENDENT_ESCROW)
 
+# Preset decline reasons chosen from chips on a chat card. Their labels are
+# safe to send in a browser notification or SMS (unlike a typed note, which
+# can carry a phone number or personal detail and stays behind sign-in).
+DECLINE_REASON_LABELS = {
+    "out_of_stock": "The item is no longer available.",
+    "delivery_unavailable": "Delivery isn't available to that area right now.",
+    "other": "The store can't fulfil this request right now.",
+}
+
 ARRANGEMENT_LABELS = {
     DIRECT_TO_SELLER: "Direct payment to the store",
     INDEPENDENT_ESCROW: "Independent escrow provider",

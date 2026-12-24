@@ -850,8 +850,10 @@ class Settings:
     store_orders_enabled: bool = field(
         default_factory=lambda: _on_unless_production("STORE_ORDERS_ENABLED"))
     # How long a store has to answer a new request before it expires.
+    # Four hours, not three days: an order request asks "is it still available?",
+    # and a buyer shops elsewhere long before 72h is up. Env override stays.
     store_order_seller_response_hours: int = field(default_factory=lambda: max(1, int(os.getenv(
-        "STORE_ORDER_SELLER_RESPONSE_HOURS", "72"
+        "STORE_ORDER_SELLER_RESPONSE_HOURS", "4"
     ))))
     # How long the buyer has to confirm the store's offer. Tracked stock
     # the store accepted stays reserved for exactly this long; then the
@@ -864,6 +866,12 @@ class Settings:
     # filling a seller's queue.
     store_order_max_open_per_store: int = field(default_factory=lambda: max(1, int(os.getenv(
         "STORE_ORDER_MAX_OPEN_PER_STORE", "5"
+    ))))
+    # Once a store accepts from a chat card, stock stays reserved for this many
+    # minutes waiting for the buyer's escrow payment. Only unpaid escrow holds
+    # lapse; direct-payment orders and orders with a payment report never do.
+    store_order_payment_hold_minutes: int = field(default_factory=lambda: max(1, int(os.getenv(
+        "STORE_ORDER_PAYMENT_HOLD_MINUTES", "60"
     ))))
 
     # ── Store communications (api/core/notification_outbox.py) ────────────────

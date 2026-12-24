@@ -53,6 +53,8 @@ export default async function StoreMessagesPage({ params, searchParams }: Props)
   if (!store) notFound()
   const raw = Array.isArray(query.product) ? query.product[0] : query.product
   const productId = raw && ID.test(raw) ? raw : undefined
+  const rawOrder = Array.isArray(query.order) ? query.order[0] : query.order
+  const focusOrderId = rawOrder && ID.test(rawOrder) ? rawOrder : undefined
   if (name !== store.slug) permanentRedirect(storeMessagesPath(store.slug, productId))
   // Messaging on the website comes with store orders: while they are off,
   // the store's page offers the app, as before.
@@ -89,6 +91,7 @@ export default async function StoreMessagesPage({ params, searchParams }: Props)
           <span aria-current="page">Messages</span>
         </nav>
         <MessagingWorkspace
+          focusOrderId={focusOrderId}
           store={{
             id: store.id,
             slug: store.slug,

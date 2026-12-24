@@ -33,6 +33,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     surface: 'web',
     via: str(body.via, 32),
     campaign: typeof body.campaign === 'string' && /^[A-Za-z0-9_-]{8,32}$/.test(body.campaign) ? body.campaign : undefined,
+    payment_arrangement:
+      body.payment_arrangement === 'independent_escrow' || body.payment_arrangement === 'direct_to_seller'
+        ? body.payment_arrangement
+        : undefined,
+    payment_provider_id: body.payment_arrangement === 'independent_escrow' ? str(body.payment_provider_id, 40) : undefined,
   }
   return respond(await callApi(req, '/orders', { method: 'POST', body: order, idempotencyKey: key }))
 }

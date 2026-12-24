@@ -78,6 +78,8 @@ class StoreOrder(Base):
     fulfilment_note = sa.Column(sa.String(300), nullable=True)
     dispatch_note = sa.Column(sa.String(300), nullable=True)
     decline_reason = sa.Column(sa.String(300), nullable=True)
+    # Preset code (out_of_stock | delivery_unavailable | other): safe for SMS/push.
+    decline_reason_code = sa.Column(sa.String(32), nullable=True)
     cancel_reason = sa.Column(sa.String(300), nullable=True)
     cancelled_by = sa.Column(sa.String(16), nullable=True)
     problem_note = sa.Column(sa.String(500), nullable=True)

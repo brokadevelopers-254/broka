@@ -22,6 +22,7 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import { type CartLine, cart } from '@/lib/cart'
+import { type EscrowProvider } from '@/lib/escrow-providers'
 import { type NotificationSettings, notificationsPath } from '@/lib/notifications'
 import { orderPath } from '@/lib/orders'
 import { useSession } from '@/lib/session-client'
@@ -98,6 +99,8 @@ export function WebCheckout({
   lines,
   accepting = true,
   pauseNote,
+  storePath,
+  providers = [],
 }: {
   storeId: string
   storeName: string
@@ -105,6 +108,10 @@ export function WebCheckout({
   /** The store's own pause on new orders. */
   accepting?: boolean
   pauseNote?: string | null
+  /** The storefront's own path (e.g. /store/clanix) to open the chat thread after ordering. */
+  storePath?: string
+  /** Listed independent escrow providers, shown for the preferred payment choice. */
+  providers?: EscrowProvider[]
 }) {
   const session = useSession()
   const router = useRouter()
@@ -146,14 +153,22 @@ export function WebCheckout({
   const accountPhone = session.status === 'signed_in' ? (session.user.phone ?? '') : ''
   const phone = draft.phone ?? accountPhone
 
+  const [arrangement, setArrangement] = useState<'independent_escrow' | 'direct_to_seller'>('independent_escrow')
+  const [providerId, setProviderId] = useState(() =>
+    !providers.length || providers.some((p) => p.id === 'kenyaescrow') ? 'kenyaescrow' : providers[0]!.id,
+  )
+  const chosenProvider = providers.find((p) => p.id === providerId)
+
   const body = useMemo(() => ({
     items: lines.map((l) => ({ listing_id: l.id, quantity: l.qty })),
     fulfilment: draft.method,
     delivery_address: draft.method === 'delivery' ? draft.address.trim() : undefined,
     contact_phone: phone.trim() || undefined,
     note: draft.note.trim() || undefined,
+    payment_arrangement: arrangement,
+    ...(arrangement === 'independent_escrow' && providerId ? { payment_provider_id: providerId } : {}),
     ...attribution(storeId),
-  }), [lines, draft, phone, storeId])
+  }), [lines, draft, phone, storeId, arrangement, providerId])
 
   if (!accepting) {
     return (
@@ -202,7 +217,7 @@ export function WebCheckout({
       writeSession(ATTEMPT + storeId, null)
       writeSession(DRAFT + storeId, null)
       cart.clear(storeId)
-      router.push(orderPath(r.data.id))
+      router.push(storePath ? `${storePath}/messages?order=${encodeURIComponent(r.data.id)}` : orderPath(r.data.id))
       return
     }
     sending.current = false
@@ -277,14 +292,63 @@ export function WebCheckout({
           onChange={(e) => set({ note: e.target.value })}
         />
       </div>
+      <fieldset className={styles.field} style={{ border: 0, padding: 0, margin: 0 }} data-testid="payment-choice">
+        <legend className={styles.fieldLabel}>How do you prefer to pay once the store accepts?</legend>
+        <div className={styles.choices}>
+          <label className={`${styles.choice} ${arrangement === 'independent_escrow' ? styles.choiceActive : ''}`}>
+            <input
+              type="radio"
+              name="payment_arrangement"
+              value="independent_escrow"
+              checked={arrangement === 'independent_escrow'}
+              onChange={() => setArrangement('independent_escrow')}
+            />
+            <span>
+              <strong>Escrow (recommended)</strong>
+              <br />
+              <small className={styles.hint}>Pay on an independent escrow service&apos;s official site after {storeName} accepts.</small>
+            </span>
+          </label>
+          <label className={`${styles.choice} ${arrangement === 'direct_to_seller' ? styles.choiceActive : ''}`}>
+            <input
+              type="radio"
+              name="payment_arrangement"
+              value="direct_to_seller"
+              checked={arrangement === 'direct_to_seller'}
+              onChange={() => setArrangement('direct_to_seller')}
+            />
+            <span>
+              <strong>Pay the store directly</strong>
+              <br />
+              <small className={styles.hint}>Agree payment details with {storeName} in your chat.</small>
+            </span>
+          </label>
+        </div>
+        {arrangement === 'independent_escrow' && providers.length > 0 && (
+          <div className={styles.field} style={{ marginTop: 10 }}>
+            <label htmlFor="checkout-provider">Preferred escrow service</label>
+            <select id="checkout-provider" className={styles.input} value={providerId} onChange={(e) => setProviderId(e.target.value)}>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.domain})
+                </option>
+              ))}
+            </select>
+            {chosenProvider && <p className={styles.hint}>Official site: {chosenProvider.domain}</p>}
+          </div>
+        )}
+      </fieldset>
       <ol className={styles.muted} style={{ paddingLeft: 18, display: 'grid', gap: 4 }}>
-        <li>{storeName} checks it has everything and confirms quantities, prices and delivery or collection.</li>
-        <li>You review the store&apos;s final details and confirm them - or say no.</li>
+        <li>Your order arrives in your chat with {storeName} as a summary card. You get a push alert and a text when they answer.</li>
         <li>
-          You pay the store directly, or through an independent escrow service you choose. BROKA does not take or hold the
+          {storeName} taps <strong>Accept</strong> (stock reserved for 60 minutes to pay) or <strong>Decline</strong> with a reason. Nothing is paid before
+          they accept.
+        </li>
+        <li>
+          Once accepted, pay through the independent escrow service on its official site - or pay the store directly. BROKA does not take or hold the
           payment.
         </li>
-        <li>You follow the order here, on any device - no app needed.</li>
+        <li>Keep talking with {storeName} right under the card, on any device - no app needed.</li>
       </ol>
       {texts && (
         <div className={styles.field} data-testid="order-texts">

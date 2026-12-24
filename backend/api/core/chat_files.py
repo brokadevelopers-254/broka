@@ -177,4 +177,5 @@ def message_media_fields(message) -> dict:
     return {
         **file_fields(message),
         "album_id": getattr(message, "album_id", None) if is_photo else None,
+        "store_order_id": getattr(message, "store_order_id", None),
     }

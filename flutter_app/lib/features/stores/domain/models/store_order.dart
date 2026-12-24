@@ -282,10 +282,12 @@ class StoreOrderPayment {
   const StoreOrderPayment({
     this.arrangement,
     this.arrangementLabel,
+    this.providerId,
     this.providerName,
     this.providerUrl,
     this.providerDomain,
     this.providerNotice,
+    this.canChoose = false,
     this.reports = const [],
     this.summaryLabel = '',
     this.awaitingExternalConfirmation = false,
@@ -300,10 +302,12 @@ class StoreOrderPayment {
 
   /// An independent escrow provider the buyer chose from BROKA's directory.
   /// It is not BROKA, and [providerNotice] says so.
+  final String? providerId;
   final String? providerName;
   final String? providerUrl;
   final String? providerDomain;
   final String? providerNotice;
+  final bool canChoose;
 
   final List<StoreOrderPaymentReport> reports;
   final String summaryLabel;
@@ -324,10 +328,12 @@ class StoreOrderPayment {
     return StoreOrderPayment(
       arrangement: _text(j['arrangement']),
       arrangementLabel: _text(j['arrangement_label']),
+      providerId: _text(provider?['id']),
       providerName: _text(provider?['name']),
       providerUrl: _text(provider?['url']),
       providerDomain: _text(provider?['domain']),
       providerNotice: _text(provider?['notice']),
+      canChoose: j['can_choose'] == true,
       reports: [
         for (final r in j['reports'] as List? ?? const [])
           if (r is Map) StoreOrderPaymentReport.fromJson(r.cast<String, dynamic>()),
@@ -403,6 +409,7 @@ class StoreOrder {
     this.buyerNote,
     this.sellerNote,
     this.declineReason,
+    this.declineReasonCode,
     this.cancelReason,
     this.cancelledBy,
     this.problemNote,
@@ -460,6 +467,7 @@ class StoreOrder {
   final String? buyerNote;
   final String? sellerNote;
   final String? declineReason;
+  final String? declineReasonCode;
   final String? cancelReason;
   final String? cancelledBy;
   final String? problemNote;
@@ -529,6 +537,7 @@ class StoreOrder {
       buyerNote: _text(j['buyer_note']),
       sellerNote: _text(j['seller_note']),
       declineReason: _text(j['decline_reason']),
+      declineReasonCode: _text(j['decline_reason_code']),
       cancelReason: _text(j['cancel_reason']),
       cancelledBy: _text(j['cancelled_by']),
       problemNote: _text(problem?['note']),

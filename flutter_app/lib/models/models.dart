@@ -92,6 +92,8 @@ class Message {
   final String? fileMime;
   // Photos sent together: the album the chat draws them in, one frame.
   final String? albumId;
+  /// For msgType 'order_request': the store order this summary bubble opens.
+  final String? storeOrderId;
   // Zeno's escrow walkthrough in the negotiation room (backend negotiate.py,
   // _escrow_guide_turn): the replies to tap under Zeno's line, and its
   // "Open <provider>" link as the server sent it - read with
@@ -123,6 +125,7 @@ class Message {
     this.fileSize,
     this.fileMime,
     this.albumId,
+    this.storeOrderId,
     this.suggestions = const [],
     this.link,
   });
@@ -152,6 +155,7 @@ class Message {
     fileSize:        (j['file_size']       as num?)?.toInt(),
     fileMime:        j['file_mime']        as String?,
     albumId:         j['album_id']         as String?,
+    storeOrderId:    j['store_order_id']   as String?,
     createdAt:       j['created_at'] != null
         ? parseBackendUtc(j['created_at'] as String)
         : null,
@@ -190,6 +194,7 @@ class Message {
     if (fileSize != null) 'file_size': fileSize,
     if (fileMime != null) 'file_mime': fileMime,
     if (albumId != null) 'album_id': albumId,
+    if (storeOrderId != null) 'store_order_id': storeOrderId,
     if (suggestions.isNotEmpty) 'suggestions': suggestions,
     if (link != null) 'link': link,
   };

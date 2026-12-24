@@ -508,6 +508,18 @@ async def _order_content(db, row: NotificationDelivery):
         return Outcome(CANCELLED, "superseded")
     store = (await db.execute(select(Store.name, Store.slug).where(Store.id == order.store_id))).first()
     store_name = store.name if store else "The store"
+    slug = store.slug if store else None
+    from api.models.store_order import StoreOrderEvent
+    raw_detail = (await db.execute(
+        select(StoreOrderEvent.detail).where(StoreOrderEvent.id == note.event_id)
+    )).scalar_one_or_none()
+    import json as _json
+    try:
+        event_detail = _json.loads(raw_detail) if raw_detail else {}
+    except ValueError:
+        event_detail = {}
+    if not isinstance(event_detail, dict):
+        event_detail = {}
     count = int((await db.execute(
         select(func.count()).select_from(StoreOrderItem).where(StoreOrderItem.order_id == order.id)
     )).scalar_one() or 0)
@@ -515,10 +527,21 @@ async def _order_content(db, row: NotificationDelivery):
     role = note.recipient_role
     if row.channel == SMS:
         return {"kind": note.kind, "role": role, "store_name": store_name, "reference": order.reference,
-                "item_count": count, "total_minor": total,
+                "item_count": count, "total_minor": total, "detail": event_detail,
                 "link": f"{settings.store_link_base}/order/{order.reference}"}
-    title, body = msg.web_push_note(note.kind, role, reference=order.reference, store_name=store_name)
-    path = (f"/store/seller/orders/{order.id}" if role == lc.SELLER else f"/store/orders/{order.id}")
+    title, body = msg.web_push_note(note.kind, role, reference=order.reference, store_name=store_name,
+                                    detail=event_detail)
+    # Browser push opens the conversation where the order card lives (with
+    # its Accept / Decline or Pay button), not a separate form page.
+    if role == lc.SELLER:
+        from urllib.parse import urlencode
+        path = "/store/seller/messages?" + urlencode({
+            "store": order.store_id, "buyer": order.buyer_id, "order": order.id})
+    elif slug:
+        from urllib.parse import urlencode
+        path = f"/store/{slug}/messages?" + urlencode({"order": order.id})
+    else:
+        path = f"/store/order/{order.reference}"
     return {"title": title, "body": body, "url": path, "tag": f"order-{order.reference}",
             "ttl": PUSH_TTL_SECONDS[SOURCE_ORDER], "renotify": True}
 
@@ -614,7 +637,7 @@ def _sms_body(row: NotificationDelivery, content: dict, first_name: str) -> Opti
         return msg.sms_text(content["kind"], content["role"], first_name=first_name,
                             store_name=content["store_name"], reference=content["reference"],
                             item_count=content["item_count"], total_minor=content["total_minor"],
-                            link=content["link"])
+                            link=content["link"], detail=content.get("detail"))
     from api.core import conversation_reminders
     return conversation_reminders.sms_text(content, first_name)
 

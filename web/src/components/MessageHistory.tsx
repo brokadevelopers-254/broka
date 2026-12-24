@@ -24,8 +24,12 @@ import {
   timeLabel,
 } from '@/lib/messages'
 
+import type { Order } from '@/lib/orders'
+import type { EscrowProvider } from '@/lib/escrow-providers'
+
 import { Icon } from './Icon'
 import styles from './messaging.module.css'
+import { OrderRequestCard } from './OrderRequestCard'
 import { StoreAvatar } from './StoreAvatar'
 
 export interface ShownMessage extends ThreadMessage {
@@ -62,6 +66,11 @@ export function MessageHistory({
   onRetry,
   onEdit,
   me = 'buyer',
+  cards,
+  onOrderAction,
+  focusOrderId,
+  orderHref,
+  orderProviders,
 }: {
   messages: ShownMessage[]
   /** The buyer's orders with the store, step by step (GET /orders/timeline). */
@@ -75,8 +84,22 @@ export function MessageHistory({
   onEdit: (clientId: string) => void
   /** Whose screen this is. */
   me?: Side
+  /** Live order cards by order id, for order_request summary messages. */
+  cards?: Record<string, Order>
+  onOrderAction?: (orderId: string, action: string, body?: Record<string, unknown>) => Promise<void>
+  focusOrderId?: string | null
+  orderHref?: (orderId: string) => string
+  orderProviders?: EscrowProvider[]
 }) {
-  const days = timelineOf(messages, steps)
+  // Orders that already show as a live card in the thread don't repeat a
+  // separate read-only step group for the same events.
+  const cardIds = new Set(
+    onOrderAction
+      ? messages.filter((m) => m.kind === 'order_request' && m.store_order_id).map((m) => m.store_order_id!)
+      : [],
+  )
+  const visibleSteps = cardIds.size ? steps.filter((s) => !cardIds.has(s.order_id)) : steps
+  const days = timelineOf(messages, visibleSteps)
   return (
     <ol className={styles.days}>
       {days.map((day) => (
@@ -149,13 +172,26 @@ export function MessageHistory({
                   <div className={styles.turnBody}>
                     {turn.messages.map((m, i) => (
                       <div key={m.client_msg_id ?? m.id ?? i} className={styles.message}>
-                        <p
-                          className={`${styles.bubble} ${m.local?.status === 'sending' ? styles.bubbleSending : ''} ${
-                            m.local?.status === 'failed' ? styles.bubbleFailed : ''
-                          }`}
-                        >
-                          {mention(m.kind) ?? m.content}
-                        </p>
+                        {m.kind === 'order_request' && m.store_order_id && onOrderAction ? (
+                          <div id={`order-card-${m.store_order_id}`}>
+                            <OrderRequestCard
+                              card={cards?.[m.store_order_id]}
+                              fallbackText={m.content}
+                              onAction={(action, body) => onOrderAction(m.store_order_id!, action, body)}
+                              orderHref={orderHref?.(m.store_order_id)}
+                              highlighted={focusOrderId === m.store_order_id}
+                              providers={orderProviders}
+                            />
+                          </div>
+                        ) : (
+                          <p
+                            className={`${styles.bubble} ${m.local?.status === 'sending' ? styles.bubbleSending : ''} ${
+                              m.local?.status === 'failed' ? styles.bubbleFailed : ''
+                            }`}
+                          >
+                            {mention(m.kind) ?? m.content}
+                          </p>
+                        )}
                         {m.local?.status === 'failed' && m.client_msg_id && (
                           <div className={styles.failed}>
                             <p role="alert">

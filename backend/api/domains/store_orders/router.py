@@ -81,12 +81,19 @@ class OrderIn(BaseModel):
     # one is ignored.
     via: Optional[str] = Field(default=None, max_length=32)
     campaign: Optional[str] = Field(default=None, max_length=32)
+    # Chosen at checkout (escrow recommended by the UI); payable only AFTER the
+    # store accepts availability. Never a payment by itself.
+    payment_arrangement: Optional[Literal["direct_to_seller", "independent_escrow"]] = None
+    payment_provider_id: Optional[str] = Field(default=None, max_length=40)
 
 
 class AcceptIn(BaseModel):
     delivery_fee_minor: Optional[int] = Field(default=None, ge=0, le=pricing.MAX_DELIVERY_FEE_MINOR)
     seller_note: Optional[str] = Field(default=None, max_length=500)
     fulfilment_note: Optional[str] = Field(default=None, max_length=300)
+    # True from the chat order card: accept the exact request (plus any
+    # delivery fee above) and confirm it in one step; buyer pays next.
+    confirm_immediately: bool = False
 
 
 class ProposedItemIn(BaseModel):
@@ -103,6 +110,8 @@ class ProposeIn(AcceptIn):
 
 class ReasonIn(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=300)
+    # Preset chip code whose label is safe for push and SMS.
+    reason_code: Optional[Literal["out_of_stock", "delivery_unavailable", "other"]] = None
 
 
 class ConfirmIn(BaseModel):
@@ -199,6 +208,8 @@ async def submit_order(
         surface=body.surface,
         via=body.via,
         campaign=body.campaign,
+        payment_arrangement=body.payment_arrangement,
+        payment_provider_id=body.payment_provider_id,
     )
     if push_ids:
         background.add_task(notify.deliver, push_ids)
@@ -264,22 +275,33 @@ async def lookup_order(
     from api.core.rate_limit import notification_link_limiter
 
     await notification_link_limiter.check_and_record(f"user:{current_user['id']}")
+    from api.models.store import Store
     order, role = await service.by_reference(db, reference, current_user["id"])
-    return {"id": order.id, "reference": order.reference, "role": role}
+    store = await db.get(Store, order.store_id)
+    slug = store.slug if store else None
+    return {
+        "id": order.id, "reference": order.reference, "role": role,
+        "store_id": order.store_id, "store_slug": slug, "buyer_id": order.buyer_id,
+        "chat_url": service.chat_thread_path(store_slug=slug, store_id=order.store_id,
+                                             buyer_id=order.buyer_id, role=role,
+                                             order_id=order.id, reference=order.reference),
+    }
 
 
 @orders_router.get("/timeline")
 async def order_timeline(
     store_id: str = Query(..., min_length=1, max_length=64),
     buyer_id: Optional[str] = Query(None, max_length=64),
+    cards: bool = Query(False),
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """The steps of the caller's orders with a store, to show inside their
     conversation with it - or, for the store's owner, the named buyer's.
-    404 for anyone else."""
+    404 for anyone else. `cards=true` adds the viewer's own order cards
+    (for rendering order_request bubbles as interactive cards)."""
     return await service.conversation_timeline(db, store_id=store_id, caller_id=current_user["id"],
-                                               buyer_id=buyer_id)
+                                               buyer_id=buyer_id, include_cards=cards)
 
 
 @orders_router.get("/{order_id}")
@@ -297,12 +319,23 @@ async def get_order(
     return await service.view(db, order, role)
 
 
+async def _push_card_refresh(background: BackgroundTasks, order) -> None:
+    async def _send():
+        try:
+            from api.routers.media import broadcast_store_order_card
+            await broadcast_store_order_card(order.store_id, order.buyer_id, order.id)
+        except Exception:  # noqa: BLE001 - sockets are best-effort
+            pass
+    background.add_task(_send)
+
+
 async def _act(order_id: str, action: str, payload: dict, current_user: dict,
                db: AsyncSession, background: BackgroundTasks) -> dict:
     await store_order_action_limiter.check_and_record(f"user:{current_user['id']}")
     order, role, push_ids = await service.act(db, order_id, current_user["id"], action, payload)
     if push_ids:
         background.add_task(notify.deliver, push_ids)
+    await _push_card_refresh(background, order)
     return await service.view(db, order, role)
 
 
@@ -407,6 +440,7 @@ async def choose_payment_arrangement(order_id: str, body: ArrangementIn, backgro
         db, order_id, current_user["id"], body.arrangement, body.provider_id)
     if push_ids:
         background.add_task(notify.deliver, push_ids)
+    await _push_card_refresh(background, order)
     return await service.view(db, order, role)
 
 
@@ -421,6 +455,7 @@ async def report_payment(order_id: str, body: PaymentReportIn, background: Backg
         db, order_id, current_user["id"], body.kind, body.reference, body.note)
     if push_ids:
         background.add_task(notify.deliver, push_ids)
+    await _push_card_refresh(background, order)
     return await service.view(db, order, role)
 
 
@@ -469,9 +504,13 @@ async def store_orders_summary(
     filter, when one is given), what is waiting on whom, and the owner's
     unread order updates."""
     store = await _owned_store(db, store_id, current_user["id"])
+    counts = await service.group_counts(db, store.id, created_from=created_from,
+                                        created_to=created_to)
     return {
-        "counts": await service.group_counts(db, store.id, created_from=created_from,
-                                             created_to=created_to),
+        "counts": counts,
+        # Orders in `submitted` waiting for the store's Accept / Decline: the
+        # Menu button and dashboard badges count only what the seller must act on.
+        "awaiting_reply": int((counts.get("by_status") or {}).get(lc.SUBMITTED, 0)),
         "pipeline": await analytics.pipeline(db, store.id),
         "unread": await notify.unread_count(db, current_user["id"]),
         "accepting_orders": bool(getattr(store, "accepting_orders", True)),

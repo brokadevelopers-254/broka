@@ -33,11 +33,12 @@ export default async function SellerMessagesPage({ searchParams }: Props) {
   const store = id(q.store)
   const buyer = store ? id(q.buyer) : undefined
   const product = buyer ? id(q.product) : undefined
+  const order = buyer ? id(q.order) : undefined
   return (
     <>
       <AccountHeader active="seller" />
       <main id="main-content" className={`page ${account.accountPage}`}>
-        <SellerMessages store={store} buyer={buyer} product={product} />
+        <SellerMessages store={store} buyer={buyer} product={product} order={order} />
       </main>
       <SiteFooter />
     </>

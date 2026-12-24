@@ -13,8 +13,10 @@ export interface ThreadMessage {
   id: string | null
   role: Side
   content: string
-  /** text, image, voice, audio, file - photos and voice notes are shown as a mention. */
+  /** text, order_request, image, voice, audio, file - media is shown as a mention. */
   kind: string
+  /** For order_request messages: the order this summary bubble opens as a live card. */
+  store_order_id?: string | null
   created_at: string | null
   /** The id the buyer's browser gave its own message when it sent it. */
   client_msg_id?: string | null
@@ -83,7 +85,7 @@ export function listTime(iso: string | null | undefined, now: Date = new Date())
 
 /** What the website shows for a message it cannot show itself. */
 export function mention(kind: string): string | null {
-  if (kind === 'text') return null
+  if (kind === 'text' || kind === 'order_request') return null
   if (kind === 'image') return '📷 A photo - open the BROKA app to see it.'
   return '🎙️ A voice note or file - open the BROKA app.'
 }
@@ -200,7 +202,13 @@ export function timelineOf<M extends ThreadMessage>(
     const day = dayFor(d)
     const t = d?.getTime() ?? null
     const current = turn as Turn<M> | null
-    const close = current && current.role === m.role && (t === null || lastTime === null || t - lastTime <= TURN_GAP_MS)
+    // An order card gets its own turn, never merged into or out of a text turn.
+    const close =
+      current &&
+      current.role === m.role &&
+      m.kind !== 'order_request' &&
+      !current.messages.some((x) => x.kind === 'order_request') &&
+      (t === null || lastTime === null || t - lastTime <= TURN_GAP_MS)
     if (current && close) {
       current.messages.push(m)
       if (m.created_at) current.at = m.created_at

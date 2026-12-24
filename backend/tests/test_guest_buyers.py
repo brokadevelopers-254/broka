@@ -138,7 +138,7 @@ class TestBecomingAGuest:
         order = await _order(client, guest, seller)
         assert order["status"] == "submitted" and order["role"] == "buyer"
         history = await client.get(f"/negotiate/store/{seller['store_id']}/history", headers=_auth(guest["token"]))
-        assert history.status_code == 200 and [m["content"] for m in history.json()] == ["Do you deliver to Thika?"]
+        assert history.status_code == 200 and [m["content"] for m in history.json() if m["msg_type"] != "order_request"] == ["Do you deliver to Thika?"]
         mine = (await client.get("/orders", headers=_auth(guest["token"]))).json()
         assert [o["id"] for o in mine["items"]] == [order["id"]]
 
@@ -264,7 +264,7 @@ class TestClaimingTheOrders:
         orders = (await client.get("/orders", headers=_auth(token))).json()
         assert [o["id"] for o in orders["items"]] == [order["id"]]
         history = (await client.get(f"/negotiate/store/{seller['store_id']}/history", headers=_auth(token))).json()
-        assert [m["content"] for m in history] == ["Is the A15 still available?"]
+        assert [m["content"] for m in history if m["msg_type"] != "order_request"] == ["Is the A15 still available?"]
         # A full account now: the password signs in, and the rest of BROKA opens.
         login = await client.post("/auth/login", json={"phone": guest["phone"], "password": "BuyerPass123!"})
         assert login.status_code == 200 and login.json()["user_id"] == guest["id"]

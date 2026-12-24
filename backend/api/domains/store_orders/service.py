@@ -261,6 +261,8 @@ async def submit(
     surface: str = "web",
     via: Optional[str] = None,
     campaign: Optional[str] = None,
+    payment_arrangement: Optional[str] = None,
+    payment_provider_id: Optional[str] = None,
 ) -> tuple[StoreOrder, bool, list[str]]:
     """Create the order request. Returns (order, created, notification ids
     to push). A replay of the same key and request returns the order the
@@ -296,6 +298,17 @@ async def submit(
     existing = await _by_key(db, buyer_id, key)
     if existing is not None:
         return _replayed(existing, fp), False, []
+
+    # Payment method is a preference recorded now and payable after the store
+    # accepts (never money taken before availability is confirmed). Callers
+    # that send neither keep the legacy "choose later" behaviour.
+    if payment_arrangement is None and payment_provider_id:
+        payment_arrangement = lc.INDEPENDENT_ESCROW
+    if payment_arrangement is not None and payment_arrangement not in lc.ARRANGEMENTS:
+        raise order_error(400, "PAYMENT_ARRANGEMENT_INVALID", "Choose direct payment or an escrow provider.")
+    chosen_provider = None
+    if payment_arrangement == lc.INDEPENDENT_ESCROW:
+        chosen_provider = await _provider(db, payment_provider_id)
 
     store = await _orderable_store(db, store_id)
     if store.owner_id == buyer_id:
@@ -389,11 +402,57 @@ async def submit(
             requested_quantity=qty, requested_unit_price_minor=unit,
         ))
     await db.flush()
+    if payment_arrangement is not None:
+        db.add(StoreOrderPayment(
+            id=_uuid(), order_id=order.id, arrangement=payment_arrangement,
+            provider_id=chosen_provider["id"] if chosen_provider else None,
+            provider_name=chosen_provider["name"] if chosen_provider else None,
+            provider_url=chosen_provider["url"] if chosen_provider else None,
+            provider_domain=chosen_provider["domain"] if chosen_provider else None,
+            selected_by=buyer_id, selected_by_role=lc.BUYER, selected_at=now, updated_at=now,
+        ))
+        await db.flush()
+
+    # The request is ALSO a message in the buyer's store conversation, written
+    # in this same transaction so an order can never exist without its chat
+    # card (or vice versa). client_msg_id is deterministic per order, so no
+    # retry or duplicate can post a second card for one order. `content` is a
+    # plain readable summary: older app builds show it as a normal text bubble.
+    owner = await db.get(User, store.owner_id)
+    pay_desc = (
+        f"through escrow ({chosen_provider['name']})" if chosen_provider
+        else ("directly to the store" if payment_arrangement == lc.DIRECT_TO_SELLER else "to be agreed in chat")
+    )
+    parts = [f"{qty} x {listing.name or 'Product'}" for listing, qty, _ in lines[:2]]
+    item_desc = ", ".join(parts) + (f" and {len(lines) - 2} more" if len(lines) > 2 else "")
+    verb = "is" if len(lines) == 1 and lines[0][1] == 1 else "are"
+    greet_name = ((owner.name or "").strip().split(" ") or [store.name])[0] or store.name
+    buyer_first = ((buyer.name or "").strip().split(" ") or ["A buyer"])[0] or "A buyer"
+    how = (f"Delivery to {address}" if fulfilment == lc.DELIVERY else "Collection from the store")
+    summary_lines = [
+        f"Hi {greet_name}, {buyer_first} is asking if {item_desc} {verb} still available.",
+        f"{how}. Suggested payment: {pay_desc}.",
+    ]
+    if note_text:
+        summary_lines.append(f"Note: {note_text}")
+    from api.database import NegotiationMessage
+    chat_msg = NegotiationMessage(
+        id=_uuid(), listing_id=None, store_id=store.id,
+        sender_id=buyer_id, role=lc.BUYER, recipient_role=lc.SELLER,
+        content="\n".join(summary_lines), buyer_id=buyer_id, via_ai=False,
+        msg_type="order_request", store_order_id=order.id,
+        client_msg_id=f"order-{order.id}", created_at=now,
+    )
+    db.add(chat_msg)
+    await db.flush()
+
     note_ids = await _record(
         db, order, store_name=store.name, buyer_name=buyer.name, item_count=len(lines),
         kind=msg.SUBMITTED, actor_id=buyer_id, actor_role=lc.BUYER,
         from_status=None, to_status=lc.SUBMITTED,
-        detail={"items": len(lines), "surface": order.source_surface},
+        detail={"items": len(lines), "surface": order.source_surface,
+                **({"arrangement": payment_arrangement} if payment_arrangement else {}),
+                **({"provider_name": chosen_provider["name"]} if chosen_provider else {})},
     )
     try:
         await db.commit()
@@ -405,6 +464,11 @@ async def submit(
         if existing is not None:
             return _replayed(existing, fp), False, []
         raise
+    try:
+        from api.routers.media import broadcast_store_text_message
+        await broadcast_store_text_message(store.id, buyer_id, chat_msg, buyer_id, False)
+    except Exception:  # noqa: BLE001 - realtime is best-effort; history has the row
+        logger.debug("[store_orders] order card broadcast failed", exc_info=True)
     return order, True, note_ids
 
 
@@ -676,7 +740,21 @@ def _reason(payload: dict, *, required: bool) -> Optional[str]:
 async def _do_accept(db, order, items, payload, now):
     offered = {i.id: (i.requested_quantity, i.requested_unit_price_minor) for i in items}
     await _offer(db, order, items, offered, fulfilment=order.requested_fulfilment, payload=payload, now=now)
-    return msg.SELLER_ACCEPTED, _offer_detail(order, items), lc.AWAITING_BUYER_CONFIRMATION
+    detail = _offer_detail(order, items)
+    if payload.get("confirm_immediately"):
+        # Chat-card accept: the seller's one tap agrees the exact request (and
+        # the delivery charge set on Accept), reserves stock and moves straight
+        # to fulfilment-ready `confirmed` - no second buyer confirmation. A
+        # payment-hold clock starts for unpaid escrow orders (60 min default).
+        for item in items:
+            q, p = _current_offer(item)
+            item.final_quantity = q
+            item.final_unit_price_minor = p
+        order.buyer_confirmed_at = now
+        order.expires_at = now + timedelta(minutes=settings.store_order_payment_hold_minutes)
+        detail["instant"] = True
+        return msg.SELLER_ACCEPTED, detail, lc.CONFIRMED
+    return msg.SELLER_ACCEPTED, detail, lc.AWAITING_BUYER_CONFIRMATION
 
 
 async def _do_propose(db, order, items, payload, now):
@@ -720,10 +798,18 @@ async def _do_propose(db, order, items, payload, now):
 
 
 async def _do_decline(db, order, items, payload, now):
-    reason = _reason(payload, required=True)
+    code = payload.get("reason_code")
+    if code is not None and code not in lc.DECLINE_REASON_LABELS:
+        raise order_error(400, "ORDER_DECLINE_REASON_UNKNOWN", "Choose one of the decline reasons listed.")
+    reason = _reason(payload, required=False)
+    if reason is None and code is not None:
+        reason = lc.DECLINE_REASON_LABELS[code]
+    if not reason or len(reason) < 3:
+        raise order_error(400, "ORDER_REASON_REQUIRED", "Say why, in a few words - the buyer will see it.")
     await _release_all(db, items)
     order.decline_reason = reason
-    return msg.SELLER_DECLINED, {"reason": reason}, lc.DECLINED
+    order.decline_reason_code = code
+    return msg.SELLER_DECLINED, {"reason": reason, **({"reason_code": code} if code else {})}, lc.DECLINED
 
 
 async def _do_confirm(db, order, items, payload, now):
@@ -772,16 +858,19 @@ async def _do_seller_cancel(db, order, items, payload, now):
 
 
 async def _do_start_preparing(db, order, items, payload, now):
+    order.expires_at = None
     return msg.PREPARING, None, lc.PREPARING
 
 
 async def _do_mark_ready(db, order, items, payload, now):
+    order.expires_at = None
     if payload.get("fulfilment_note") is not None:
         order.fulfilment_note = clean_text(payload.get("fulfilment_note"), 300)
     return msg.READY_FOR_PICKUP, None, lc.READY_FOR_PICKUP
 
 
 async def _do_dispatch(db, order, items, payload, now):
+    order.expires_at = None
     if payload.get("dispatch_note") is not None:
         order.dispatch_note = clean_text(payload.get("dispatch_note"), 300)
     return msg.DISPATCHED, None, lc.DISPATCHED
@@ -873,11 +962,15 @@ async def act(db: AsyncSession, order_id: str, user_id: str, action: str,
     order = await _lock(db, order_id)
     role = await _role(db, order, user_id)
     now = datetime.utcnow()
-    if order.status in lc.EXPIRABLE and order.expires_at is not None and order.expires_at <= now:
-        # Due but not yet swept: it expires now, and the action is refused.
-        # Its notifications stay pending for the sweep to send.
-        await _expire_locked(db, order, now)
-        raise order_error(409, "ORDER_EXPIRED", "This order expired before that could be done.")
+    if order.expires_at is not None and order.expires_at <= now and (
+            order.status in lc.EXPIRABLE or order.status == lc.CONFIRMED):
+        if order.status not in lc.EXPIRABLE and not await _unpaid_escrow_hold(db, order):
+            # Direct payment or payment already reported: the hold clock is moot.
+            order.expires_at = None
+        else:
+            # Due but not yet swept: it expires now, and the action is refused.
+            await _expire_locked(db, order, now)
+            raise order_error(409, "ORDER_EXPIRED", "This order expired before that could be done.")
     name = lc.CANCEL_BY_ROLE.get(role, action) if action == "cancel" else action
     try:
         lc.check(name, status=order.status, role=role, fulfilment=order.fulfilment)
@@ -910,17 +1003,41 @@ async def expire_if_due(db: AsyncSession, order: StoreOrder) -> list[str]:
     got to it yet - so nobody is shown an offer that has already lapsed.
     Returns the notification ids to push."""
     now = datetime.utcnow()
-    if order.status not in lc.EXPIRABLE or order.expires_at is None or order.expires_at > now:
+    if order.expires_at is None or order.expires_at > now:
+        return []
+    if order.status not in lc.EXPIRABLE and not await _unpaid_escrow_hold(db, order):
         return []
     locked = await _lock(db, order.id)
-    if locked.status not in lc.EXPIRABLE or locked.expires_at is None or locked.expires_at > now:
+    if (locked.expires_at is None or locked.expires_at > now
+            or (locked.status not in lc.EXPIRABLE and not await _unpaid_escrow_hold(db, locked))):
         await db.rollback()
         return []
     return await _expire_locked(db, locked, now)
 
+
+async def _unpaid_escrow_hold(db: AsyncSession, order: StoreOrder) -> bool:
+    """A confirmed order holding reserved stock only for its 60-minute escrow
+    payment window: escrow chosen and NO payment reported yet. Direct-payment
+    orders (cash on delivery etc.) and orders with a payment report are never
+    expired by this clock."""
+    if order.status != lc.CONFIRMED or order.expires_at is None:
+        return False
+    arrangement = (await db.execute(
+        select(StoreOrderPayment.arrangement).where(StoreOrderPayment.order_id == order.id)
+    )).scalar_one_or_none()
+    if arrangement != lc.INDEPENDENT_ESCROW:
+        return False
+    reports = int((await db.execute(
+        select(func.count()).select_from(StoreOrderPaymentReport)
+        .where(StoreOrderPaymentReport.order_id == order.id)
+    )).scalar_one() or 0)
+    return reports == 0
+
+
 async def _expire_locked(db: AsyncSession, order: StoreOrder, now: datetime) -> list[str]:
     """Expire an order already locked by this transaction, and commit."""
-    stage = "seller_response" if order.status == lc.SUBMITTED else "buyer_confirmation"
+    stage = ("seller_response" if order.status == lc.SUBMITTED else
+             ("buyer_payment" if order.status == lc.CONFIRMED else "buyer_confirmation"))
     items = await _items(db, order.id)
     await _release_all(db, items)
     from_status = order.status
@@ -945,7 +1062,7 @@ async def expire_due(db: AsyncSession, now: Optional[datetime] = None, limit: in
     now = now or datetime.utcnow()
     ids = (await db.execute(
         select(StoreOrder.id).where(
-            StoreOrder.status.in_(lc.EXPIRABLE),
+            or_(StoreOrder.status.in_(lc.EXPIRABLE), StoreOrder.status == lc.CONFIRMED),
             StoreOrder.expires_at.is_not(None),
             StoreOrder.expires_at <= now,
         ).order_by(StoreOrder.expires_at).limit(limit)
@@ -955,10 +1072,16 @@ async def expire_due(db: AsyncSession, now: Optional[datetime] = None, limit: in
     for order_id in ids:
         try:
             order = await _lock(db, order_id)
-            if (order.status not in lc.EXPIRABLE or order.expires_at is None
-                    or order.expires_at > now):
+            if order.expires_at is None or order.expires_at > now:
                 await db.rollback()
                 continue
+            if order.status not in lc.EXPIRABLE:
+                if not await _unpaid_escrow_hold(db, order):
+                    # Paid or direct-to-seller: clear the stale clock, never expire.
+                    order.expires_at = None
+                    order.updated_at = now
+                    await _commit(db)
+                    continue
             push.extend(await _expire_locked(db, order, now))
         except HTTPException:
             await db.rollback()
@@ -1116,6 +1239,8 @@ def _expiry_stage(order: StoreOrder) -> Optional[str]:
         return "seller_response"
     if order.status in lc.AWAITING_BUYER:
         return "buyer_confirmation"
+    if order.status == lc.CONFIRMED and order.expires_at is not None:
+        return "buyer_payment"
     return None
 
 
@@ -1239,8 +1364,9 @@ async def view(db: AsyncSession, order: StoreOrder, role: str) -> dict:
     counted = (await inventory.counts(db, (await _listings_for(db, items)).values())
                if role == lc.SELLER else {})
     now = datetime.utcnow()
-    expires_in = (int((order.expires_at - now).total_seconds())
-                  if order.expires_at is not None and order.status in lc.EXPIRABLE else None)
+    show_expiry = (order.expires_at is not None
+                   and (order.status in lc.EXPIRABLE or order.status == lc.CONFIRMED))
+    expires_in = (int((order.expires_at - now).total_seconds()) if show_expiry else None)
     out = {
         "id": order.id,
         "reference": order.reference,
@@ -1278,12 +1404,13 @@ async def view(db: AsyncSession, order: StoreOrder, role: str) -> dict:
         "buyer_note": order.buyer_note,
         "seller_note": order.seller_note,
         "decline_reason": order.decline_reason,
+        "decline_reason_code": order.decline_reason_code,
         "cancel_reason": order.cancel_reason,
         "cancelled_by": order.cancelled_by,
         "problem": ({"note": order.problem_note, "reported_at": _iso(order.problem_reported_at)}
                     if order.problem_reported_at else None),
         "revision": order.revision,
-        "expires_at": _iso(order.expires_at) if order.status in lc.EXPIRABLE else None,
+        "expires_at": _iso(order.expires_at) if show_expiry else None,
         "expires_in_seconds": max(expires_in, 0) if expires_in is not None else None,
         "expiry_stage": _expiry_stage(order),
         "allowed_actions": lc.allowed_actions(order.status, role, order.fulfilment),
@@ -1313,6 +1440,10 @@ async def view(db: AsyncSession, order: StoreOrder, role: str) -> dict:
             "source": order.source_channel,
             "campaign": {"id": order.campaign_id, "title": campaign_title} if order.campaign_id else None,
         }
+    out["buyer_name"] = out["buyer"]["name"] if out.get("buyer") else (await db.get(User, order.buyer_id)).name
+    out["chat_url"] = chat_thread_path(store_slug=store.slug if store else None,
+                                       store_id=order.store_id, buyer_id=order.buyer_id,
+                                       role=role, order_id=order.id)
     return out
 
 
@@ -1408,12 +1539,115 @@ async def list_for_buyer(db: AsyncSession, buyer_id: str, *, scope: str = "all",
     return {"items": await _summaries(db, list(rows), lc.BUYER), "total": int(total or 0)}
 
 
+def chat_thread_path(*, store_slug: Optional[str], store_id: str, buyer_id: str,
+                     role: str, order_id: str, reference: str = "") -> str:
+    """Where a notification or order card belongs: the conversation with
+    this store (buyer or seller side), focused on this order's card."""
+    from urllib.parse import urlencode
+    if role == lc.SELLER:
+        return "/store/seller/messages?" + urlencode({
+            "store": store_id, "buyer": buyer_id, "order": order_id})
+    if store_slug:
+        return f"/store/{store_slug}/messages?" + urlencode({"order": order_id})
+    return f"/store/order/{reference or order_id}"
+
+
+async def chat_cards_for(db: AsyncSession, orders: list[StoreOrder], role: str, *,
+                         store: Store, buyer_name: Optional[str]) -> dict[str, dict]:
+    """Compact order views for cards rendered inside a chat thread.
+
+    Same field names and shapes as `view()` for everything a card renders
+    (items, totals, fulfilment, payment, allowed_actions, status...), with
+    batched queries (items/payments/reports/assets in 4 queries total, not
+    N+1 on every 20-second thread poll)."""
+    if not orders:
+        return {}
+    ids = [o.id for o in orders]
+    items_all = list((await db.execute(
+        select(StoreOrderItem).where(StoreOrderItem.order_id.in_(ids))
+        .order_by(StoreOrderItem.position).execution_options(populate_existing=True)
+    )).scalars().all())
+    pays = {p.order_id: p for p in (await db.execute(
+        select(StoreOrderPayment).where(StoreOrderPayment.order_id.in_(ids))
+        .execution_options(populate_existing=True)
+    )).scalars().all()}
+    reps_by_order: dict[str, list] = {}
+    for r in (await db.execute(
+        select(StoreOrderPaymentReport).where(StoreOrderPaymentReport.order_id.in_(ids))
+        .order_by(StoreOrderPaymentReport.created_at)
+    )).scalars().all():
+        reps_by_order.setdefault(r.order_id, []).append(r)
+    items_by_order: dict[str, list] = {}
+    for i in items_all:
+        items_by_order.setdefault(i.order_id, []).append(i)
+
+    from api.domains.media.service import load_assets
+    assets = await load_assets(db, {i.image_asset_id for i in items_all if i.image_asset_id})
+    now = datetime.utcnow()
+    out: dict[str, dict] = {}
+    for o in orders:
+        items = items_by_order.get(o.id, [])
+        payment = pays.get(o.id)
+        reports = reps_by_order.get(o.id, [])
+        show_expiry = (o.expires_at is not None
+                       and (o.status in lc.EXPIRABLE or o.status == lc.CONFIRMED))
+        expires_in = int((o.expires_at - now).total_seconds()) if show_expiry else None
+        out[o.id] = {
+            "id": o.id,
+            "reference": o.reference,
+            "role": role,
+            "status": o.status,
+            "status_label": lc.status_label(o.status, role),
+            "open": o.status in lc.OPEN,
+            "store": {"id": store.id, "name": store.name, "slug": store.slug},
+            "currency": o.currency,
+            "items": [_item_view(i, assets, role, None) for i in items],
+            "totals": {
+                "requested_subtotal_minor": o.requested_subtotal_minor,
+                "seller_subtotal_minor": o.seller_subtotal_minor,
+                "delivery_fee_minor": o.delivery_fee_minor,
+                "total_minor": o.total_minor,
+                "display_total_minor": (o.total_minor if o.total_minor is not None
+                                        else o.requested_subtotal_minor),
+                "final": o.buyer_confirmed_at is not None,
+            },
+            "fulfilment": {
+                "method": o.fulfilment,
+                "requested_method": o.requested_fulfilment,
+                "address": o.delivery_address,
+                "contact_phone": o.contact_phone,
+                "note": o.fulfilment_note,
+                "dispatch_note": o.dispatch_note,
+            },
+            "buyer_note": o.buyer_note,
+            "seller_note": o.seller_note,
+            "decline_reason": o.decline_reason,
+            "decline_reason_code": o.decline_reason_code,
+            "cancel_reason": o.cancel_reason,
+            "revision": o.revision,
+            "expires_at": _iso(o.expires_at) if show_expiry else None,
+            "expires_in_seconds": max(expires_in, 0) if expires_in is not None else None,
+            "expiry_stage": _expiry_stage(o),
+            "allowed_actions": lc.allowed_actions(o.status, role, o.fulfilment),
+            "payment": _payment_view(o, role, payment, reports),
+            "events": [],
+            "created_at": _iso(o.created_at),
+            "updated_at": _iso(o.updated_at),
+            "buyer_confirmed_at": _iso(o.buyer_confirmed_at),
+            "buyer": {"id": o.buyer_id, "name": buyer_name},
+            "buyer_name": buyer_name,
+            "chat_url": chat_thread_path(store_slug=store.slug, store_id=store.id,
+                                         buyer_id=o.buyer_id, role=role, order_id=o.id),
+        }
+    return out
+
+
 _TIMELINE_ORDERS = 20
 _TIMELINE_EVENTS = 100
 
 
 async def conversation_timeline(db: AsyncSession, *, store_id: str, caller_id: str,
-                                buyer_id: Optional[str] = None) -> dict:
+                                buyer_id: Optional[str] = None, include_cards: bool = False) -> dict:
     """The steps of a buyer's orders with a store, for their conversation.
 
     The store conversation is the order's conversation: one thread per store
@@ -1422,7 +1656,8 @@ async def conversation_timeline(db: AsyncSession, *, store_id: str, caller_id: s
     completion. For the buyer themselves (`buyer_id` omitted or their own)
     or the store's owner naming the buyer; anyone else gets 404, as for an
     order. Labels, references and times only: what anyone typed stays on the
-    order page."""
+    order page. With include_cards (web chat cards), also embeds `cards` -
+    the viewer's own order views, only ever for a party of those orders."""
     store = await db.get(Store, store_id)
     if store is None or store.deleted_at is not None:
         raise order_error(404, "STORE_NOT_FOUND", "Store not found")
@@ -1434,14 +1669,14 @@ async def conversation_timeline(db: AsyncSession, *, store_id: str, caller_id: s
         raise order_error(404, "ORDER_NOT_FOUND", "Order not found")
     if role == lc.BUYER and store.owner_id == caller_id:
         # The owner looking at their own store without naming a customer.
-        return {"items": [], "orders": []}
+        return {"items": [], "orders": [], **({"cards": {}} if include_cards else {})}
     orders = (await db.execute(
         select(StoreOrder).where(StoreOrder.store_id == store.id, StoreOrder.buyer_id == buyer)
         .order_by(StoreOrder.created_at.desc()).limit(_TIMELINE_ORDERS)
         .execution_options(populate_existing=True)
     )).scalars().all()
     if not orders:
-        return {"items": [], "orders": []}
+        return {"items": [], "orders": [], **({"cards": {}} if include_cards else {})}
     by_id = {o.id: o for o in orders}
     events = (await db.execute(
         select(StoreOrderEvent).where(StoreOrderEvent.order_id.in_(list(by_id)),
@@ -1460,11 +1695,16 @@ async def conversation_timeline(db: AsyncSession, *, store_id: str, caller_id: s
             "to_status": e.to_status,
             "created_at": _iso(e.created_at),
         })
+    buyer_row = await db.get(User, buyer) if role == lc.SELLER else None
+    b_name = buyer_row.name if buyer_row is not None else None
+    cards = (await chat_cards_for(db, list(orders), role, store=store, buyer_name=b_name)
+             if include_cards else {})
     return {
         "items": items,
         "orders": [{"id": o.id, "reference": o.reference, "status": o.status,
                     "status_label": lc.status_label(o.status, role), "open": o.status in lc.OPEN}
                    for o in orders],
+        **({"cards": cards} if include_cards else {}),
     }
 
 

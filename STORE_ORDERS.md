@@ -1,9 +1,15 @@
 # Store orders
 
-A buyer sends a BROKA store an **order request** from the web storefront, on
-any phone, tablet or computer, with no app. The store accepts it or proposes
-changes, the buyer confirms the final details, the store prepares and hands it
-over, and the buyer confirms they received it.
+A buyer sends a BROKA store an **order request** from the web storefront or
+the app's cart, on any phone, tablet or computer. By default (chat-first,
+2026-12-24) checkout collects the items, handover details and preferred payment
+(Escrow recommended; **no money is taken before Accept**) and posts a summary
+into the buyer's existing chat with the store. A live **order card** inside
+that conversation gives the store **Accept** (one tap, stock reserved, 60-minute
+payment hold, buyer Pay button unlocked) or **Decline** (with a preset reason),
+and the buyer Pay and Confirm-received buttons once accepted. The store prepares
+and hands over; the buyer confirms they received it. The earlier two-step
+confirmation and propose/reject endpoints remain available and unchanged.
 
 **BROKA never receives, holds, verifies or releases money for store orders.**
 The buyer pays the store directly, or through an independent escrow provider
@@ -51,7 +57,7 @@ ready_for_pickup/dispatched/delivered ──confirm_received──▶ completed
 | Confirming | The buyer confirms one exact offer: `POST /orders/{id}/confirm {revision}`. A stale revision is `409 ORDER_REVISION_STALE`. |
 | Cancelling | The buyer may cancel until the store starts preparing (reason optional). The store may cancel from `confirmed` to `dispatched`, and must give a reason (`ORDER_REASON_REQUIRED`). Neither can once it is reported delivered. |
 | Declining | Store only, with a reason the buyer sees. |
-| Expiry | A request the store hasn't answered expires after `STORE_ORDER_SELLER_RESPONSE_HOURS` (72). An offer the buyer hasn't confirmed lapses after `STORE_ORDER_RESERVATION_HOURS` (48). The 5-minute sweep (`task_store_order_sweep`) expires them; opening a lapsed order, or acting on it, expires it on the spot. Each expiry is its own transaction under the order's lock, re-checked, so two replicas or a buyer acting at the same moment expire it once. A pass takes the 200 most overdue; the rest wait for the next pass. An expiry that fails rolls back whole (the order keeps its units) and the next pass tries it again. A pass that can't take its lease is skipped rather than ending the sweep. |
+| Expiry | A request the store hasn't answered expires after `STORE_ORDER_SELLER_RESPONSE_HOURS` (default 4). An offer the buyer hasn't confirmed lapses after `STORE_ORDER_RESERVATION_HOURS` (48). The 5-minute sweep (`task_store_order_sweep`) expires them; opening a lapsed order, or acting on it, expires it on the spot. Each expiry is its own transaction under the order's lock, re-checked, so two replicas or a buyer acting at the same moment expire it once. A pass takes the 200 most overdue; the rest wait for the next pass. An expiry that fails rolls back whole (the order keeps its units) and the next pass tries it again. A pass that can't take its lease is skipped rather than ending the sweep. |
 | Problems | The buyer can report a problem from handover onwards, including after completion. It notifies the store and does not move the order. |
 
 Statuses: `submitted`, `seller_proposed_changes`, `awaiting_buyer_confirmation`,
@@ -449,7 +455,8 @@ Notification codes: `WEB_PUSH_OFF`, `SESSION_REQUIRED`, `SESSION_ENDED`,
 | Setting | Default |
 |---|---|
 | `STORE_ORDERS_ENABLED` | unset: on outside production, off in production. `sync: false` in `render.yaml`, so the Render→Railway sync doesn't copy it. |
-| `STORE_ORDER_SELLER_RESPONSE_HOURS` | 72 |
+| `STORE_ORDER_SELLER_RESPONSE_HOURS` | 4 (hours a store has to answer a new request) |
+| `STORE_ORDER_PAYMENT_HOLD_MINUTES` | 60 (minutes stock stays held for an unpaid instant-accepted escrow order) |
 | `STORE_ORDER_RESERVATION_HOURS` | 48 |
 | `STORE_ORDER_MAX_OPEN_PER_STORE` | 5 |
 
@@ -619,6 +626,92 @@ notifications are the thread's own, unchanged.
   time and a label in the viewer's words. No note, reason, address or
   payment detail. Anyone else: 404. The website draws them between the
   messages of the store thread, each opening the order on the viewer's side.
-- **Not in the app's chat yet.** The app's conversation screen shows the
-  messages only; the order's steps are on its order screen (History), one
-  tap from the conversation.
+- **Order cards in the app's chat (2026-12-24).** The app's conversation
+  screen draws `order_request` summary messages as live order cards
+  (`order_request_chat_card.dart`), refreshed from `GET /orders/{id}` and the
+  `order_card` WebSocket frame; legacy step rows are on the order screen's
+  History.
+
+## 15. Chat-first orders (2026-12-24)
+
+### The flow
+
+1. **Checkout** (`WebCheckout.tsx` on web, `_OrderCheckoutSheet` in the app's
+   `store_cart_screen.dart`): items, delivery or collection, optional note and
+   preferred payment — **Escrow (recommended)** with a provider from
+   `GET /escrow-providers` (Kenya Escrow preselected when listed), or **Pay the
+   store directly**. On the web build with payments hidden, only direct payment
+   is offered. `POST /orders` takes optional `payment_arrangement` and
+   `payment_provider_id` (a whitelisted provider is checked by the server and a
+   `store_order_payments` row is created in the same transaction; omitting
+   `payment_arrangement` keeps the legacy no-payment-row behaviour).
+2. **Summary message in chat**: in the same transaction as the order, `submit`
+   inserts a `NegotiationMessage` with `msg_type = 'order_request'`,
+   `store_order_id = order.id` (column `negotiation_messages.store_order_id`,
+   schema revision 28), a unique `client_msg_id` of `order-<order id>` and a
+   plain-text summary as `content`. Clients draw that message as a live order
+   card (`OrderRequestCard.tsx` on web, `OrderRequestChatCard` in the app);
+   older builds simply render the summary text.
+3. **No double push**: `message_push.recipients_of` returns no recipients for
+   `order_request`, so the ordinary chat push / delivery tracker skips it and
+   only the store order push + SMS rules (`submitted` to the seller) fire.
+   Browser push for store orders now opens the conversation focused on the card
+   (`/store/<slug>/messages?order=<id>` for the buyer,
+   `/store/seller/messages?store=...&buyer=...&order=...` for the seller).
+   `/orders/lookup` returns `chat_url`, and `/store/order/<reference>` resolves
+   to it when safe (still falling back to the order page). SMS short links still
+   open `/store/order/<reference>`.
+4. **Accept or Decline in chat**: the card's **Accept** sends
+   `POST /orders/{id}/accept {confirm_immediately: true, delivery_fee_minor?}`.
+   With `confirm_immediately: true` the server confirms immediately
+   (`buyer_confirmed_at` set, status `confirmed`, event detail `instant: true`)
+   and sets `expires_at = now + STORE_ORDER_PAYMENT_HOLD_MINUTES` (default 60
+   minutes). Stock was already reserved for open orders (see `stock.py`), and
+   expiry only takes back the hold for unpaid `independent_escrow` orders with
+   no payment reports (`_unpaid_escrow_hold`); moving to preparing, ready or
+   dispatched clears `expires_at`. Legacy `accept` without
+   `confirm_immediately` still lands in `awaiting_buyer_confirmation` (48h).
+5. **Decline with reason**: `POST /orders/{id}/decline` accepts optional
+   `reason_code` in `out_of_stock`, `delivery_unavailable`, `other` (saved in
+   `store_orders.decline_reason_code`, added in schema revision 28). When the
+   free-text `reason` is omitted, a plain label for the code is used. Push and
+   SMS wording says naturally "no longer available" or "can't deliver to that
+   area", and the buyer's card invites them to reply below for alternatives.
+6. **Pay after Accept**: the buyer's card shows **Pay with <provider>** linking
+   straight to the provider's official https URL (`rel="noopener noreferrer"`),
+   names the official domain (`check the address bar shows <domain>`), and offers **I've started
+   escrow** / **I've paid the store** payment-report buttons. BROKA never takes
+   or holds the money; escrow runs entirely on the independent provider's own
+   site after Accept.
+7. **Seller progress & receipt**: once confirmed, the seller card offers one
+   primary step — **Start preparing**, then **Mark dispatched** (or **Ready for
+   collection** for collection orders). The buyer confirms receipt
+   (`confirm_received`), as before.
+
+`GET /orders/timeline` keeps its labels-only response by default (and still
+exposes no names, addresses or phone numbers there); chat endpoints ask for
+`/orders/timeline?...&cards=true` to get the live `cards` map alongside `items`.
+
+### Unattended order badges and inbox
+
+- `GET /stores/{id}/orders/summary` adds `awaiting_reply` (count of `submitted`
+  orders).
+- **App Menu → Manage store** (`menu_store_section.dart`): shows a count badge
+  on the Manage store button and an attention banner ("N order requests are
+  waiting for your reply"), loaded on open, after returning from Manage, and
+  every 30 seconds.
+- **Store dashboard** (`/store/seller`, `SellerHome.tsx`): shows a prominent
+  "waiting for your reply" banner linking to the seller's messages, and the
+  front desk's conversations and order lists act as the notifications inbox.
+- **App push tap**: `store_order` pushes whose data includes `store_id` open
+  `/direct-chat` for that store thread (seller pushes also pass `buyer_id`), so
+  tapping an alert lands directly on the Accept / Decline card. Older pushes
+  without `store_id` still open `StoreOrderScreen`.
+
+### Schema revision 28
+
+`SCHEMA_VERSION = 28` (`chat_first_store_orders`), idempotent migrations in
+`database.py`:
+- `ALTER TABLE negotiation_messages ADD COLUMN store_order_id VARCHAR` + index
+  `ix_negotiation_messages_store_order_id`;
+- `ALTER TABLE store_orders ADD COLUMN decline_reason_code VARCHAR(32)`.
