@@ -209,13 +209,14 @@ void main() {
               2));
       // A lone category is not navigation: no category filter row.
       expect(find.byKey(const Key('store-category-filters')), findsNothing);
-      // And the catalogue sky stays calm behind the product.
+      // The shop shares the chat's full-strength constellation sky; cards
+      // carry their own surfaces so product photos stay clean over it.
       expect(
           tester
               .widget<ConstellationBackground>(
                   find.byType(ConstellationBackground))
               .intensity,
-          lessThan(1.0));
+          1.0);
       expect(tester.takeException(), isNull);
     });
 

@@ -15,6 +15,12 @@ class StoreOwnerFacts {
   /// Who runs the store. Null from backends before the store page had
   /// "Store details".
   final String? name;
+
+  /// The owner's selfie as a media URL (backend resolves the media asset
+  /// to a URL rather than inlining base64 into every store payload).
+  /// Null when the owner has no photo, or a backend before `profile_photo`
+  /// on owner facts - callers fall back to the name's initial.
+  final String? profilePhoto;
   final bool verified;
 
   /// The owner's buyer-review average, 1-5. Null when nobody has reviewed
@@ -37,6 +43,7 @@ class StoreOwnerFacts {
 
   const StoreOwnerFacts({
     this.name,
+    this.profilePhoto,
     this.verified = false,
     this.rating,
     this.reviewCount = 0,
@@ -49,8 +56,10 @@ class StoreOwnerFacts {
   static StoreOwnerFacts? fromJson(Object? j) {
     if (j is! Map) return null;
     final name = (j['name'] as String?)?.trim();
+    final photo = (j['profile_photo'] as String?)?.trim();
     return StoreOwnerFacts(
       name: name == null || name.isEmpty ? null : name,
+      profilePhoto: photo == null || photo.isEmpty ? null : photo,
       verified: j['verified'] as bool? ?? false,
       rating: (j['rating'] as num?)?.toDouble(),
       reviewCount: (j['review_count'] as num?)?.toInt() ?? 0,
