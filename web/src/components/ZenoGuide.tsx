@@ -33,6 +33,8 @@ import { webFetch } from '@/lib/web-api'
 import {
   ASSISTANT_PATH,
   assistantTurn,
+  buildVisualGuideContext,
+  canonicalVisualProviderId,
   GUIDE_OPENERS,
   GUIDE_PATH,
   type GuideEntry,
@@ -40,14 +42,19 @@ import {
   type GuideTurn,
   guideTurn,
   latestStep,
+  nextShownAssetIds,
   replyBlocks,
   SEE_SERVICES,
+  supportsKenyaEscrowVisualGuide,
+  type VisualDealInput,
+  type VisualGuide,
 } from '@/lib/zeno-guide'
 
 import { asset } from '@/lib/links'
 import { Icon } from './Icon'
 import { SignInPanel } from './SignInPanel'
 import { useProviderPrep } from './TransactionPrep'
+import { ZenoVisualCard } from './ZenoVisualCard'
 import styles from './ZenoGuide.module.css'
 
 type ChatMode = 'assistant' | 'guest'
@@ -121,6 +128,8 @@ export function ZenoGuide({
   servicesHref,
   className,
   onOpenProvider,
+  visualProviderId,
+  visualDeal,
 }: {
   /** What the visitor says to Zeno when the panel first opens. */
   prompt?: string
@@ -137,9 +146,20 @@ export function ZenoGuide({
    * none, and this asks for the list when the chip is pressed.
    */
   onOpenProvider?: (link: GuideLink) => Promise<string | null> | string | null
+  /** Provider this button opens Zeno for: Kenya Escrow starts directly in the
+   *  visual guide (manifest id or directory id, or domain via the directory).
+   *  Other providers ignore it and keep their existing guidance. */
+  visualProviderId?: string
+  /** Public, non-sensitive deal hints (buyer/seller side, item summary) to give
+   *  the visual guide. Never pass counterparty details from TransactionPrep. */
+  visualDeal?: VisualDealInput
 }) {
   // Used only when the host passes no onOpenProvider (it holds its own dialog then).
   const ownPrep = useProviderPrep()
+  const initialVisualProviderId =
+    visualProviderId && supportsKenyaEscrowVisualGuide(visualProviderId)
+      ? canonicalVisualProviderId(visualProviderId)
+      : null
   const [session, setSession] = useState<SessionState>(IDLE_SESSION)
   const [mode, setMode] = useState<ChatMode>('assistant')
   const [authRequired, setAuthRequired] = useState<PendingAuth | null>(null)
@@ -151,6 +171,10 @@ export function ZenoGuide({
   const [failed, setFailed] = useState<{ text: string; history: GuideEntry[]; message: string } | null>(null)
   const [draft, setDraft] = useState('')
   const nextId = useRef(1)
+  // Visual guide continuity across turns: last stage/type confirmed by the
+  // server and reference pictures already shown (so follow-ups don't repeat
+  // the same screenshot or drop product/service context).
+  const visualStateRef = useRef<{ last: VisualGuide | null; shownIds: string[] }>({ last: null, shownIds: [] })
   const startedRef = useRef(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -185,11 +209,31 @@ export function ZenoGuide({
     setMessages((m) => [...m, mine])
     setPending(true)
     const path = targetMode === 'assistant' ? ASSISTANT_PATH : GUIDE_PATH
-    const r = await webFetch<GuideTurn>(path, { method: 'POST', body: { message: said, history } })
+    // Only the AI assistant route carries guide_context; the fixed guest guide
+    // has no visual-guide engine and stays on its own fixed walkthrough.
+    const guideContext =
+      targetMode === 'assistant'
+        ? buildVisualGuideContext({
+            providerId: initialVisualProviderId,
+            last: visualStateRef.current.last,
+            shownIds: visualStateRef.current.shownIds,
+            deal: visualDeal,
+          })
+        : null
+    const r = await webFetch<GuideTurn>(path, {
+      method: 'POST',
+      body: { message: said, history, ...(guideContext ? { guide_context: guideContext } : {}) },
+    })
     setPending(false)
     if (r.ok) {
       const turn = targetMode === 'assistant' ? assistantTurn(r.data) : guideTurn(r.data)
       if (turn.reply) {
+        if (turn.visualGuide) {
+          visualStateRef.current = {
+            last: turn.visualGuide,
+            shownIds: nextShownAssetIds(visualStateRef.current.shownIds, turn.visualGuide),
+          }
+        }
         setMessages((m) => [...m, { id: nextId.current++, role: 'zeno', text: turn.reply, turn }])
         return
       }
@@ -212,8 +256,13 @@ export function ZenoGuide({
     })
   }
 
+  const resetVisual = () => {
+    visualStateRef.current = { last: null, shownIds: [] }
+  }
+
   const start = (targetMode: ChatMode = mode) => {
     startedRef.current = true
+    resetVisual()
     setMode(targetMode)
     setMessages([])
     setFailed(null)
@@ -223,6 +272,7 @@ export function ZenoGuide({
   }
 
   const startGuestGuide = () => {
+    resetVisual()
     setMode('guest')
     setAuthRequired(null)
     setFailed(null)
@@ -232,6 +282,7 @@ export function ZenoGuide({
   }
 
   const switchToAssistant = () => {
+    resetVisual()
     setMode('assistant')
     setAuthRequired(null)
     setFailed(null)
@@ -433,6 +484,14 @@ export function ZenoGuide({
             ) : (
               <div key={m.id}>
                 <ZenoBubble text={m.text} />
+                {m.turn?.visualGuide && (
+                  <ZenoVisualCard
+                    guide={m.turn.visualGuide}
+                    disabled={pending}
+                    showControls={m === newest && !pending}
+                    onSend={(msg) => void send(msg)}
+                  />
+                )}
                 {m === newest && !pending && m.turn && (m.turn.link || m.turn.suggestions.length > 0) && (
                   <div className={styles.replies} data-testid="zeno-guide-replies">
                     {m.turn.link && (

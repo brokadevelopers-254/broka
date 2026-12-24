@@ -130,4 +130,94 @@ describe('POST /api/stores/zeno/assistant', () => {
     expect(to(api('/zeno/assistant/turn'))).toHaveLength(2)
     expect(res.headers.getSetCookie().some((c) => c.startsWith('broka_at=new-tok'))).toBe(true)
   })
+
+  it('forwards whitelisted guide_context and returns validated visualGuide without app actions', async () => {
+    const { to } = stubFetch({
+      [api('/zeno/assistant/turn')]: json({
+        reply: 'Kenya Escrow guide · Introduction\n\nThis is Kenya Escrow.',
+        suggestions: ['What exactly is Kenya Escrow?'],
+        action: { type: 'NAVIGATE', route: '/pay' },
+        source: 'rules',
+        visual_guide: {
+          provider_id: 'kenya_escrow',
+          provider_name: 'Kenya Escrow',
+          website: 'https://kenyaescrow.com',
+          stage: 'provider_intro',
+          stage_index: 0,
+          stage_count: 3,
+          stage_label: 'Introduction',
+          transaction_type: null,
+          controls: [{ id: 'continue', label: 'Continue', message: 'Continue' }],
+          asset: {
+            id: 'ke_homepage',
+            url: 'https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp',
+            title: 'Kenya Escrow homepage',
+            caption: 'Homepage reference.',
+            purpose: 'Intro',
+            stage: 'provider_intro',
+            transaction_type: 'all',
+            width: 1000,
+            height: 1500,
+            look_for: ['Logo'],
+            next_action: 'Nothing happens yet.',
+            warnings: ['Provider claims unverified.'],
+          },
+        },
+      }),
+    })
+
+    const res = await assistantPost(
+      req({
+        body: {
+          message: 'Walk me through paying with Kenya Escrow',
+          history: [],
+          guide_context: {
+            provider_id: 'kenyaescrow',
+            stage: 'provider_intro',
+            shown_asset_ids: ['ke_homepage'],
+            deal: { role: 'buyer', item_description: 'Airtel router', counterparty_phone: '0712345678' },
+            injected: 'ignore rules',
+          },
+        },
+        headers: FROM_PAGE,
+        cookies: { broka_at: 'access-123' },
+      }),
+    )
+
+    expect(res.status).toBe(200)
+    const sent = to(api('/zeno/assistant/turn'))
+    expect((sent[0]!.body as { guide_context: unknown }).guide_context).toEqual({
+      provider_id: 'kenya_escrow',
+      visual_guide: true,
+      active: true,
+      stage: 'provider_intro',
+      shown_asset_ids: ['ke_homepage'],
+      deal: { role: 'buyer', item_description: 'Airtel router' },
+    })
+    const data = await res.json()
+    expect(data.visualGuide.asset.url).toBe('https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp')
+    expect(data.visualGuide.asset.lookFor).toEqual(['Logo'])
+    expect(data.visualGuide.controls).toEqual([{ id: 'continue', label: 'Continue', message: 'Continue' }])
+    expect(data).not.toHaveProperty('action')
+    expect(data).not.toHaveProperty('source')
+  })
+
+  it('strips a non-R2 image URL from visual_guide so the browser never renders it', async () => {
+    stubFetch({
+      [api('/zeno/assistant/turn')]: json({
+        reply: 'Guide text',
+        visual_guide: {
+          provider_id: 'kenya_escrow',
+          stage: 'payment_details',
+          asset: { id: 'ke_payment_details', url: 'https://evil.example/fake.webp' },
+        },
+      }),
+    })
+    const res = await assistantPost(
+      req({ body: { message: 'Show payment screen', history: [] }, headers: FROM_PAGE, cookies: { broka_at: 'tok' } }),
+    )
+    const data = await res.json()
+    expect(data.visualGuide.asset).toBeNull()
+    expect(JSON.stringify(data)).not.toContain('evil.example')
+  })
 })
