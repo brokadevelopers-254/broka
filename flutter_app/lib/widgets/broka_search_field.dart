@@ -19,6 +19,7 @@ class BrokaSearchField extends StatefulWidget {
     this.onSubmitted,
     this.onCleared,
     this.fieldKey,
+    this.compact = false,
   });
 
   final TextEditingController controller;
@@ -32,11 +33,18 @@ class BrokaSearchField extends StatefulWidget {
   /// Key for the TextField itself, for tests.
   final Key? fieldKey;
 
+  /// A shorter, tighter field for a search that sits inside a page (the
+  /// store shop) instead of at the top of a directory: 46dp and 15px text.
+  /// Still tall enough to read back what was typed.
+  final bool compact;
+
   /// Small-Android breakpoint shared with Home and the Zones.
   static bool narrow(BuildContext context) => MediaQuery.sizeOf(context).width < 360;
 
   /// Height of the field, so a screen can reason about its layout.
-  static double heightFor(BuildContext context) => narrow(context) ? 50.0 : 54.0;
+  static double heightFor(BuildContext context, {bool compact = false}) => compact
+      ? (narrow(context) ? 44.0 : 46.0)
+      : (narrow(context) ? 50.0 : 54.0);
 
   @override
   State<BrokaSearchField> createState() => _BrokaSearchFieldState();
@@ -75,11 +83,12 @@ class _BrokaSearchFieldState extends State<BrokaSearchField> {
   @override
   Widget build(BuildContext context) {
     final narrow = BrokaSearchField.narrow(context);
-    final height = BrokaSearchField.heightFor(context);
+    final compact = widget.compact;
+    final height = BrokaSearchField.heightFor(context, compact: compact);
     final focused = _focus.hasFocus;
     return Container(
       height: height,
-      padding: const EdgeInsets.only(left: 16, right: 4),
+      padding: EdgeInsets.only(left: compact ? 13 : 16, right: compact ? 2 : 4),
       decoration: BoxDecoration(
         color: BrokaColors.bgCard.withOpacity(0.92),
         borderRadius: BorderRadius.circular(height / 2),
@@ -93,8 +102,9 @@ class _BrokaSearchFieldState extends State<BrokaSearchField> {
       ),
       child: Row(children: [
         Icon(Icons.search_rounded,
-            size: 22, color: focused ? BrokaColors.neonBlue : BrokaColors.textMid),
-        const SizedBox(width: 10),
+            size: compact ? 20 : 22,
+            color: focused ? BrokaColors.neonBlue : BrokaColors.textMid),
+        SizedBox(width: compact ? 8 : 10),
         Expanded(
           child: TextField(
             key: widget.fieldKey,
@@ -104,7 +114,7 @@ class _BrokaSearchFieldState extends State<BrokaSearchField> {
             cursorColor: BrokaColors.neonBlue,
             style: TextStyle(
                 color: BrokaColors.textHigh,
-                fontSize: narrow ? 15 : 16,
+                fontSize: compact ? 15 : (narrow ? 15 : 16),
                 fontWeight: FontWeight.w500),
             onChanged: widget.onChanged,
             onSubmitted: widget.onSubmitted,
@@ -113,7 +123,9 @@ class _BrokaSearchFieldState extends State<BrokaSearchField> {
               filled: false,
               hintText: widget.hintText,
               hintMaxLines: 1,
-              hintStyle: TextStyle(color: BrokaColors.textMid, fontSize: narrow ? 14.5 : 15.5),
+              hintStyle: TextStyle(
+                  color: BrokaColors.textMid,
+                  fontSize: compact ? 14 : (narrow ? 14.5 : 15.5)),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
@@ -129,7 +141,8 @@ class _BrokaSearchFieldState extends State<BrokaSearchField> {
               widget.controller.clear();
               widget.onCleared?.call();
             },
-            icon: const Icon(Icons.close_rounded, color: BrokaColors.textMid, size: 20),
+            icon: Icon(Icons.close_rounded, color: BrokaColors.textMid,
+                size: compact ? 18 : 20),
           )
         else
           const SizedBox(width: 12),
