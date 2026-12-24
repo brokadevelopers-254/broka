@@ -2009,6 +2009,7 @@ def waiting_on(status: str) -> Optional[str]:
 
 
 def _summary(order: StoreOrder, role: str, *, item_count: int, item_names: list[str],
+             item_listing_ids: Optional[list[str]] = None,
              store: Optional[Store], buyer_name: Optional[str],
              payment: Optional[StoreOrderPayment] = None,
              reports: Optional[list[StoreOrderPaymentReport]] = None) -> dict:
@@ -2018,6 +2019,8 @@ def _summary(order: StoreOrder, role: str, *, item_count: int, item_names: list[
     out = {
         "id": order.id,
         "reference": order.reference,
+        "buyer_id": order.buyer_id,
+        "listing_ids": list(item_listing_ids or []),
         "status": order.status,
         "status_label": lc.status_label(order.status, role),
         "open": order.status in lc.OPEN,
@@ -2057,12 +2060,20 @@ async def _summaries(db: AsyncSession, orders: list[StoreOrder], role: str) -> l
     # The first few products by position, so a list can say what each order
     # is for without opening it.
     names: dict[str, list[str]] = {}
-    for order_id, name in (await db.execute(
-        select(StoreOrderItem.order_id, StoreOrderItem.name)
-        .where(StoreOrderItem.order_id.in_(ids), StoreOrderItem.position < _SUMMARY_ITEMS)
+    listing_ids_by_order: dict[str, list[str]] = {}
+    for order_id, name, listing_id in (await db.execute(
+        select(StoreOrderItem.order_id, StoreOrderItem.name, StoreOrderItem.listing_id)
+        .where(StoreOrderItem.order_id.in_(ids))
         .order_by(StoreOrderItem.order_id, StoreOrderItem.position)
     )).all():
-        names.setdefault(order_id, []).append(name)
+        # Listing ids cover every line so an item listed on a multi-item
+        # order still matches its listing thread; names stay the first few.
+        if len(names.get(order_id, [])) < _SUMMARY_ITEMS:
+            names.setdefault(order_id, []).append(name)
+        if listing_id:
+            listing_ids_by_order.setdefault(order_id, [])
+            if listing_id not in listing_ids_by_order[order_id]:
+                listing_ids_by_order[order_id].append(listing_id)
     stores = {s.id: s for s in (await db.execute(
         select(Store).where(Store.id.in_(sorted({o.store_id for o in orders})))
     )).scalars().all()}
@@ -2081,6 +2092,7 @@ async def _summaries(db: AsyncSession, orders: list[StoreOrder], role: str) -> l
         reps_by_order.setdefault(r.order_id, []).append(r)
     return [
         _summary(o, role, item_count=int(counts.get(o.id, 0)), item_names=names.get(o.id, []),
+                 item_listing_ids=listing_ids_by_order.get(o.id, []),
                  store=stores.get(o.store_id), buyer_name=buyers.get(o.buyer_id),
                  payment=pays.get(o.id), reports=reps_by_order.get(o.id, []))
         for o in orders

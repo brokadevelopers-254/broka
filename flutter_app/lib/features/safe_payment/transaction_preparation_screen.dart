@@ -25,6 +25,8 @@
 // WHAT THIS SCREEN IS NOT. It takes no payment, collects no PIN, OTP or
 // password, and does not say the provider is verified or guaranteed: it shows
 // the provider's review label as the server words it.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -37,6 +39,8 @@ import 'contact_picker.dart';
 import 'counterparty_details.dart';
 import 'provider_directory.dart' show kRequiredNotice;
 import 'provider_widgets.dart';
+import 'preparation/deal_context.dart';
+import 'preparation/preparation_session.dart';
 import 'transaction_preparation.dart';
 
 class TransactionPreparationScreen extends StatefulWidget {
@@ -45,6 +49,7 @@ class TransactionPreparationScreen extends StatefulWidget {
     required this.target,
     this.initialRole,
     this.services = const PreparationServices(),
+    this.session,
     this.animateBackground = true,
   });
 
@@ -54,6 +59,11 @@ class TransactionPreparationScreen extends StatefulWidget {
   /// established it); null to ask.
   final TransactionRole? initialRole;
   final PreparationServices services;
+
+  /// Deal-context preparation session (from "Prepare a deal" or a chat's
+  /// Escrow journey). Null for standalone entry (e.g. Zeno's provider link),
+  /// which keeps the original screen-only behaviour and remembers nothing.
+  final PreparationSession? session;
   final bool animateBackground;
 
   @override
@@ -85,11 +95,28 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
   @override
   void initState() {
     super.initState();
-    _role = widget.initialRole;
+    final session = widget.session;
+    _role = widget.initialRole ?? session?.initialTransactionRole;
+    if (session != null) {
+      // Prefilled from the confirmed deal context / earlier keystrokes on
+      // this session; the person can edit every one of them below.
+      _name.text = session.fullName;
+      _phone.text = session.phone;
+      _email.text = session.email;
+    }
+  }
+
+  void _rememberSessionContact() {
+    final session = widget.session;
+    if (session == null) return;
+    session.rememberContact(fullName: _name.text, phone: _phone.text, email: _email.text);
   }
 
   @override
   void dispose() {
+    // Keep session-typed values on this device if the person steps back to
+    // change deal details and comes forward again on the same session.
+    _rememberSessionContact();
     _name.dispose();
     _phone.dispose();
     _email.dispose();
@@ -244,6 +271,12 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
         _ready = true;
       }
     });
+    if (_ready && widget.session != null) {
+      _rememberSessionContact();
+      widget.session!.context = widget.session!.context.copyWith(
+          role: _role == TransactionRole.buying ? 'buyer' : 'seller');
+      unawaited(widget.session!.markDetailsConfirmed());
+    }
     if (_ready) {
       _toTop();
     } else {
@@ -266,7 +299,13 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
     }
     final uri = Uri.parse(_target.websiteUrl);
     final opened = await _services.launch(uri);
-    if (!opened) _say('Open ${uri.host} in your browser.');
+    if (opened) {
+      // Broka preparation state only: opening the provider's site is not
+      // proof the provider accepted anything and no payment was made here.
+      if (widget.session != null) unawaited(widget.session!.markReadyForProvider());
+    } else {
+      _say('Open ${uri.host} in your browser.');
+    }
   }
 
   // ── Building ───────────────────────────────────────────────────────────
@@ -299,13 +338,20 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
                 controller: _scroll,
                 padding: EdgeInsets.fromLTRB(16, 6, 16, 40 + MediaQuery.paddingOf(context).bottom),
                 children: [
+                  if (widget.session != null) ...[
+                    _DealContextPanel(
+                      session: widget.session!,
+                      onEdit: _editSessionContext,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   _ProviderPanel(target: _target),
                   const SizedBox(height: 14),
                   _rolePanel(),
                   const SizedBox(height: 14),
                   if (_ready) ..._readyPanels() else ..._editPanels(),
                   const SizedBox(height: 14),
-                  _PrivacyNote(provider: _target.name),
+                  _PrivacyNote(provider: _target.name, sessionMode: widget.session != null),
                   const SizedBox(height: 14),
                   const DisclosureBox(notice: kRequiredNotice, compact: true),
                 ],
@@ -509,6 +555,7 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
     return TextField(
       key: key,
       controller: controller,
+      onChanged: (_) => _rememberSessionContact(),
       focusNode: focusNode,
       keyboardType: keyboardType,
       textCapitalization: capitalization,
@@ -538,6 +585,81 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
         focusedErrorBorder: edge(CcColors.danger, 1.4),
       ),
     );
+  }
+
+  Future<void> _editSessionContext() async {
+    final session = widget.session!;
+    final itemCtrl = TextEditingController(text: session.context.itemDescription);
+    final amountCtrl = TextEditingController(
+        text: session.context.agreedAmount == null
+            ? ''
+            : formatDealAmount(session.context.agreedAmount!).replaceAll(',', ''));
+    String? amountErr;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: CcColors.raised,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheet) => StatefulBuilder(builder: (sheet, setSheet) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 18, 20, 22 + MediaQuery.viewInsetsOf(sheet).bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Edit deal details', style: CcText.title.copyWith(fontSize: 17)),
+            const SizedBox(height: 4),
+            Text('${session.target.name} stays your selected provider. Leave blank only if still needed.',
+                style: CcText.caption.copyWith(color: CcColors.inkSoft)),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('context-edit-item'),
+              controller: itemCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'Item or service', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('context-edit-amount'),
+              controller: amountCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                  labelText: 'Agreed amount (${session.context.currency})',
+                  errorText: amountErr,
+                  border: const OutlineInputBorder()),
+            ),
+            const SizedBox(height: 16),
+            CcButton(
+              key: const Key('context-edit-save'),
+              label: 'Save deal details',
+              expand: true,
+              onPressed: () {
+                final raw = amountCtrl.text.replaceAll(',', '').trim();
+                final val = double.tryParse(raw);
+                if (raw.isNotEmpty && (val == null || val <= 0)) {
+                  setSheet(() => amountErr = 'Enter a valid amount, or leave it blank.');
+                  return;
+                }
+                Navigator.of(sheet).pop();
+              },
+            ),
+          ]),
+        );
+      }),
+    ).whenComplete(() {
+      final itemText = itemCtrl.text.trim();
+      final val = double.tryParse(amountCtrl.text.replaceAll(',', '').trim());
+      session.context = session.context.copyWith(
+        itemDescription: itemText,
+        agreedAmount: val != null && val > 0 ? val : null,
+      );
+      unawaited(session.persist(
+          status: session.context.isComplete
+              ? PreparationLifecycle.detailsConfirmed
+              : PreparationLifecycle.draft));
+      itemCtrl.dispose();
+      amountCtrl.dispose();
+      if (mounted) setState(() {});
+    });
   }
 
   // ── Step 2: ready ──────────────────────────────────────────────────────
@@ -638,6 +760,78 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
 
 /// The provider this is about: who it is, where its site is, whether an
 /// account is needed, and any look-alike to be careful of.
+/// Identifies the deal this preparation is for, what is confirmed and what
+/// is still needed. Labels say "Preparation" so Broka's lifecycle is never
+/// read as a provider accepting a deal or receiving payment.
+class _DealContextPanel extends StatelessWidget {
+  const _DealContextPanel({required this.session, required this.onEdit});
+  final PreparationSession session;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = session.context;
+    final who = c.counterpartyName.trim().isNotEmpty ? c.counterpartyName.trim() : 'your counterparty';
+    final item = c.itemDescription.trim().isNotEmpty ? c.itemDescription.trim() : 'Still needed';
+    final role = switch (c.role) {
+      'buyer' => 'Buyer',
+      'seller' => 'Seller',
+      _ => 'Still needed',
+    };
+    final amount = c.agreedAmount != null && c.agreedAmount! > 0
+        ? '${c.currency} ${formatDealAmount(c.agreedAmount!)}'
+        : 'Still needed';
+    final anyMissing = item == 'Still needed' || role == 'Still needed' || amount == 'Still needed';
+
+    return CcPanel(
+      key: const Key('prep-deal-context'),
+      accent: CcColors.violet,
+      glow: true,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Prepare your deal with $who', key: const Key('prep-context-title'),
+            style: CcText.title.copyWith(fontSize: 17)),
+        const SizedBox(height: 10),
+        Text('Provider: ${session.target.name}', key: const Key('prep-context-provider'),
+            style: CcText.body.copyWith(color: CcColors.ink, fontSize: 13.5)),
+        const SizedBox(height: 4),
+        Text('Item: $item', key: const Key('prep-context-item'),
+            style: CcText.body.copyWith(
+                color: item == 'Still needed' ? CcColors.warningInk : CcColors.ink, fontSize: 13.5)),
+        const SizedBox(height: 4),
+        Text('Your role: $role', key: const Key('prep-context-role'),
+            style: CcText.body.copyWith(
+                color: role == 'Still needed' ? CcColors.warningInk : CcColors.ink, fontSize: 13.5)),
+        const SizedBox(height: 4),
+        Text('Agreed amount: $amount', key: const Key('prep-context-amount'),
+            style: CcText.body.copyWith(
+                color: amount == 'Still needed' ? CcColors.warningInk : CcColors.ink, fontSize: 13.5)),
+        const SizedBox(height: 8),
+        Text('Preparation: ${session.lifecycle.label}', key: const Key('prep-context-status'),
+            style: CcText.caption.copyWith(color: CcColors.successInk, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Text('Preparing a deal is not starting an escrow transaction. No payment is made here and the provider knows nothing until you set it up on their own site.',
+            style: CcText.caption.copyWith(color: CcColors.inkSoft, height: 1.4)),
+        if (anyMissing) ...[
+          const SizedBox(height: 8),
+          Text('Some deal details are still needed. Add them before you continue if you have them.',
+              key: const Key('prep-context-missing-note'),
+              style: CcText.caption.copyWith(color: CcColors.warningInk, height: 1.35)),
+        ],
+        const SizedBox(height: 6),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('prep-edit-context'),
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_rounded, size: 16),
+            label: const Text('Edit deal details'),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class _ProviderPanel extends StatelessWidget {
   const _ProviderPanel({required this.target});
   final ProviderTarget target;
@@ -725,11 +919,19 @@ class _GoodToKnow extends StatelessWidget {
 }
 
 class _PrivacyNote extends StatelessWidget {
-  const _PrivacyNote({required this.provider});
+  const _PrivacyNote({required this.provider, this.sessionMode = false});
   final String provider;
+  final bool sessionMode;
 
   @override
-  Widget build(BuildContext context) => CcNotice(
+  Widget build(BuildContext context) => sessionMode
+      ? const CcNotice(
+          key: Key('prep-privacy'),
+          icon: Icons.lock_outline_rounded,
+          title: 'Only your deal summary is saved to Broka',
+          text: "To help you resume, BROKA remembers the item, amount, role and provider on your account. Their contact details stay on this device. BROKA never messages anyone for you.",
+        )
+      : CcNotice(
         key: const Key('prep-privacy'),
         icon: Icons.lock_outline_rounded,
         title: 'These details stay on this screen',
