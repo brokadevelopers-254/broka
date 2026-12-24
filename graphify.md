@@ -53,14 +53,14 @@ Where things usually are:
 
 ## Backend endpoints
 
-482 endpoints served by `backend/main.py`. **Auth** is read from each
+486 endpoints served by `backend/main.py`. **Auth** is read from each
 handler's dependencies: `public` (none), `optional` (a token is used if sent),
 `user` (sign-in required), `admin`, `token` (WebSocket, checks its own token).
-Counts: admin 148, optional 7, public 77, token 6, user 244.
+Counts: admin 148, optional 7, public 77, token 6, user 248.
 
 | Method | Path | Auth | Handler |
 |---|---|---|---|
-| GET | `/` | public | `root` (backend/main.py:629) |
+| GET | `/` | public | `root` (backend/main.py:631) |
 | GET | `/admin/activity/engagement` | admin | `activity_engagement` (backend/api/domains/admin/activity.py:41) |
 | GET | `/admin/activity/live` | admin | `activity_live` (backend/api/domains/admin/activity.py:32) |
 | GET | `/admin/activity/retention` | admin | `activity_retention` (backend/api/domains/admin/activity.py:53) |
@@ -299,6 +299,10 @@ Counts: admin 148, optional 7, public 77, token 6, user 244.
 | POST | `/disputes/v2/{case_id}/evidence` | user | `attach_evidence` (backend/api/domains/disputes/router.py:169) |
 | POST | `/disputes/v2/{case_id}/execute` | user | `execute_fund_action` (backend/api/domains/disputes/router.py:234) |
 | GET | `/disputes/v2/{case_id}/timeline` | user | `get_timeline` (backend/api/domains/disputes/router.py:259) |
+| GET | `/escrow-preparations` | user | `list_preparations` (backend/api/domains/escrow/preparation_router.py:168) |
+| POST | `/escrow-preparations` | user | `upsert_preparation` (backend/api/domains/escrow/preparation_router.py:199) |
+| GET | `/escrow-preparations/{prep_id}` | user | `get_preparation` (backend/api/domains/escrow/preparation_router.py:189) |
+| PATCH | `/escrow-preparations/{prep_id}` | user | `update_preparation` (backend/api/domains/escrow/preparation_router.py:252) |
 | GET | `/escrow-providers` | public | `list_providers` (backend/api/domains/escrow_directory/router.py:77) |
 | GET | `/escrow-providers/compare` | public | `compare_providers` (backend/api/domains/escrow_directory/router.py:84) |
 | GET | `/escrow-providers/{provider_id}` | public | `get_provider` (backend/api/domains/escrow_directory/router.py:111) |
@@ -314,7 +318,7 @@ Counts: admin 148, optional 7, public 77, token 6, user 244.
 | GET | `/feedback` | user | `list_my_feedback` (backend/api/domains/feedback/router.py:418) |
 | POST | `/feedback` | user | `submit_feedback` (backend/api/domains/feedback/router.py:387) |
 | GET | `/feedback/{feedback_id}` | user | `get_my_feedback` (backend/api/domains/feedback/router.py:446) |
-| GET | `/health` | public | `health` (backend/main.py:657) |
+| GET | `/health` | public | `health` (backend/main.py:659) |
 | GET | `/listings/` | public | `list_listings` (backend/api/domains/listings/router.py:226) |
 | POST | `/listings/` | user | `create_listing` (backend/api/domains/listings/router.py:295) |
 | GET | `/listings/reported-unavailable` | user | `reported_unavailable` (backend/api/domains/listings/router.py:210) |
@@ -344,7 +348,7 @@ Counts: admin 148, optional 7, public 77, token 6, user 244.
 | DELETE | `/listings/{listing_id}/sold-out` | user | `revoke_sold_out` (backend/api/domains/listings/router.py:1239) |
 | POST | `/listings/{listing_id}/store` | user | `set_listing_store` (backend/api/domains/listings/router.py:1191) |
 | DELETE | `/listings/{listing_id}/store` | user | `remove_listing_store` (backend/api/domains/listings/router.py:1203) |
-| GET | `/live` | public | `live` (backend/main.py:767) |
+| GET | `/live` | public | `live` (backend/main.py:769) |
 | GET | `/media/chat-files/{file_id}` | user | `download_chat_file` (backend/api/routers/media.py:771) |
 | GET | `/media/i/{key:path}` | public | `serve_image` (backend/api/domains/media/router.py:85) |
 | POST | `/media/images` | user | `upload_image` (backend/api/domains/media/router.py:52) |
@@ -452,7 +456,7 @@ Counts: admin 148, optional 7, public 77, token 6, user 244.
 | GET | `/pricing/plans` | public | `pricing_plans` (backend/api/domains/pricing/router.py:197) |
 | GET | `/pricing/safe-payment` | public | `safe_payment_info` (backend/api/domains/pricing/router.py:229) |
 | GET | `/pricing/store-plan` | public | `store_plan` (backend/api/domains/pricing/router.py:203) |
-| GET | `/ready` | public | `ready` (backend/main.py:667) |
+| GET | `/ready` | public | `ready` (backend/main.py:669) |
 | POST | `/reviews/` | user | `submit_review` (backend/api/domains/reviews/router.py:62) |
 | GET | `/reviews/my-deals` | user | `my_reviewable_deals` (backend/api/domains/reviews/router.py:96) |
 | GET | `/reviews/seller/{seller_id}` | public | `get_seller_reviews` (backend/api/domains/reviews/router.py:77) |
@@ -640,6 +644,7 @@ Counts: admin 148, optional 7, public 77, token 6, user 244.
 ### `backend/api/domains/escrow/`
 
 - `policy.py` — The buyer-protection rules: when money moves without anyone tapping a button.
+- `preparation_router.py` — Preparation-context endpoints for external escrow services.
 - `protection.py` — Buyer protection: the seller's delivery claim, refund requests, and the seller's statement of the price.
 - `providers.py` — EscrowProvider abstraction (Phase 3 of the E-Confirm integration).
 - `repository.py` — Escrow / Deal Repository.
@@ -935,6 +940,7 @@ Counts: admin 148, optional 7, public 77, token 6, user 244.
 - `device_sync.py` — Device sync states - where each phone is in the offline sync.
 - `dispute.py` — BROKA v5.0 - Dispute Engine Models
 - `escrow_ledger.py` — LedgerEntry model — moved here for domain consistency.
+- `escrow_preparation.py` — Lightweight Broka preparation contexts for external escrow providers.
 - `escrow_provider.py` — The escrow provider directory's storage (api/domains/escrow_directory).
 - `expiry_notification.py` — Expiry SMS dedup: one "goes offline in 2 days" text per paid period.
 - `external_escrow.py` — ExternalEscrow model - tracks E-Confirm's side of a marketplace deal.
@@ -1015,6 +1021,7 @@ Counts: admin 148, optional 7, public 77, token 6, user 244.
 | `dispute_timers` | `DisputeTimer` | backend/api/models/dispute.py:417 |
 | `disputes` | `Dispute` | backend/api/database.py:1755 |
 | `email_otps` | `EmailOtp` | backend/api/database.py:780 |
+| `escrow_preparation_contexts` | `EscrowPreparationContext` | backend/api/models/escrow_preparation.py:49 |
 | `escrow_provider_revisions` | `EscrowProviderRevision` | backend/api/models/escrow_provider.py:61 |
 | `escrow_providers` | `EscrowProviderRow` | backend/api/models/escrow_provider.py:40 |
 | `expiry_notifications` | `ExpiryNotification` | backend/api/models/expiry_notification.py:34 |
@@ -1186,7 +1193,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ## Backend tests
 
-210 files in `backend/tests/`.
+211 files in `backend/tests/`.
 
 - `test_account_moderation.py` — Restriction, suspension and reinstatement, enforced by the backend.
 - `test_admin_additions.py` — Admin additions: SMS cost hook, timeseries, detail reads, users search.
@@ -1267,6 +1274,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_escrow_directory_api.py` — The provider directory over HTTP: GET /escrow-providers..., the admin endpoints under /admin/escrow-providers, and what they do to Zeno and…
 - `test_escrow_fees.py` — The fee calculator (escrow_directory/fees.py): every published band, every boundary, every rounding rule, and every case where it must refu…
 - `test_escrow_ledger_integrity.py` — Regression tests for the escrow audit (2026-09-14).
+- `test_escrow_preparation_contexts.py` — Escrow preparation contexts (`/escrow-preparations`).
 - `test_escrow_walkthrough.py` — Zeno walking a buyer or seller through an escrow service, step by step (zeno_assistant/escrow_walkthrough.py), and the provider list behind…
 - `test_events_v4.py` — Tests for the upgraded durable event bus (v4.0).
 - `test_featured_payment_safety.py` — Historical featured-payment callbacks still move real listings.
@@ -1585,6 +1593,13 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `escrow_explainer_media.dart` — Where BROKA's escrow explainer is, and how long it is (2026-12-05).
 - `escrow_services_screen.dart` — Pay with escrow - Kenya's independent escrow services, side by side, and Zeno to walk the user through whichever they pick (2026-10-08).
 - `payments_shown.dart` — Whether this build shows payments (2026-10-09: off for now).
+- `preparation/deal_context.dart` — Data models for deal-context selection in external escrow preparation.
+- `preparation/deal_context_entry_screen.dart` — Entry into the escrow deal-preparation journey: establish the deal context and keep it attached to the preparation session from start to fi…
+- `preparation/deal_context_review_screen.dart` — Review and confirm the deal context before preparing it.
+- `preparation/escrow_external_site.dart` — Opening an external escrow provider's own website directly.
+- `preparation/escrow_provider_pick_screen.dart` — Step after confirming a deal context when entering from a conversation (Flow A): choose which independent escrow service to prepare with.
+- `preparation/preparation_context_repository.dart` — Loading existing deals/orders for context selection, and persisting only non-contact preparation metadata to Broka's lightweight draft endp…
+- `preparation/preparation_session.dart` — One preparation session shared by the review, provider and preparation steps.
 - `provider_comparison_screen.dart` — Compare escrow providers: what each publishes about its fees, limits and protection, a calculator for what the buyer would pay, and filters.
 - `provider_detail_screen.dart` — One escrow provider in full, in eleven sections.
 - `provider_directory.dart` — The escrow providers BROKA lists, as the server describes them (GET /escrow-providers/compare, backend api/domains/escrow_directory).
@@ -1921,6 +1936,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `escrow_actions_test.dart` — Buyer protection dialogs (2026-10-02): paying in parts, releasing with the delivery check first, asking for a refund.
 - `escrow_explainer_player_test.dart` — The escrow explainer's player, which since 2026-12-06 is the card itself (escrow_explainer_card.dart): a tap plays the video in the card's…
 - `escrow_explainer_test.dart` — The escrow explainer in the app: a large 16:9 preview card - the video's picture, a play button and its length - that plays the 1:15 video…
+- `escrow_journey_step1_test.dart` — STEP 1: escrow deal preparation journey and navigation regression tests.
 - `feedback_and_announcement_time_test.dart` — Announcement date/time wording and feedback model parsing.
 - `feedback_screen_test.dart` — The redesigned Feedback & complaints screen: a complaint opened from a listing carries the listing and its seller to the team, each submiss…
 - `home_buy_agent_watch_test.dart` — Home's "Zeno is watching for you" card can stop the watch (buying-agent review, 2026-09-26).
