@@ -679,181 +679,593 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
     }
   }
 
+  // ── Checkout sheet UI ───────────────────────────────────────────────────
+  // Modelled on the web checkout (WebCheckout.tsx + CheckoutView.tsx): an
+  // order summary up front, option cards with a one-line hint under each
+  // title, labelled inputs with helpful examples, an official-site check on
+  // the chosen provider, numbered next steps and a one-line promise right
+  // under the button. The buyer should never have to guess what tapping
+  // "Send order request" does or whether money leaves their phone now.
+
+  static const _mint = Color(0xFF6FF0C4);
+
+  InputDecoration _fieldDecoration(String hint) => InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(color: Color(0xFF7D89AA), fontSize: 13),
+        counterText: '',
+        filled: true,
+        fillColor: const Color(0xCC050914),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(color: Color(0x2EFFFFFF)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(color: Color(0x2EFFFFFF)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(color: _accent, width: 1.4),
+        ),
+      );
+
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 7),
+        child: Text(text,
+            style: const TextStyle(color: BrokaColors.textHigh, fontSize: 13,
+                fontWeight: FontWeight.w700, height: 1.25)),
+      );
+
+  Widget _sectionHeader(IconData icon, String title) => Row(children: [
+        Icon(icon, size: 18, color: _accent),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(title,
+              style: const TextStyle(color: BrokaColors.textHigh, fontSize: 14,
+                  fontWeight: FontWeight.w800, height: 1.25)),
+        ),
+      ]);
+
+  Widget _choiceCard({
+    required Key key,
+    required bool selected,
+    required String title,
+    required String hint,
+    required VoidCallback onTap,
+    IconData? icon,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          gradient: selected
+              ? const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0x337A5CF0), Color(0x144A68E0)],
+                )
+              : null,
+          color: selected ? null : const Color(0xB80E152B),
+          border: Border.all(
+            color: selected ? const Color(0xBFB9A8FF) : const Color(0x26FFFFFF),
+            width: selected ? 1.2 : 1,
+          ),
+          boxShadow: selected
+              ? [BoxShadow(color: const Color(0xFF7A5CF0).withOpacity(0.22), blurRadius: 16, offset: const Offset(0, 6))]
+              : null,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: key,
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(children: [
+                Icon(
+                  selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                  size: 20,
+                  color: selected ? _accent : BrokaColors.textMid,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title,
+                        style: const TextStyle(color: BrokaColors.textHigh,
+                            fontSize: 13.5, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 3),
+                    Text(hint,
+                        style: const TextStyle(color: BrokaColors.textMid,
+                            fontSize: 11.5, height: 1.35)),
+                  ]),
+                ),
+                if (icon != null) ...[
+                  const SizedBox(width: 8),
+                  Icon(icon, size: 18, color: selected ? _accent : BrokaColors.textMid),
+                ],
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _radioCard(Widget radio, bool selected) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: selected
+                ? const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0x337A5CF0), Color(0x144A68E0)],
+                  )
+                : null,
+            color: selected ? null : const Color(0xB80E152B),
+            border: Border.all(
+              color: selected ? const Color(0xBFB9A8FF) : const Color(0x26FFFFFF),
+              width: selected ? 1.2 : 1,
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: radio,
+          ),
+        ),
+      );
+
+  Widget _stepRow(int n, String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 22,
+            height: 22,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(colors: [Color(0xFF7A5CF0), Color(0xFF4A68E0)]),
+            ),
+            alignment: Alignment.center,
+            child: Text('$n',
+                style: const TextStyle(color: Colors.white, fontSize: 11.5,
+                    fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(text,
+                  style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.2, height: 1.38)),
+            ),
+          ),
+        ]),
+      );
+
+  Widget _orderSummaryCard() {
+    final count = widget.items.fold<int>(0, (s, i) => s + i.quantity);
+    final subtotal = widget.items.fold<double>(0, (s, i) => s + i.total);
+    const shown = 3;
+    return Container(
+      key: const Key('checkout-order-summary'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0x2E8B75FF)),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xF21A2144), Color(0xF20E1328)],
+        ),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.receipt_long_rounded, size: 17, color: _accent),
+          const SizedBox(width: 7),
+          const Expanded(
+            child: Text('Order summary',
+                style: TextStyle(color: BrokaColors.textHigh, fontSize: 13.5,
+                    fontWeight: FontWeight.w800)),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0x337A5CF0),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0x668B75FF)),
+            ),
+            child: Text('$count item${count == 1 ? '' : 's'}',
+                style: const TextStyle(color: Color(0xFFD8CEFF), fontSize: 11, fontWeight: FontWeight.w700)),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        for (final item in widget.items.take(shown))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: Row(children: [
+              Text('${item.quantity}×',
+                  style: const TextStyle(color: _accent, fontSize: 12, fontWeight: FontWeight.w800)),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5)),
+              ),
+              const SizedBox(width: 8),
+              Text(formatKes(item.total),
+                  style: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ]),
+          ),
+        if (widget.items.length > shown)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text('+ ${widget.items.length - shown} more item${widget.items.length - shown == 1 ? '' : 's'}',
+                style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5)),
+          ),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 9),
+          child: Divider(height: 1, color: Color(0x26FFFFFF)),
+        ),
+        Row(children: [
+          const Text('Estimated total',
+              style: TextStyle(color: BrokaColors.textMid, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          const Spacer(),
+          Text(formatKes(subtotal),
+              style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900,
+                  letterSpacing: -0.3)),
+        ]),
+        const SizedBox(height: 6),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.verified_user_outlined, size: 14, color: _mint),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Delivery cost, if any, is confirmed by ${widget.storeName} in chat. You pay nothing now.',
+              style: const TextStyle(color: _mint, fontSize: 11.2, height: 1.35),
+            ),
+          ),
+        ]),
+      ],
+    ),
+  );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final providerReady = _arrangement == 'independent_escrow' &&
+        _providers.isNotEmpty &&
+        !_providersLoading;
+    final validPid = _providers.any((p) => p.id == _providerId)
+        ? _providerId
+        : (_providers.isNotEmpty ? _providers.first.id : '');
+    EscrowProviderOption? chosenProvider;
+    for (final p in _providers) {
+      if (p.id == validPid) chosenProvider = p;
+    }
+
     return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
-        child: ListView(
-          key: const Key('checkout-sheet'),
-          shrinkWrap: true,
-          padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-          children: [
-            Center(
-              child: Container(width: 40, height: 4, decoration: BoxDecoration(
-                  color: BrokaColors.border, borderRadius: BorderRadius.circular(2))),
-            ),
-            const SizedBox(height: 16),
-            Text('Order from ${widget.storeName}', maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: BrokaColors.textHigh, fontSize: 19, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            const Text('Sent as a summary card in your chat. The store accepts or declines; you pay after they accept.',
-                style: TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.4)),
-            const SizedBox(height: 14),
-            Wrap(spacing: 8, children: [
-              ChoiceChip(
+      child: Container(
+        decoration: const BoxDecoration(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF111734), Color(0xFF080C1A)],
+          ),
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92),
+          child: SingleChildScrollView(
+            key: const Key('checkout-sheet'),
+            // One compact checkout form: mount every section up front (not a
+            // lazy sliver list) so the address field and payment cards are in
+            // the tree as soon as the sheet opens, even before scrolling.
+            padding: EdgeInsets.fromLTRB(18, 12, 18, 22 + MediaQuery.viewInsetsOf(context).bottom),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+              Center(
+                child: Container(width: 40, height: 4, decoration: BoxDecoration(
+                    color: BrokaColors.border, borderRadius: BorderRadius.circular(2))),
+              ),
+              const SizedBox(height: 14),
+              Text('Order from ${widget.storeName}', maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: BrokaColors.textHigh, fontSize: 20, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 5),
+              Text(
+                'Your order goes to your chat with ${widget.storeName} as a summary card. They answer first — you pay after they accept.',
+                style: const TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.4)),
+              const SizedBox(height: 16),
+
+              // 1. What am I ordering, and for roughly how much?
+              _orderSummaryCard(),
+
+              const SizedBox(height: 18),
+              _sectionHeader(Icons.local_shipping_outlined, 'How do you want to get it?'),
+              const SizedBox(height: 10),
+              _choiceCard(
                 key: const Key('checkout-fulfilment-delivery'),
-                label: const Text('Delivery'),
                 selected: _method == 'delivery',
-                onSelected: (_) => setState(() => _method = 'delivery'),
+                title: 'Delivery',
+                hint: 'The store confirms whether it delivers there, and any charge.',
+                icon: Icons.delivery_dining_rounded,
+                onTap: () => setState(() => _method = 'delivery'),
               ),
-              ChoiceChip(
+              _choiceCard(
                 key: const Key('checkout-fulfilment-collection'),
-                label: const Text('Collect from store'),
                 selected: _method == 'collection',
-                onSelected: (_) => setState(() => _method = 'collection'),
+                title: 'Collect from store',
+                hint: 'The store tells you where and when.',
+                icon: Icons.storefront_rounded,
+                onTap: () => setState(() => _method = 'collection'),
               ),
-            ]),
-            if (_method == 'delivery') ...[
-              const SizedBox(height: 12),
+
+              const SizedBox(height: 6),
+              _label('Phone the store can reach you on (optional)'),
               TextField(
-                key: const Key('checkout-address'),
-                controller: _addressCtrl,
-                maxLength: 300,
-                style: const TextStyle(color: BrokaColors.textHigh),
-                decoration: const InputDecoration(labelText: 'Delivery address', hintText: 'Area, building or landmark', counterText: ''),
+                key: const Key('checkout-phone'),
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                style: const TextStyle(color: BrokaColors.textHigh, fontSize: 14),
+                decoration: _fieldDecoration('e.g. 0712 345 678'),
               ),
-            ],
-            TextField(
-              key: const Key('checkout-phone'),
-              controller: _phoneCtrl,
-              keyboardType: TextInputType.phone,
-              maxLength: 24,
-              style: const TextStyle(color: BrokaColors.textHigh),
-              decoration: const InputDecoration(labelText: 'Phone for the store (optional)', counterText: ''),
-            ),
-            TextField(
-              key: const Key('checkout-note'),
-              controller: _noteCtrl,
-              maxLength: 500,
-              style: const TextStyle(color: BrokaColors.textHigh),
-              decoration: const InputDecoration(labelText: 'Note (size, colour, time - optional)', counterText: ''),
-            ),
-            const SizedBox(height: 10),
-            if (paymentsShown) ...[
-              const Text('Preferred payment once accepted',
-                  style: TextStyle(
-                      color: BrokaColors.textHigh,
-                      fontWeight: FontWeight.w700)),
-              Column(children: [
-                RadioListTile<String>(
-                  key: const Key('checkout-pay-escrow'),
-                  value: 'independent_escrow',
-                  groupValue: _arrangement,
-                  onChanged: (_providersLoading || _providers.isEmpty)
-                      ? null
-                      : (v) => setState(() {
-                            _userPickedArrangement = true;
-                            _arrangement = v ?? 'independent_escrow';
-                            if (_providerId.isEmpty) {
-                              _providerId = _providers.first.id;
-                            }
-                          }),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Escrow (recommended)',
-                      style:
-                          TextStyle(color: BrokaColors.textHigh, fontSize: 14)),
-                  subtitle: const Text(
-                      "Pay on an independent service's official site after Accept",
-                      style: TextStyle(
-                          color: BrokaColors.textMid, fontSize: 11.5)),
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 12),
+                child: Text('Only ${widget.storeName} sees it, and only for this order.',
+                    style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5)),
+              ),
+              _label('Anything the store should know? (optional)'),
+              TextField(
+                key: const Key('checkout-note'),
+                controller: _noteCtrl,
+                style: const TextStyle(color: BrokaColors.textHigh, fontSize: 14),
+                decoration: _fieldDecoration('Colour, size, a good time to deliver…'),
+              ),
+              const SizedBox(height: 12),
+              // The address sits last among the inputs, right above payment:
+              // focusing it for the keyboard keeps payment and the Send button
+              // in view just below it on a phone-sized screen.
+              if (_method == 'delivery') ...[
+                _label('Delivery address'),
+                TextField(
+                  key: const Key('checkout-address'),
+                  controller: _addressCtrl,
+                  style: const TextStyle(color: BrokaColors.textHigh, fontSize: 14),
+                  decoration: _fieldDecoration('Area, building or landmark - e.g. Kilimani, opposite Yaya Centre'),
+                ),
+              ],
+              if (!paymentsShown) const SizedBox(height: 12),
+
+              if (paymentsShown) ...[
+                const SizedBox(height: 14),
+                _sectionHeader(Icons.shield_outlined, 'How do you prefer to pay once the store accepts?'),
+                const SizedBox(height: 8),
+                _radioCard(
+                  RadioListTile<String>(
+                    key: const Key('checkout-pay-escrow'),
+                    value: 'independent_escrow',
+                    groupValue: _arrangement,
+                    activeColor: _accent,
+                    onChanged: (_providersLoading || _providers.isEmpty)
+                        ? null
+                        : (v) => setState(() {
+                              _userPickedArrangement = true;
+                              _arrangement = v ?? 'independent_escrow';
+                              if (_providerId.isEmpty) {
+                                _providerId = _providers.first.id;
+                              }
+                            }),
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    title: const Text('Escrow (recommended)',
+                        style: TextStyle(color: BrokaColors.textHigh, fontSize: 14,
+                            fontWeight: FontWeight.w700)),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        "Pay on an independent service's official site after ${widget.storeName} accepts.",
+                        style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5, height: 1.35)),
+                    ),
+                  ),
+                  _arrangement == 'independent_escrow',
                 ),
                 // RadioListTile does not fire onChanged when its value is
                 // already selected, so listen for the tap itself: tapping
                 // direct during provider load must lock that choice.
                 Listener(
                   onPointerDown: (_) => setState(() => _userPickedArrangement = true),
-                  child: RadioListTile<String>(
-                    key: const Key('checkout-pay-direct'),
-                    value: 'direct_to_seller',
-                    groupValue: _arrangement,
-                    onChanged: (v) => setState(() {
-                      _userPickedArrangement = true;
-                      _arrangement = v ?? 'direct_to_seller';
-                    }),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Pay the store directly',
+                  child: _radioCard(
+                    RadioListTile<String>(
+                      key: const Key('checkout-pay-direct'),
+                      value: 'direct_to_seller',
+                      groupValue: _arrangement,
+                      activeColor: _accent,
+                      onChanged: (v) => setState(() {
+                        _userPickedArrangement = true;
+                        _arrangement = v ?? 'direct_to_seller';
+                      }),
+                      dense: true,
+                    visualDensity: VisualDensity.compact,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                      title: const Text('Pay the store directly',
+                          style: TextStyle(color: BrokaColors.textHigh, fontSize: 14,
+                              fontWeight: FontWeight.w700)),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Agree payment details with ${widget.storeName} in your chat.',
+                          style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5, height: 1.35)),
+                      ),
+                    ),
+                    _arrangement != 'independent_escrow',
+                  ),
+                ),
+                if (_providersLoading)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2, bottom: 6),
+                    child: Text(
+                      'Checking escrow providers… Order sending unlocks once this finishes (or you can choose direct payment).',
+                      key: Key('checkout-providers-loading'),
+                      style: TextStyle(color: BrokaColors.textMid, fontSize: 12, height: 1.35),
+                    ),
+                  )
+                else if (_providers.isEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 2, bottom: 8),
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: const Color(0x1AF6C46A),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0x55F6C46A)),
+                    ),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Icon(Icons.info_outline_rounded, size: 17, color: Color(0xFFF6C46A)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _userPickedArrangement
+                              ? 'Independent escrow is temporarily unavailable right now. You are paying the store directly.'
+                              : 'Independent escrow is temporarily unavailable right now. Tap "Pay the store directly" to continue without escrow.',
+                          key: const Key('checkout-escrow-unavailable'),
+                          style: const TextStyle(color: Color(0xFFFFE4B5), fontSize: 12, height: 1.38),
+                        ),
+                      ),
+                    ]),
+                  ),
+                if (providerReady) ...[
+                  const SizedBox(height: 2),
+                  _label('Preferred escrow service'),
+                  DropdownButtonFormField<String>(
+                    key: const Key('checkout-provider'),
+                    value: validPid,
+                    isExpanded: true,
+                    dropdownColor: const Color(0xFF151C38),
+                    style: const TextStyle(color: BrokaColors.textHigh, fontSize: 13.5),
+                    decoration: _fieldDecoration('Choose an escrow service'),
+                    items: [
+                      for (final p in _providers)
+                        DropdownMenuItem(
+                            value: p.id, child: Text('${p.name} (${p.domain})', overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) =>
+                        setState(() => _providerId = v ?? _providerId),
+                  ),
+                  if (chosenProvider != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8, bottom: 2),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Icon(Icons.verified_user_outlined, size: 15, color: _mint),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Official site: ${chosenProvider.domain} — pay only on this site once ${widget.storeName} accepts.',
+                            style: const TextStyle(color: _mint, fontSize: 11.5, height: 1.35)),
+                        ),
+                      ]),
+                    ),
+                ],
+              ],
+              const SizedBox(height: 14),
+              if (_error != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0x26EF4444),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0x66EF4444)),
+                  ),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Icon(Icons.error_outline_rounded, size: 18, color: Color(0xFFFCA5A5)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(_error!, key: const Key('checkout-error'),
+                          style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 12.5, height: 1.35)),
+                    ),
+                  ]),
+                ),
+              ],
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(26),
+                    gradient: _canSubmit
+                        ? const LinearGradient(colors: [Color(0xFF7A5CF0), Color(0xFF5D61EA), Color(0xFF4A68E0)])
+                        : null,
+                    color: _canSubmit ? null : const Color(0xFF232B49),
+                    boxShadow: _canSubmit
+                        ? [BoxShadow(color: const Color(0xFF7A5CF0).withOpacity(0.4), blurRadius: 18, offset: const Offset(0, 6))]
+                        : null,
+                  ),
+                  child: FilledButton(
+                    key: const Key('checkout-submit'),
+                    onPressed: _canSubmit ? _submit : null,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      disabledBackgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: Text(
+                        _busy
+                            ? 'Sending…'
+                            : (_optionsLoading ? 'Checking payment options…' : 'Send order request'),
                         style: TextStyle(
-                            color: BrokaColors.textHigh, fontSize: 14)),
+                            color: _canSubmit ? Colors.white : BrokaColors.textMid,
+                            fontWeight: FontWeight.w800, fontSize: 15)),
                   ),
                 ),
-              ]),
-              if (_providersLoading)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    'Checking escrow providers… Order sending unlocks once this finishes (or you can choose direct payment).',
-                    key: Key('checkout-providers-loading'),
-                    style: TextStyle(color: BrokaColors.textMid, fontSize: 12),
-                  ),
-                )
-              else if (_providers.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    _userPickedArrangement
-                        ? 'Independent escrow is temporarily unavailable right now. You are paying the store directly.'
-                        : 'Independent escrow is temporarily unavailable right now. Tap "Pay the store directly" to continue without escrow.',
-                    key: const Key('checkout-escrow-unavailable'),
-                    style: const TextStyle(color: BrokaColors.textMid, fontSize: 12),
-                  ),
-                ),
-              if (_arrangement == 'independent_escrow' &&
-                  _providers.isNotEmpty &&
-                  !_providersLoading)
-                DropdownButtonFormField<String>(
-                  key: const Key('checkout-provider'),
-                  value: _providerId,
-                  decoration:
-                      const InputDecoration(labelText: 'Escrow service'),
-                  items: [
-                    for (final p in _providers)
-                      DropdownMenuItem(
-                          value: p.id, child: Text('${p.name} (${p.domain})')),
-                  ],
-                  onChanged: (v) =>
-                      setState(() => _providerId = v ?? _providerId),
-                ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(_error!, key: const Key('checkout-error'), style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 12.5)),
-            ],
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const Key('checkout-submit'),
-                onPressed: _canSubmit ? _submit : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: BrokaColors.neonPurple,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                child: Text(
-                    _busy
-                        ? 'Sending…'
-                        : (_optionsLoading ? 'Checking payment options…' : 'Send order request'),
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
               ),
+              const SizedBox(height: 10),
+                const Text(
+                  "Sending this doesn't pay for anything or commit you: the store answers first.",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: BrokaColors.textMid, fontSize: 11.8, height: 1.35),
+                ),
+
+              const SizedBox(height: 14),
+              // The questions every buyer has before tapping Send, answered
+              // in order (web WebCheckout's numbered list, kept tight). With
+              // payments hidden the word "escrow" never appears anywhere in
+              // this sheet (storefront_test, chat_first_orders_test).
+              Container(
+                key: const Key('checkout-next-steps'),
+                padding: const EdgeInsets.fromLTRB(13, 11, 13, 9),
+                decoration: BoxDecoration(
+                  color: const Color(0xB80E152B),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0x26FFFFFF)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 3),
+                    child: Text('What happens next',
+                        style: TextStyle(color: BrokaColors.textHigh, fontSize: 13,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                  _stepRow(1, 'Sent as an order card in your chat with ${widget.storeName}. Keep talking right under the card.'),
+                  _stepRow(2, '${widget.storeName} accepts or declines with a reason. Stock is reserved once they accept.'),
+                  if (paymentsShown)
+                    _stepRow(3, 'You pay only after Accept. Escrow orders have a 24-hour payment window by default; the store can grant extensions and a grace period. BROKA never holds your money.')
+                  else
+                    _stepRow(3, 'You pay the store directly once they accept. Never send a deposit to hold an item — ${widget.storeName} is who you pay.'),
+                ]),
+              ),
+
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              paymentsShown
-                  ? 'Nothing is paid now. Once the store accepts an escrow order, your payment window is 24 hours by default (the store can grant extra 24-hour extensions, and stock stays reserved through a grace period). BROKA never holds your money.'
-                  : 'Nothing is paid now. You pay the store directly once they accept - never a deposit to hold an item.',
-              style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5, height: 1.35),
-            ),
-          ],
+          ),
         ),
       ),
     );

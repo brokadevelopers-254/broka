@@ -100,6 +100,15 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
   bool _hasDraft = false;
   bool _composerFocused = false;
   Listing? _listing;
+  // Store-general room context: when Zeno's room is opened from a store's
+  // direct chat there is no single listing to negotiate on. The room then
+  // advises in Zeno's general voice, and its Direct/Zeno switch still takes
+  // the user back to this exact store thread.
+  String? _storeId;
+  String _storeName = '';
+  String? _storeLogo;
+  String? _storeOwnerId;
+  bool get _isStoreThread => _storeId != null && _storeId!.isNotEmpty;
   String _role = 'buyer';
   String? _buyerId;
   double? _currentOffer;
@@ -174,12 +183,20 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
           _restoreFromListingId(args['listingId'] as String);
           return;
         }
+        final rawStoreId = (args['storeId'] ?? args['store_id']);
+        if (_listing == null && rawStoreId is String && rawStoreId.trim().isNotEmpty) {
+          _storeId = rawStoreId.trim();
+          _storeName = (args['storeName'] as String?)?.trim() ?? '';
+          _storeLogo = args['storeLogo'] as String?;
+          _storeOwnerId = (args['seller_id'] as String?) ?? (args['storeOwnerId'] as String?);
+        }
       } else if (args is Listing) {
         _listing = args;
         _buyerId = _role == 'buyer' ? ApiService.currentUserId : null;
       }
-      LastScreenTracker.save('/negotiate',
-          {'listingId': _listing?.id, 'role': _role, 'buyer_id': _buyerId});
+      LastScreenTracker.save('/negotiate', _isStoreThread
+          ? {'storeId': _storeId, 'storeName': _storeName, 'role': _role, 'buyer_id': _buyerId}
+          : {'listingId': _listing?.id, 'role': _role, 'buyer_id': _buyerId});
       _finishInit();
     }
   }
@@ -407,6 +424,17 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
 
   void _openDirectChat() {
     _markDirectChatSeen();
+    if (_isStoreThread) {
+      Navigator.pushReplacementNamed(context, '/direct-chat', arguments: {
+        'storeId': _storeId,
+        'storeName': _storeName,
+        'storeLogo': _storeLogo,
+        if (_storeOwnerId != null) 'seller_id': _storeOwnerId,
+        'role': _role,
+        'buyer_id': _buyerId,
+      });
+      return;
+    }
     Navigator.pushReplacementNamed(context, '/direct-chat',
         arguments: {'listing': _listing, 'role': _role, 'buyer_id': _buyerId});
   }
@@ -423,11 +451,13 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
 
   // ── History ────────────────────────────────────────────────────────────────
   // ── Offline persistence ────────────────────────────────────────────────────
-  String _threadScopeKey() =>
-      'ai_${_listing?.id}_${_role == 'buyer' ? (ApiService.currentUserId ?? '') : (_buyerId ?? '')}';
+  String _threadScopeKey() {
+    final scope = _isStoreThread ? 'store:$_storeId' : '${_listing?.id}';
+    return 'ai_${scope}_${_role == 'buyer' ? (ApiService.currentUserId ?? '') : (_buyerId ?? '')}';
+  }
 
   Future<void> _loadCachedMessages() async {
-    if (_listing == null) return;
+    if (_listing == null && !_isStoreThread) return;
     final cached = await LocalChatStore.load(_threadScopeKey());
     if (cached.isEmpty || !mounted || _messages.isNotEmpty) return;
     try {
@@ -448,7 +478,14 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       mergeZenoThreads(server, local);
 
   Future<void> _loadHistory() async {
-    if (_listing == null) { _addGreeting(); return; }
+    if (_listing == null) {
+      // Listing-less room (store advice): free-chat turns live on the phone,
+      // so switching Direct -> Zeno -> Direct does not wipe the conversation.
+      if (!_isStoreThread) { _addGreeting(); return; }
+      await _loadCachedMessages();
+      if (_messages.isEmpty) _addGreeting();
+      return;
+    }
     await _loadCachedMessages();
     // The scope this request is for: a slow answer for another thread must
     // not overwrite this one (two buyers, or another listing).
@@ -500,19 +537,30 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     // Never replace an existing conversation with a greeting: only an empty
     // screen may grow one.
     if (_messages.isNotEmpty) return;
+    // A listing-less room has no deal greeting endpoint to call: asking
+    // /negotiate/message needs a listing_id, and leaving reply blank here
+    // used to draw an empty bubble. Open with a spoken greeting instead.
+    if (_listing == null) {
+      final shop = _storeName.isNotEmpty ? _storeName : 'this store';
+      final text = _isStoreThread
+          ? "Hi $_myFirst! I'm Zeno 👋 Ask me anything before you order from $shop — whether a price is fair, how delivery or pickup works, or how to pay safely."
+          : "Hi $_myFirst! 👋 Ask me about prices, deals, or staying safe on BROKA.";
+      if (!mounted || _messages.isNotEmpty) return;
+      setState(() => _messages = [Message(role: 'broker', content: text)]);
+      if (_ttsEnabled) _speak(text);
+      unawaited(_cacheMessages());
+      return;
+    }
     setState(() => _typing = true);
     try {
-      Message reply = const Message(role: 'broker', content: '');
-      if (_listing != null) {
-        reply = await ApiService.sendNegotiationMessage(
-          listingId:  _listing!.id,
-          senderRole: _role,
-          senderId:   ApiService.currentUserId ?? '',
-          content:    '',
-          intent:     'opening_greeting',
-          buyerIdForThread: _role == 'seller' ? _buyerId : null,
-        );
-      }
+      final reply = await ApiService.sendNegotiationMessage(
+        listingId:  _listing!.id,
+        senderRole: _role,
+        senderId:   ApiService.currentUserId ?? '',
+        content:    '',
+        intent:     'opening_greeting',
+        buyerIdForThread: _role == 'seller' ? _buyerId : null,
+      );
       if (!mounted || _messages.isNotEmpty) {
         // Something arrived while the greeting was generating - keep it.
         if (mounted) setState(() => _typing = false);
@@ -651,10 +699,16 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
           intent: intent,
         );
       } else {
+        final shop = _storeName.isNotEmpty ? _storeName : 'this store';
         reply = await ApiService.freeChat(
-          content:  text,
+          // The context note rides in the API's content field only; the
+          // bubble drawn above is the user's own words untouched.
+          content: _isStoreThread
+              ? '$text\n\n[Context: I am shopping at "$shop" on BROKA (a store-wide chat with the shop) and switched to you, Zeno, for advice about this store, its products, fair prices, delivery or payment safety. Advise me briefly; do not write a message to the shop.]'
+              : text,
           history:  _messages.map((m) => {'role': m.isBroker ? 'assistant' : 'user', 'content': m.content}).toList(),
           userName: _myName,
+          systemOverride: _isStoreThread ? 'zeno' : null,
         );
       }
       if (mounted) {
@@ -693,9 +747,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
         final action = reply.zenoAction?['action'] as String?;
         if (action == 'SWITCH_TO_DIRECT_CHAT') {
           setState(() => _pendingAction = null);
-          _markDirectChatSeen();
-          Navigator.pushReplacementNamed(context, '/direct-chat',
-              arguments: {'listing': _listing, 'role': _role, 'buyer_id': _buyerId});
+          _openDirectChat();
           return;
         }
         setState(() => _pendingAction = reply.zenoAction);
@@ -1480,7 +1532,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
           ),
           child: SafeArea(child: Column(children: [
             _buildHeader(),
-            if (_listing != null)
+            if (_listing != null || _isStoreThread)
               ChatModeSwitch(
                 zenoActive: true,
                 unread: _directChatUnreadCount,
@@ -1565,7 +1617,9 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
             const ZoneGlowText('Negotiation',
                 gradient: kChatGradient, fontSize: 18, maxLines: 1, letterSpacing: 1.4),
             const SizedBox(height: 3),
-            Text('Zeno mediating',
+            Text(_isStoreThread
+                ? 'Helping with ${_storeName.isNotEmpty ? _storeName : 'this store'}'
+                : 'Zeno mediating',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: BrokaColors.textMid.withOpacity(0.95), fontSize: 11.5)),
