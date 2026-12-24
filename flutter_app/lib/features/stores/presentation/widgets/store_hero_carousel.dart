@@ -100,8 +100,24 @@ class _StoreHeroCarouselState extends State<StoreHeroCarousel> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: SizedBox(
         height: height,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+        child: Container(
+          // Gradient rim + soft aurora halo so the banner reads as a lit
+          // storefront card against the bright constellation.
+          padding: const EdgeInsets.all(1.2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(21),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xAA8B5CF6), Color(0x553B82F6), Color(0x9922D3EE)],
+            ),
+            boxShadow: const [
+              BoxShadow(color: Color(0x408B5CF6), blurRadius: 26, spreadRadius: -4,
+                  offset: Offset(0, 8)),
+            ],
+          ),
+          child: ClipRRect(
+          borderRadius: BorderRadius.circular(19.8),
           child: Stack(fit: StackFit.expand, children: [
             const ColoredBox(color: Color(0xFF060913)),
             Listener(
@@ -145,7 +161,7 @@ class _StoreHeroCarouselState extends State<StoreHeroCarousel> {
                   decoration: BoxDecoration(
                     color: const Color(0x9E060913),
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Colors.white.withOpacity(0.18)),
+                    border: Border.all(color: const Color(0x668B5CF6)),
                   ),
                   child: Text(
                     slide.label.toUpperCase(),
@@ -216,6 +232,7 @@ class _StoreHeroCarouselState extends State<StoreHeroCarousel> {
                 ),
               ),
           ]),
+          ),
         ),
       ),
     );

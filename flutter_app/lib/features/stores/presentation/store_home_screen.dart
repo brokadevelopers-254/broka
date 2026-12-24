@@ -593,6 +593,9 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
               ),
               emptyStateBuilder: (_) => _EmptyCatalogue(
                 filtered: filtered || _category != null,
+                onMessageStore: store.isActive && !_isOwner
+                    ? () => _messageStore(store)
+                    : null,
               ),
             ),
           ] else
@@ -609,10 +612,9 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
       extendBody: showDock,
       body: ConstellationBackground(
         animate: widget.animateBackground,
-        // A calmed sky behind the catalogue: the constellation stays
-        // strongest around the store's identity (the hero keeps its own
-        // aurora) instead of competing with product photography.
-        intensity: 0.35,
+        // Full-strength constellation, matching the chat screen: the old
+        // 0.35 wash looked like a flat dull background on a store page.
+        intensity: 1.0,
         child: store == null
             ? SafeArea(child: Stack(children: [
                 body,
@@ -689,23 +691,30 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
               width: height,
               height: height,
               decoration: BoxDecoration(
-                color: _filtersOpen
-                    ? BrokaColors.gold.withOpacity(0.2)
-                    : BrokaColors.bgCard.withOpacity(0.92),
+                color: _filtersOpen || _filtersActive
+                    ? const Color(0xFF1E1646)
+                    : const Color(0xE60B1124),
                 borderRadius: BorderRadius.circular(height / 2),
-                // Quiet at rest, violet while open or filtering — the gold
-                // dot beside it says a filter is actually applied.
+                // Futuristic glass orb: violet rim and halo at rest so it
+                // belongs to the constellation rather than a grey circle.
                 border: Border.all(
                   color: _filtersOpen || _filtersActive
-                      ? BrokaColors.gold
-                      : BrokaColors.border,
-                  width: 1,
+                      ? _accent
+                      : const Color(0x778B5CF6),
+                  width: 1.2,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF8B5CF6).withOpacity(
+                        _filtersOpen || _filtersActive ? 0.42 : 0.24),
+                    blurRadius: 18,
+                  ),
+                ],
               ),
               child: Stack(clipBehavior: Clip.none, children: [
                 Center(
                   child: Icon(Icons.tune_rounded,
-                      color: _filtersOpen || _filtersActive ? _accent : BrokaColors.textMid,
+                      color: _filtersOpen || _filtersActive ? Colors.white : _accent,
                       size: 22),
                 ),
                 if (_filtersActive)
@@ -877,8 +886,20 @@ class _CatalogueHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
         child: Row(children: [
+          Container(
+            width: 3.5, height: 19,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(99),
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Color(0xFFA78BFA), Color(0xFF22D3EE)],
+              ),
+              boxShadow: const [BoxShadow(color: Color(0x668B5CF6), blurRadius: 8)],
+            ),
+          ),
+          const SizedBox(width: 10),
           Flexible(
             child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: BrokaColors.textHigh, fontSize: 17,
@@ -887,13 +908,16 @@ class _CatalogueHeading extends StatelessWidget {
           if (count != null) ...[
             const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
               decoration: BoxDecoration(
-                color: BrokaColors.gold.withOpacity(0.18),
-                borderRadius: BorderRadius.circular(10),
+                gradient: const LinearGradient(
+                  colors: [Color(0x557C3AED), Color(0x5522D3EE)],
+                ),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0x668B5CF6)),
               ),
-              child: Text('$count', style: const TextStyle(color: _accent, fontSize: 12,
-                  fontWeight: FontWeight.w800)),
+              child: Text('$count', style: const TextStyle(color: Color(0xFFD8CCFF),
+                  fontSize: 12, fontWeight: FontWeight.w800)),
             ),
           ],
           const Spacer(),
@@ -990,10 +1014,10 @@ class _CategoryFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
         key: const Key('store-category-filters'),
-        height: 48,
+        height: 52,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+          padding: const EdgeInsets.fromLTRB(16, 7, 16, 9),
           itemCount: categories.length + 1,
           separatorBuilder: (_, __) => const SizedBox(width: 8),
           itemBuilder: (_, i) => i == 0
@@ -1042,26 +1066,31 @@ class _CategoryFilterPill extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 15),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: selected ? null : const Color(0xB810152A),
+              color: selected ? null : const Color(0xD910152A),
               gradient: selected
                   ? const LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [Color(0xFF7A5CF0), Color(0xFF5480F2)],
+                      colors: [Color(0xFF7C3AED), Color(0xFF5B5BF0), Color(0xFF2563EB)],
                     )
                   : null,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: selected
-                    ? const Color(0xFFA793FF).withOpacity(0.55)
-                    : Colors.white.withOpacity(0.10),
+                    ? const Color(0xFFA5B4FC).withOpacity(0.7)
+                    : const Color(0x3D8B5CF6),
               ),
+              boxShadow: selected
+                  ? [BoxShadow(
+                      color: const Color(0xFF7C3AED).withOpacity(0.45),
+                      blurRadius: 18, offset: const Offset(0, 4))]
+                  : null,
             ),
             child: Text(
               label,
               maxLines: 1,
               style: TextStyle(
-                color: selected ? Colors.white : BrokaColors.textMid,
+                color: selected ? Colors.white : const Color(0xFFC4B5FD),
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
@@ -1157,26 +1186,103 @@ class _FeaturedRail extends StatelessWidget {
   }
 }
 
+/// Empty shelf state: a lit glass card over the constellation instead of a
+/// dim icon floating in a black void. An unfiltered empty shop also gets a
+/// direct "Message store" action so the buyer isn't left at a dead end.
 class _EmptyCatalogue extends StatelessWidget {
-  const _EmptyCatalogue({required this.filtered});
+  const _EmptyCatalogue({required this.filtered, this.onMessageStore});
   final bool filtered;
+  final VoidCallback? onMessageStore;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(32, 40, 32, 24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(filtered ? Icons.search_off_rounded : Icons.inventory_2_outlined,
-              color: BrokaColors.textMid, size: 38),
-          const SizedBox(height: 10),
-          Text(filtered ? 'No products match' : 'Nothing listed yet',
-              style: const TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text(filtered
-              ? 'Try another search or category.'
-              : 'Check back soon - this store is just getting started.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: BrokaColors.textMid, fontSize: 12.5)),
-        ]),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Container(
+              key: const Key('store-empty-catalogue'),
+              padding: const EdgeInsets.fromLTRB(22, 28, 22, 26),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  colors: [Color(0xE61B123D), Color(0xE60B1630)],
+                ),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: const Color(0x738B5CF6), width: 1.2),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x4D8B5CF6), blurRadius: 36, spreadRadius: -4),
+                  BoxShadow(color: Color(0x3322D3EE), blurRadius: 24, spreadRadius: -8),
+                ],
+              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 80, height: 80,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const RadialGradient(colors: [
+                      Color(0x558B5CF6), Color(0x3322D3EE), Color(0x1110152A),
+                    ]),
+                    border: Border.all(color: const Color(0x8CA78BFA), width: 1.4),
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x668B5CF6), blurRadius: 28),
+                    ],
+                  ),
+                  child: Icon(
+                    filtered ? Icons.search_off_rounded : Icons.inventory_2_outlined,
+                    color: const Color(0xFFD8CCFF), size: 34,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(filtered ? 'No products match' : 'Nothing listed yet',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: BrokaColors.textHigh, fontSize: 18,
+                        fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+                const SizedBox(height: 8),
+                Text(filtered
+                    ? 'Try another search or category.'
+                    : 'Check back soon - this store is just getting started.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFFB4C0DE), fontSize: 13.5,
+                        height: 1.5)),
+                if (!filtered && onMessageStore != null) ...[
+                  const SizedBox(height: 22),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const Key('store-empty-message'),
+                      onTap: onMessageStore,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Ink(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 22, vertical: 12),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(colors: [
+                            Color(0xFF7C3AED), Color(0xFF2563EB), Color(0xFF0891B2),
+                          ]),
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: const [BoxShadow(
+                            color: Color(0x667C3AED), blurRadius: 20,
+                            offset: Offset(0, 6),
+                          )],
+                        ),
+                        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.chat_bubble_outline_rounded,
+                              size: 16, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text('Message store', style: TextStyle(
+                            color: Colors.white, fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          )),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        ),
       );
 }
 

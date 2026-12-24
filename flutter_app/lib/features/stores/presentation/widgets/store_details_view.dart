@@ -25,8 +25,10 @@
 // Reviews are deal-only: a stranger cannot post one, which is what makes
 // the number worth reading.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -47,6 +49,7 @@ import '../../data/store_cart.dart';
 import '../../data/store_share.dart';
 import '../../domain/models/store.dart';
 import '../../domain/models/store_reviews.dart';
+import '../../domain/store_locator.dart';
 import '../store_cart_screen.dart' show openStoreCart;
 import 'broka_default_logo.dart';
 import 'store_bottom_nav.dart';
@@ -103,9 +106,14 @@ class StoreDetailsScreen extends StatefulWidget {
     this.repository,
     this.openUrl,
     this.animateBackground = true,
+    this.locate,
   });
 
   final Store store;
+
+  /// GPS reader for "Show distance from you" on a physical store whose
+  /// payload carried no server distance. Null asks the device.
+  final StoreLocator? locate;
 
   /// Where the buyer reviews come from. Null keeps the screen static -
   /// widget tests of the rest of the page don't answer a network call.
@@ -296,7 +304,9 @@ class _StoreDetailsScreenState extends State<StoreDetailsScreen> {
       extendBody: showDock,
       body: ConstellationBackground(
         animate: widget.animateBackground,
-        intensity: 0.35,
+        // Same full-strength constellation as chat and the shop: cards are
+        // translucent enough to show the mesh without losing contrast.
+        intensity: 1.0,
         child: CustomScrollView(
           key: const Key('store-details-list'),
           controller: _scroll,
@@ -330,6 +340,7 @@ class _StoreDetailsScreenState extends State<StoreDetailsScreen> {
                   onOpenStoreHome: _openStoreHome,
                   onReportStore: widget.repository != null && store.isActive ? _reportStore : null,
                   advanceSummaryPhotos: widget.animateBackground,
+                  locate: widget.locate,
                 ),
               ])),
             ),
@@ -433,9 +444,15 @@ class StoreDetailsView extends StatelessWidget {
     this.onOpenStoreHome,
     this.onReportStore,
     this.advanceSummaryPhotos = false,
+    this.locate,
   });
 
   final Store store;
+
+  /// Injected GPS reader for the Location distance button. Tests pass a fake;
+  /// the app leaves it null and asks the device (only prompting when the
+  /// buyer taps "Show distance from you").
+  final StoreLocator? locate;
 
   /// Opens a mailto:, tel: or maps link. Defaults to the system handler;
   /// tests pass their own.
@@ -479,6 +496,22 @@ class StoreDetailsView extends StatelessWidget {
     if (!ok) {
       messenger.showSnackBar(const SnackBar(content: Text("Couldn't open that on this phone")));
     }
+  }
+
+  /// wa.me link for the store's opt-in WhatsApp number (backend already
+  /// normalises it to E.164, e.g. +254712345678 -> wa.me/254712345678), with
+  /// the same greeting the web storefront's WhatsApp button sends.
+  static Uri? _whatsappUri(String? phone, String storeName) {
+    final raw = (phone ?? '').trim();
+    if (raw.isEmpty || RegExp(r'[a-z]', caseSensitive: false).hasMatch(raw)) {
+      return null;
+    }
+    final body = raw.startsWith('+') ? raw.substring(1) : raw;
+    final digits = body.replaceAll(RegExp(r'[\s\-().]'), '');
+    if (!RegExp(r'^\d{9,15}$').hasMatch(digits)) return null;
+    final text = Uri.encodeComponent(
+        'Hello $storeName, I found your store on BROKA and would like to ask a question.');
+    return Uri.parse('https://wa.me/$digits?text=$text');
   }
 
   Future<void> _copy(BuildContext context, String text, String what) async {
@@ -602,15 +635,7 @@ class StoreDetailsView extends StatelessWidget {
               Text(landmark, style: const TextStyle(
                   color: BrokaColors.textHigh, fontSize: 13.5, fontWeight: FontWeight.w600)),
             ],
-            if (store.anyDistanceLabel != null) ...[
-              const SizedBox(height: 6),
-              Row(key: const Key('store-details-distance'), children: [
-                const Icon(Icons.place_outlined, size: 14, color: _cyanText),
-                const SizedBox(width: 7),
-                Flexible(child: Text(store.anyDistanceLabel!, style: const TextStyle(
-                    color: BrokaColors.textMid, fontSize: 13.5))),
-              ]),
-            ],
+            _LocationDistance(store: store, locate: locate),
             if (mapQuery.isNotEmpty && mapQuery != store.country.trim())
               Align(
                 alignment: Alignment.centerLeft,
@@ -632,9 +657,14 @@ class StoreDetailsView extends StatelessWidget {
       const SizedBox(height: 26),
       _section('Contact', _ContactCard(
         email: email,
-        phone: phone,
+        phone: phone == null || phone.isEmpty ? null : phone,
         onEmail: email == null ? null : () => _open(context, Uri(scheme: 'mailto', path: email)),
-        onPhone: phone == null ? null : () => _open(context, Uri(scheme: 'tel', path: phone)),
+        onPhone: phone == null || phone.isEmpty ? null : () => _open(context, Uri(scheme: 'tel', path: phone)),
+        whatsappUri: _whatsappUri(store.whatsappPhone, store.name),
+        onWhatsapp: () {
+          final uri = _whatsappUri(store.whatsappPhone, store.name);
+          if (uri != null) _open(context, uri);
+        },
       )),
       if (sellCategories.isNotEmpty) ...[
         const SizedBox(height: 26),
@@ -1080,21 +1110,7 @@ class _OwnerCard extends StatelessWidget {
       key: const Key('store-owner'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Container(
-            width: 54, height: 54,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft, end: Alignment.bottomRight,
-                colors: [Color(0xFF7A5CF0), Color(0xFF3F7EE6), Color(0xFF34B9D6)]),
-              boxShadow: [BoxShadow(color: Color(0x807A5CF0), blurRadius: 24,
-                  offset: Offset(0, 10))],
-            ),
-            child: Text(name.characters.first.toUpperCase(),
-                style: const TextStyle(color: Colors.white, fontFamily: 'Georgia',
-                    fontSize: 22, fontWeight: FontWeight.w700)),
-          ),
+          _ownerAvatar(owner?.profilePhoto, name),
           const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -1146,19 +1162,39 @@ class _OwnerCard extends StatelessWidget {
           ]),
         ),
         if (onReport != null) ...[
-          const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: GestureDetector(
-              key: const Key('store-report'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onReport,
-              child: Row(mainAxisSize: MainAxisSize.min, children: const [
-                Icon(Icons.report_problem_outlined, size: 16, color: BrokaColors.textMid),
-                SizedBox(width: 6),
-                Text('Report store', style: TextStyle(color: BrokaColors.textMid,
-                    fontSize: 13, fontWeight: FontWeight.w600)),
-              ]),
+          const SizedBox(height: 18),
+          // Matches the web's .reportButton (store-owner-report.module.css):
+          // a dim left-aligned text link read as a caption, so buyers never
+          // found the way to report a store.
+          SizedBox(
+            width: double.infinity,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const Key('store-report'),
+                onTap: onReport,
+                borderRadius: BorderRadius.circular(14),
+                child: Ink(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0x1FF43F5E),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0x6BF43F5E)),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.flag_outlined, size: 16, color: Color(0xFFFDA4AF)),
+                      SizedBox(width: 7),
+                      Text('Report store', style: TextStyle(
+                        color: Color(0xFFFECDD3), fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      )),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -1538,12 +1574,271 @@ class _ReviewCard extends StatelessWidget {
   }
 }
 
+/// Seller avatar: the owner's real selfie inside the brand gradient ring
+/// when they have one (the web StoreDetails ownerAvatar rule), and the name's
+/// initial on the gradient only when there is no photo or it won't load.
+Widget _ownerAvatar(String? photo, String name) {
+  final fallback = Container(
+    alignment: Alignment.center,
+    decoration: const BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: LinearGradient(
+        begin: Alignment.topLeft, end: Alignment.bottomRight,
+        colors: [Color(0xFF7A5CF0), Color(0xFF3F7EE6), Color(0xFF34B9D6)],
+      ),
+    ),
+    child: Text(name.characters.first.toUpperCase(),
+        style: const TextStyle(color: Colors.white, fontFamily: 'Georgia',
+            fontSize: 22, fontWeight: FontWeight.w700)),
+  );
+  return Container(
+    key: const Key('store-owner-avatar'),
+    width: 56,
+    height: 56,
+    decoration: const BoxDecoration(
+      shape: BoxShape.circle,
+      boxShadow: [BoxShadow(color: Color(0x807A5CF0), blurRadius: 24,
+          offset: Offset(0, 10))],
+    ),
+    child: photo == null || photo.trim().isEmpty
+        ? fallback
+        : Container(
+            padding: const EdgeInsets.all(2),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft, end: Alignment.bottomRight,
+                colors: [Color(0xFF7A5CF0), Color(0xFF3F7EE6), Color(0xFF34B9D6)],
+              ),
+            ),
+            child: ClipOval(
+              child: BrokaImage(photo, width: 52, height: 52, fit: BoxFit.cover,
+                  placeholder: fallback),
+            ),
+          ),
+  );
+}
+
+/// Straight-line distance and label matching backend/api/core/geo.py's
+/// format_distance_km and Store._distanceLabel, so a label computed on the
+/// phone reads identically to one the server sent.
+double _haversineKm(double lat1, double lng1, double lat2, double lng2) {
+  const toRad = math.pi / 180.0;
+  final dLat = (lat2 - lat1) * toRad;
+  final dLng = (lng2 - lng1) * toRad;
+  final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(lat1 * toRad) * math.cos(lat2 * toRad) *
+          math.sin(dLng / 2) * math.sin(dLng / 2);
+  return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+}
+
+String _formatDistanceKm(double km, bool approximate) {
+  final String body;
+  if (km < 1.0) {
+    final m = (km * 1000).round();
+    body = m == 1 ? '1 m from you' : '$m m from you';
+  } else if (km < 10) {
+    body = '${km.toStringAsFixed(1)} km from you';
+  } else {
+    body = '${km.toStringAsFixed(0)} km from you';
+  }
+  return approximate ? '≈ $body' : body;
+}
+
+/// Distance on the Location card (mirrors web's StoreDistance.tsx).
+///
+/// GET /stores/{id} takes no viewer coordinates, so for a shop whose payload
+/// has no server distance we measure locally from the buyer's GPS fix to the
+/// public approximate pin. Never prompts for permission on open: if access
+/// was already granted it measures quietly, otherwise it offers a cyan pill
+/// ("Show distance from you") and measures on tap.
+class _LocationDistance extends StatefulWidget {
+  const _LocationDistance({required this.store, this.locate});
+  final Store store;
+  final StoreLocator? locate;
+
+  @override
+  State<_LocationDistance> createState() => _LocationDistanceState();
+}
+
+class _LocationDistanceState extends State<_LocationDistance> {
+  String? _label;
+  bool _loading = false;
+  String? _note;
+
+  ({double lat, double lng})? get _target {
+    final point = widget.store.mapPoint;
+    if (point == null) return null;
+    return point;
+  }
+
+  bool get _approximate =>
+      widget.store.approxLat != null || widget.store.lat == null;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoLocateIfGranted();
+  }
+
+  Future<void> _autoLocateIfGranted() async {
+    // Device path only: an injected locator is the test's tap handler, so
+    // auto-running it on open would hide the button under test.
+    if (widget.locate != null) return;
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.always ||
+          perm == LocationPermission.whileInUse) {
+        await _locate(askPermission: false);
+      }
+    } catch (_) {
+      // Missing plugin in widget tests, or a platform without location.
+    }
+  }
+
+  Future<void> _locate({required bool askPermission}) async {
+    if (_loading) return;
+    final target = _target;
+    if (target == null) return;
+    setState(() {
+      _loading = true;
+      _note = null;
+    });
+    try {
+      ({double lat, double lng})? fix;
+      if (widget.locate != null) {
+        fix = await widget.locate!();
+      } else {
+        if (!await Geolocator.isLocationServiceEnabled()) {
+          if (mounted) {
+            setState(() {
+              _loading = false;
+              _note = 'Turn on location services to see distance from you.';
+            });
+          }
+          return;
+        }
+        var perm = await Geolocator.checkPermission();
+        if (perm == LocationPermission.denied && askPermission) {
+          perm = await Geolocator.requestPermission();
+        }
+        if (perm == LocationPermission.denied ||
+            perm == LocationPermission.deniedForever) {
+          if (mounted) {
+            setState(() {
+              _loading = false;
+              _note = 'Enable location access to see distance from you.';
+            });
+          }
+          return;
+        }
+        final pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 10),
+          ),
+        );
+        fix = (lat: pos.latitude, lng: pos.longitude);
+      }
+      if (fix == null) {
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            _note = 'Enable location access to see distance from you.';
+          });
+        }
+        return;
+      }
+      final km = _haversineKm(fix.lat, fix.lng, target.lat, target.lng);
+      final label = _formatDistanceKm(km, _approximate);
+      if (mounted) {
+        setState(() {
+          _label = label;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _note = "Couldn't read your location - tap to try again.";
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final server = widget.store.anyDistanceLabel;
+    final label = server ?? _label;
+    if (label != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(key: const Key('store-details-distance'), children: [
+          const Icon(Icons.place_outlined, size: 14, color: _cyanText),
+          const SizedBox(width: 7),
+          Flexible(child: Text(label, style: const TextStyle(
+              color: BrokaColors.textMid, fontSize: 13.5))),
+        ]),
+      );
+    }
+    if (_target == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (_note != null) ...[
+          Text(_note!, key: const Key('store-distance-note'),
+              style: const TextStyle(color: BrokaColors.textMid,
+                  fontSize: 12.5, height: 1.4)),
+          const SizedBox(height: 8),
+        ],
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const Key('store-show-distance'),
+            onTap: _loading ? null : () => _locate(askPermission: true),
+            borderRadius: BorderRadius.circular(999),
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: const Color(0x1A54D7E9),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0x5C54D7E9)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (_loading)
+                  const SizedBox(
+                    width: 13, height: 13,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 1.8, color: _cyanText),
+                  )
+                else
+                  const Icon(Icons.near_me_outlined, size: 14, color: _cyanText),
+                const SizedBox(width: 7),
+                Flexible(child: Text(
+                  _loading ? 'Checking distance…' : 'Show distance from you',
+                  style: const TextStyle(color: _cyanText, fontSize: 13,
+                      fontWeight: FontWeight.w600),
+                )),
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class _ContactCard extends StatelessWidget {
-  const _ContactCard({this.email, this.phone, this.onEmail, this.onPhone});
+  const _ContactCard({this.email, this.phone, this.onEmail, this.onPhone,
+      this.whatsappUri, this.onWhatsapp});
   final String? email;
   final String? phone;
   final VoidCallback? onEmail;
   final VoidCallback? onPhone;
+  final Uri? whatsappUri;
+  final VoidCallback? onWhatsapp;
 
   @override
   Widget build(BuildContext context) {
@@ -1575,7 +1870,36 @@ class _ContactCard extends StatelessWidget {
         ),
       ));
     }
-    if (email == null && phone == null) {
+    if (whatsappUri != null) {
+      rows.add(_row(
+        label: 'WhatsApp',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const Key('store-whatsapp'),
+            onTap: onWhatsapp,
+            borderRadius: BorderRadius.circular(999),
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0x1F25D366),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0x6B25D366)),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.chat_rounded, size: 16, color: Color(0xFF4ADE80)),
+                SizedBox(width: 7),
+                Text('Chat on WhatsApp', style: TextStyle(
+                  color: Color(0xFF4ADE80), fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                )),
+              ]),
+            ),
+          ),
+        ),
+      ));
+    }
+    if (email == null && phone == null && whatsappUri == null) {
       rows.add(_row(
         key: const Key('store-contact-empty'),
         label: 'Direct contact',
