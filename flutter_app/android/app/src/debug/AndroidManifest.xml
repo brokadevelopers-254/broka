@@ -13,8 +13,10 @@
   manifest for debug builds only, so a normal `flutter run` (a debug
   build unless a release or profile build is explicitly requested) keeps
   working against an HTTP dev server without weakening what actually
-  ships to users.
+  ships to users. tools:replace is required because the main manifest
+  sets usesCleartextTraffic explicitly to false.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:usesCleartextTraffic="true" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" />
 </manifest>

@@ -492,14 +492,20 @@ def _normalise_reply(text: str) -> str:
     return t
 
 
-def guard_reply(reply: str, records: list[dict]) -> tuple[str, list[str]]:
+def guard_reply(reply: str, records: list[dict], *,
+                allowed_demo_amounts: frozenset[str] = frozenset()) -> tuple[str, list[str]]:
     """[reply] if it is safe to show, else (GUARD_FALLBACK, why).
 
     Checks, in order: a phone/till/paybill/long number; a web address that
     is not an approved provider's or a known official site; a promise BROKA
     has not earned; and a fee figure next to a provider that does not
     publish that figure. Returns (text, violations); violations is empty
-    when the reply passed unchanged."""
+    when the reply passed unchanged.
+
+    allowed_demo_amounts is passed only by the visual guide for shilling
+    figures printed on its verified reference screenshot (Kenya Escrow's
+    KSh 2,500 and KSh 2,681 demo amounts) and only as normalised digit
+    strings - it never relaxes phone-number, URL or promise checks."""
     problems: list[str] = []
     text = reply or ""
     seen = _normalise_reply(text)
@@ -546,7 +552,8 @@ def guard_reply(reply: str, records: list[dict]) -> tuple[str, list[str]]:
             known_pcts, known_amounts = _figures(record)
             if any(p not in known_pcts for p in pcts):
                 problems.append(f"invented_percentage:{record['id']}")
-            if any(a not in known_amounts and a not in _MPESA_LIMIT_AMOUNTS for a in amounts):
+            if any(a not in known_amounts and a not in _MPESA_LIMIT_AMOUNTS and a not in allowed_demo_amounts
+                       for a in amounts):
                 problems.append(f"invented_amount:{record['id']}")
     if problems:
         return GUARD_FALLBACK, sorted(set(problems))

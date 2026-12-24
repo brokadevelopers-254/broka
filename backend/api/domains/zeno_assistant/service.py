@@ -47,7 +47,7 @@ from api.database import User
 from api.domains.ai_broker.service import AIBrokerService
 from api.domains.escrow_directory import catalogue
 from . import (contacts, conversation, escrow_walkthrough, fraud_guidance, guides, intents, knowledge,
-               listing_context)
+               listing_context, visual_guides)
 
 logger = logging.getLogger(__name__)
 
@@ -231,12 +231,13 @@ async def _first_name(db: AsyncSession, user_id: str) -> str:
     return (name or "").strip()
 
 
-def _guarded(reply: str, records: list[dict], message: str, has_image: bool) -> tuple[str, list[str]]:
+def _guarded(reply: str, records: list[dict], message: str, has_image: bool,
+             *, allowed_demo_amounts: frozenset[str] = frozenset()) -> tuple[str, list[str]]:
     """A model's [reply], made safe to show: refused if it breaks the rules
     in fraud_guidance.guard_reply, and followed by the payment-screenshot
     caution when the user sent a photo that is probably a payment (a model
     can read what a screenshot says, not whether it is true)."""
-    safe, problems = fraud_guidance.guard_reply(reply, records)
+    safe, problems = fraud_guidance.guard_reply(reply, records, allowed_demo_amounts=allowed_demo_amounts)
     if problems:
         logger.warning("[zeno_assistant] reply replaced by the fraud guard: %s", ",".join(problems))
     caution = fraud_guidance.image_caution(message, has_image)
@@ -306,6 +307,61 @@ async def _resolve(db: AsyncSession, user_id: str, action: dict) -> tuple[dict, 
             "requires_confirmation": True}, "choose"
 
 
+# Screenshot-only figures (the demo amounts and homepage stat totals) are
+# allowed ONLY on that stage's visual-guide turn (manifest.stage_demo_amounts),
+# never on general chat - and guard_reply's phone/URL/promise checks still run.
+
+
+async def _visual_guide_turn(
+    db: AsyncSession,
+    user_id: str,
+    message: str,
+    history: list[dict],
+    language: str,
+    voice: bool,
+    guide_context: Optional[dict],
+    records: list[dict],
+) -> dict:
+    """One turn of the visual escrow guide (zeno_assistant/visual_guides).
+
+    Uses the existing Zeno model (AIBrokerService.assistant_turn) with the
+    provider manifest, reference screen facts and Stage 1 deal context in its
+    prompt - never a hardcoded chat script. The engine validates which asset
+    (if any) is attached; URLs come from the server manifest, never the model.
+    """
+    from api.routers.negotiate import _language_instruction  # router module; imported late
+    manifest = visual_guides.manifest_for(
+        (guide_context or {}).get("provider_id") if isinstance(guide_context, dict) else None
+    ) or visual_guides.manifest_for("kenya_escrow")
+    if manifest is None:
+        return {"reply": _offline(language), "action": None, "source": "fallback"}
+    name = await _first_name(db, user_id)
+    out = await visual_guides.run_turn(
+        manifest,
+        message=message,
+        history=history,
+        voice=voice,
+        language_instruction=_language_instruction(language),
+        user_name=name,
+        guide_context=guide_context,
+        model_service=AIBrokerService(),
+    )
+    # The KSh 2,500 / 2,681 demo amounts belong to this provider's payment stage
+    # reference only; scope them to that stage's turn.
+    stage_demo = manifest.get("stage_demo_amounts", {})
+    demo_amounts = stage_demo.get(out["visual_guide"]["stage"], frozenset())
+    reply, blocked = _guarded(out["reply"], records, message, False, allowed_demo_amounts=demo_amounts)
+    used: dict = {"source": "model" if out["used_model"] else "rules", "visual_guide": out["visual_guide"]}
+    if blocked:
+        used["guarded"] = blocked
+    return {
+        "reply": reply,
+        "action": None,
+        "suggestions": out["suggestions"],
+        **used,
+    }
+
+
 async def assistant_turn(
     db: AsyncSession,
     user_id: str,
@@ -316,6 +372,7 @@ async def assistant_turn(
     listing_id: Optional[str] = None,
     image_base64: Optional[str] = None,
     screen_context: Optional[str] = None,
+    guide_context: Optional[dict] = None,
 ) -> dict:
     # [screen_context]: the screen in front, when it is one Zeno knows
     # (conversation.SCREENS). Only the model hears of it; the walkthrough,
@@ -330,6 +387,13 @@ async def assistant_turn(
     # (catalogue.refresh). Its own session read, closed before any model call.
     from api.domains.escrow_directory import repository as directory
     records = await catalogue.refresh(lambda: directory.load_stored(db))
+
+    # Provider visual guide (Stage 2): before the classic 7-step text walkthrough
+    # and the command fast path, so "Continue", "Back" and "I'm buying an Airtel
+    # router..." stay inside the visual guide rather than triggering legacy steps
+    # or a SEARCH/NAVIGATE command. Only engages for providers with a manifest.
+    if image_base64 is None and visual_guides.should_handle(message, history, guide_context):
+        return await _visual_guide_turn(db, user_id, message, history, language, voice, guide_context, records)
 
     if not image_base64:
         walk = escrow_walkthrough.turn(intents.normalise(message), history)

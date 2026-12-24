@@ -42,6 +42,9 @@ class ZenoAssistantRepository {
     // 'home', 'escrow_services'): a hint for Zeno's answer, not part of the
     // conversation.
     String? screenContext,
+    // Visual escrow guidance state (provider, stage, transaction type, shown
+    // image ids and Stage 1 deal context). Sanitised again by the server.
+    Map<String, dynamic>? guideContext,
   }) async {
     try {
       final res = await _client.post('/zeno/assistant/turn', {
@@ -54,6 +57,7 @@ class ZenoAssistantRepository {
         if (conversationMode != null) 'conversation_mode': conversationMode,
         if (clientTurnId != null) 'client_turn_id': clientTurnId,
         if (screenContext != null) 'screen_context': screenContext,
+        if (guideContext != null) 'guide_context': guideContext,
       });
       if (res is! Map) return const Failure('Zeno sent back nothing usable.');
       return Success(ZenoTurnResult.fromJson(res.cast<String, dynamic>()));

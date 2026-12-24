@@ -188,7 +188,16 @@ class _EscrowServicesScreenState extends State<EscrowServicesScreen> {
                       ),
                       // Guidance about the provider, kept separate from
                       // deal preparation and without assuming a deal.
-                      onZeno: () => _zeno('Walk me through paying with ${p.name}'),
+                      onZeno: () {
+                        // Test hook keeps receiving the classic prompt string.
+                        if (widget.onZeno != null) {
+                          widget.onZeno!('Walk me through paying with ${p.name}');
+                        } else if (supportsKenyaEscrowVisualGuide(id: p.id, domain: p.officialDomain)) {
+                          openZenoEscrowGuide(context, prompt: 'Walk me through paying with ${p.name}', provider: p);
+                        } else {
+                          _zeno('Walk me through paying with ${p.name}');
+                        }
+                      },
                       onPrepare: () => Navigator.of(context).push(MaterialPageRoute<void>(
                         settings: RouteSettings(name: '/prepare-deal-context/${p.id}'),
                         builder: (_) => DealContextEntryScreen(

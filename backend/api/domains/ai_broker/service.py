@@ -772,6 +772,7 @@ class AIBrokerService:
         listing: Optional[dict] = None,
         image_base64: Optional[str] = None,
         escrow: Optional[str] = None,
+        visual_guide: Optional[str] = None,
         moment: str = "",
         opener: Optional[str] = None,
         screen: str = "",
@@ -924,6 +925,7 @@ class AIBrokerService:
             + ai_payment_policy().strip() + ("\n\n" if ai_payment_policy() else "")
             + fraud_prevention_policy().strip() + "\n\n"
             + (f"{escrow}\n\n" if escrow else "")
+            + (f"{visual_guide}\n\n" if visual_guide else "")
             + photo +
             "THINGS YOU CAN DO (at most one per turn, and only when the user asks for it or "
             "clearly wants it):\n"
@@ -986,6 +988,13 @@ class AIBrokerService:
             '"contact": "<text or null>", "call_type": "audio" | "video" | null, '
             '"guide": "<guide id or null>", "topics": ["<topic>"] or null}}'
         )
+        if visual_guide:
+            prompt = prompt[:prompt.rfind("Respond with JSON only")] + (
+                "Respond with JSON only, no other text, no markdown fences:\n"
+                '{"reply": "<what you say>", "action": {"type": "NONE"}, '
+                '"visual_asset_id": "<asset id from the visual guide, or null>", '
+                '"transaction_type": "product" | "service" | null}'
+            )
 
         raw = (await self._call_ai([{"role": "user", "content": prompt}], cache_key=None,
                                    image_base64=image_base64) or "").strip()
@@ -998,10 +1007,17 @@ class AIBrokerService:
             return {"reply": raw, "action": {"type": "NONE"}}
 
         reply = parsed.get("reply")
-        return {
+        out = {
             "reply": str(reply).strip() if reply else "",
             "action": parsed.get("action") if isinstance(parsed.get("action"), dict) else {"type": "NONE"},
         }
+        if visual_guide:
+            # Extra fields belong to the visual-guide turn only; URLs are never taken
+            # from the model (zeno_assistant/visual_guides maps ids to its own URLs).
+            out["visual_asset_id"] = parsed.get("visual_asset_id") if isinstance(parsed.get("visual_asset_id"), str) else None
+            tt = parsed.get("transaction_type")
+            out["transaction_type"] = tt if tt in ("product", "service") else None
+        return out
 
     async def write_listing_description(
         self,

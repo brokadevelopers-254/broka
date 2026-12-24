@@ -37,6 +37,7 @@ class ZenoStoredTurn {
     required this.content,
     this.matches = const [],
     this.clientTurnId,
+    this.visualGuide,
   });
 
   /// 'user' or 'broker' - Message.role's values.
@@ -49,9 +50,14 @@ class ZenoStoredTurn {
   /// can tell "already on the server" from "typed while offline".
   final String? clientTurnId;
 
+  /// Visual reference payload on a visual escrow-guide reply (small JSON:
+  /// R2 URLs and strings only, never inline image bytes).
+  final Map<String, dynamic>? visualGuide;
+
   Map<String, dynamic> toJson() => {
         'role': role,
         'content': content,
+        if (visualGuide != null) 'visual_guide': visualGuide,
         if (matches.isNotEmpty) 'matches': matches.map(_slim).toList(),
         if (clientTurnId != null) 'client_turn_id': clientTurnId,
       };

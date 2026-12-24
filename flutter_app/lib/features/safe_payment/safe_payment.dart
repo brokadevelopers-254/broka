@@ -16,6 +16,8 @@ import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
 import '../../main.dart';
 import '../../screens/zeno_screen.dart';
+import '../zeno_assistant/domain/zeno_visual_guide.dart';
+import 'preparation/deal_context.dart';
 import '../../utils/auth_gate.dart';
 import 'counterparty_details.dart';
 import 'escrow_explainer_card.dart';
@@ -235,11 +237,37 @@ final safePaymentRepository = SafePaymentRepository();
 
 /// Opens Zeno on the escrow walkthrough. Zeno needs an account, so a guest
 /// is asked to sign in first.
-Future<void> openZenoEscrowGuide(BuildContext context, {String prompt = zenoEscrowPrompt}) async {
+/// Providers with a verified visual reference manifest in Zeno's visual guide
+/// (backend zeno_assistant/visual_guides). Only Kenya Escrow in this pilot -
+/// other providers keep their existing guidance and never see its screenshots.
+bool supportsKenyaEscrowVisualGuide({String? id, String? domain}) {
+  final normId = (id ?? '').trim().toLowerCase().replaceAll('-', '_');
+  final d = (domain ?? '').trim().toLowerCase();
+  return normId == 'kenyaescrow' || normId == 'kenya_escrow' || d == 'kenyaescrow.com';
+}
+
+Future<void> openZenoEscrowGuide(
+  BuildContext context, {
+  String prompt = zenoEscrowPrompt,
+  EscrowProvider? provider,
+  ProviderTarget? target,
+  EscrowDealContext? dealContext,
+}) async {
   if (!await requireAuth(context, reason: 'so Zeno can walk you through paying with escrow')) return;
   if (!context.mounted) return;
+  final visual = provider != null
+      ? supportsKenyaEscrowVisualGuide(id: provider.id, domain: provider.officialDomain)
+      : target != null && supportsKenyaEscrowVisualGuide(id: target.id, domain: target.domain);
+  ZenoEscrowGuideConfig? config;
+  if (visual) {
+    config = ZenoEscrowGuideConfig(
+      providerId: 'kenya_escrow',
+      dealContext: dealContext,
+    );
+  }
   await Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => ZenoScreen(initialQuery: prompt),
+    settings: RouteSettings(name: visual ? '/zeno-visual-guide' : '/zeno-escrow-guide'),
+    builder: (_) => ZenoScreen(initialQuery: prompt, visualGuide: config),
   ));
 }
 
