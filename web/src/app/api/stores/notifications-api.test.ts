@@ -132,6 +132,20 @@ describe("a store's actions on its orders, from the website", () => {
     for (const call of to(api('/orders/o1/accept')).slice(1)) expect(call.body).toEqual({})
   })
 
+  it('accepts immediately when asked, and declines with a known reason code only', async () => {
+    const { to } = stubFetch({ [api('/orders/o1/accept')]: json(order), [api('/orders/o1/decline')]: json(order) })
+    await act('accept', { confirm_immediately: true, delivery_fee_minor: 20_000 })
+    await act('accept', { confirm_immediately: 'yes' })
+    await act('decline', { reason_code: 'out_of_stock', reason: 'All sold' })
+    await act('decline', { reason_code: 'bad_code', reason: 'x' })
+    const accepts = to(api('/orders/o1/accept'), 'POST').map((c) => c.body)
+    expect(accepts[0]).toEqual({ confirm_immediately: true, delivery_fee_minor: 20_000 })
+    expect(accepts[1]).toEqual({})
+    const declines = to(api('/orders/o1/decline'), 'POST').map((c) => c.body)
+    expect(declines[0]).toEqual({ reason_code: 'out_of_stock', reason: 'All sold' })
+    expect(declines[1]).toEqual({ reason: 'x' })
+  })
+
   it('proposes changes line by line, by the order line and nothing else', async () => {
     const { to } = stubFetch({ [api('/orders/o1/propose')]: json(order) })
     await act('propose', {
@@ -166,6 +180,14 @@ describe("a store's actions on its orders, from the website", () => {
     await act('delivered', { status: 'completed', confirm_received: true })
     expect(to(api('/orders/o1/delivered'))[0]!.body).toEqual({})
     expect(to(api('/orders/o1/received'))).toHaveLength(0)
+  })
+
+  it('forwards a seller payment-deadline extension approval with an empty body, and keeps buyer-only routes closed', async () => {
+    const { to } = stubFetch({ [api('/orders/o1/payment-extension')]: json(order) })
+    const res = await act('payment-extension', { payment_deadline_at: '2099-01-01T00:00:00Z', status: 'expired' })
+    expect(res.status).toBe(200)
+    expect(to(api('/orders/o1/payment-extension'))[0]!.body).toEqual({})
+    expect((await act('payment-extension-request', {})).status).toBe(404)
   })
 
   it("refuses anything that isn't one of the store's actions, without calling the API", async () => {
@@ -404,6 +426,15 @@ describe('the links in texts', () => {
     stubFetch({ [api('/orders/lookup')]: json({ id: 'o1', role: 'buyer' }) })
     const buyer = await orderLink(request('/api/stores/links/order/BK-7K3F9QX2', { cookies: SIGNED }), ctx({ reference: 'BK-7K3F9QX2' }))
     expect(await buyer.json()).toEqual({ role: 'buyer', path: '/store/orders/o1' })
+  })
+
+  it('opens an order text link in its chat thread when the API gives a safe chat address', async () => {
+    stubFetch({ [api('/orders/lookup')]: json({ id: 'o1', reference: 'BK-7K3F9QX2', role: 'buyer', chat_url: '/store/clanix/messages?order=o1' }) })
+    const res = await orderLink(request('/api/stores/links/order/BK-7K3F9QX2', { cookies: SIGNED }), ctx({ reference: 'BK-7K3F9QX2' }))
+    expect(await res.json()).toEqual({ role: 'buyer', path: '/store/clanix/messages?order=o1' })
+    stubFetch({ [api('/orders/lookup')]: json({ id: 'o1', role: 'seller', chat_url: 'https://evil.example/x' }) })
+    const evil = await orderLink(request('/api/stores/links/order/BK-7K3F9QX2', { cookies: SIGNED }), ctx({ reference: 'BK-7K3F9QX2' }))
+    expect(await evil.json()).toEqual({ role: 'seller', path: '/store/seller/orders/o1' })
   })
 
   it("a reference that isn't one asks the API nothing, and someone else's order is not found", async () => {

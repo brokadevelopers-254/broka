@@ -117,13 +117,19 @@ class TestMessagingFromTheOrder:
         sent = await _store_writes(client, store, guest["id"], "Hi Amina, which colour would you like?")
         assert sent.status_code == 200, sent.text
         thread = await client.get(f"/negotiate/store/{store['store_id']}/history", headers=_auth(guest["token"]))
-        assert [m["content"] for m in thread.json()] == ["Hi Amina, which colour would you like?"]
+        rows = thread.json()
+        # The order's summary bubble (order_request) sits above the store's reply.
+        assert [m["content"] for m in rows if m["msg_type"] != "order_request"] == [
+            "Hi Amina, which colour would you like?"]
+        summaries = [m for m in rows if m["msg_type"] == "order_request"]
+        assert len(summaries) == 1 and summaries[0]["store_order_id"]
         # The buyer is told: the unanswered-message timer is theirs now.
         key = conversation_reminders.conversation_key(None, store["store_id"], guest["id"])
         async with db_module.AsyncSessionLocal() as db:
             reminders = (await db.execute(select(ConversationReminder).where(
                 ConversationReminder.conversation_key == key))).scalars().all()
-        assert [(r.recipient_role, r.recipient_id, r.status) for r in reminders] == [
+        open_reminders = [r for r in reminders if r.open_key is not None]
+        assert [(r.recipient_role, r.recipient_id, r.status) for r in open_reminders] == [
             ("buyer", guest["id"], "waiting")]
         # And answers in the same thread, from the website.
         answered = await client.post(f"/stores/{store['store_id']}/enquiries",
@@ -132,7 +138,8 @@ class TestMessagingFromTheOrder:
         assert answered.status_code == 201, answered.text
         seller_view = await client.get(f"/negotiate/store/{store['store_id']}/history?buyer_id={guest['id']}",
                                        headers=_auth(store["token"]))
-        assert [m["content"] for m in seller_view.json()] == ["Hi Amina, which colour would you like?", "Black please"]
+        assert [m["content"] for m in seller_view.json() if m["msg_type"] != "order_request"] == [
+            "Hi Amina, which colour would you like?", "Black please"]
 
     async def test_a_store_cannot_open_a_thread_to_someone_who_neither_wrote_nor_ordered(self, client):
         store = await _store(client)

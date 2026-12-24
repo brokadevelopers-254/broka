@@ -172,9 +172,17 @@ def check(action_name: str, *, status: str, role: str, fulfilment: str) -> Actio
     return action
 
 
-def allowed_actions(status: str, role: str, fulfilment: str) -> list[str]:
+def allowed_actions(status: str, role: str, fulfilment: str, *,
+                    can_extend_payment: bool = False,
+                    can_request_extension: bool = False) -> list[str]:
     """The actions `role` may take now, in the order a screen shows them.
-    Cancelling appears once, as "cancel"."""
+    Cancelling appears once, as "cancel".
+
+    Payment extension permissions depend on payment state (arrangement,
+    extension count and initiation reports) that this pure status table does
+    not hold, so the service passes `can_extend_payment` /
+    `can_request_extension` computed alongside `payment.allowed_reports`
+    and the matching service functions re-check them under the order lock."""
     names = []
     for action in ACTIONS.values():
         if action.role != role or status not in action.from_statuses:
@@ -182,6 +190,10 @@ def allowed_actions(status: str, role: str, fulfilment: str) -> list[str]:
         if action.fulfilment is not None and action.fulfilment != fulfilment:
             continue
         names.append("cancel" if action.name in CANCEL_BY_ROLE.values() else action.name)
+    if can_extend_payment and role == SELLER:
+        names.append("approve_payment_extension")
+    if can_request_extension and role == BUYER:
+        names.append("request_payment_extension")
     return names
 
 
@@ -231,6 +243,15 @@ SELLER_GROUPS: dict[str, FrozenSet[str]] = {
 DIRECT_TO_SELLER = "direct_to_seller"
 INDEPENDENT_ESCROW = "independent_escrow"
 ARRANGEMENTS: tuple[str, ...] = (DIRECT_TO_SELLER, INDEPENDENT_ESCROW)
+
+# Preset decline reasons chosen from chips on a chat card. Their labels are
+# safe to send in a browser notification or SMS (unlike a typed note, which
+# can carry a phone number or personal detail and stays behind sign-in).
+DECLINE_REASON_LABELS = {
+    "out_of_stock": "The item is no longer available.",
+    "delivery_unavailable": "Delivery isn't available to that area right now.",
+    "other": "The store can't fulfil this request right now.",
+}
 
 ARRANGEMENT_LABELS = {
     DIRECT_TO_SELLER: "Direct payment to the store",

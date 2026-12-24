@@ -34,6 +34,10 @@ PROBLEM_REPORTED = "problem_reported"
 EXPIRED = "expired"
 PAYMENT_ARRANGEMENT_SELECTED = "payment_arrangement_selected"
 PAYMENT_REPORTED = "payment_reported"
+# Payment-initiation deadline lifecycle (independent_escrow only):
+PAYMENT_DEADLINE_PASSED = "payment_deadline_passed"
+PAYMENT_EXTENDED = "payment_extended"
+PAYMENT_EXTENSION_REQUESTED = "payment_extension_requested"
 
 # What each event is called in an order's history.
 EVENT_LABELS = {
@@ -54,6 +58,9 @@ EVENT_LABELS = {
     EXPIRED: "Order expired",
     PAYMENT_ARRANGEMENT_SELECTED: "Payment arrangement chosen",
     PAYMENT_REPORTED: "Payment reported",
+    PAYMENT_DEADLINE_PASSED: "Escrow payment window passed - grace period started",
+    PAYMENT_EXTENDED: "Store extended the escrow payment deadline",
+    PAYMENT_EXTENSION_REQUESTED: "Buyer asked for more payment time",
 }
 
 
@@ -152,7 +159,7 @@ def sms_rule(kind: str, recipient_role: str, *, from_status: Optional[str],
         return None
     # The buyer hears that the store never answered. An offer the buyer let
     # lapse is their own doing, and in the updates.
-    if kind == EXPIRED and (detail or {}).get("stage") != "seller_response":
+    if kind == EXPIRED and (detail or {}).get("stage") not in ("seller_response", "buyer_payment"):
         return None
     return rule
 
@@ -179,7 +186,10 @@ def fit_sms(build, store_name: str, first_name: Optional[str]) -> str:
 
 
 def sms_text(kind: str, recipient_role: str, *, first_name: Optional[str], store_name: str,
-             reference: str, item_count: int, total_minor: Optional[int], link: str) -> Optional[str]:
+             reference: str, item_count: int, total_minor: Optional[int], link: str,
+             detail: Optional[dict] = None, reason_code: Optional[str] = None) -> Optional[str]:
+    detail = detail or {}
+    reason_code = reason_code or detail.get("reason_code")
     """What the text says. Facts the person already has a right to - the
     store, the order reference, its count and total - and where to act. No
     reason, note or address a person typed: those stay on the order page,
@@ -200,16 +210,33 @@ def sms_text(kind: str, recipient_role: str, *, first_name: Optional[str], store
             PROBLEM_REPORTED: lambda s: f"the buyer reported a problem with order {reference} for {s}. See it:",
         }
     else:
+        def _accepted(s):
+            if detail.get("instant"):
+                return f"{s} accepted order {reference}{what}. Pay now to keep it reserved:"
+            return f"{s} accepted order {reference}{what}. Confirm it to go ahead:"
+
+        def _declined(s):
+            if reason_code == "out_of_stock":
+                return f"{s} says the item is no longer available ({reference})."
+            if reason_code == "delivery_unavailable":
+                return f"{s} can't deliver to that area (order {reference})."
+            return f"{s} declined order {reference}. Details:"
+
+        def _expired(s):
+            if detail.get("stage") == "buyer_payment":
+                return f"payment time ran out for order {reference}, so {s}'s reservation ended. Rebook:"
+            return f"{s} didn't answer order {reference} in time, so the request expired. Details:"
+
         builds = {
-            SELLER_ACCEPTED: lambda s: f"{s} accepted order {reference}{what}. Confirm it to go ahead:",
+            SELLER_ACCEPTED: _accepted,
             SELLER_PROPOSED_CHANGES: lambda s: f"{s} proposed changes to order {reference}. Review them:",
-            SELLER_DECLINED: lambda s: f"{s} declined order {reference}. Details:",
+            SELLER_DECLINED: _declined,
             SELLER_CANCELLED: lambda s: f"{s} cancelled order {reference}. Details:",
             READY_FOR_PICKUP: lambda s: f"order {reference} from {s} is ready for collection. Details:",
             DISPATCHED: lambda s: f"order {reference} from {s} is on its way. Details:",
             # The store's word, not the buyer's: only the buyer completes it.
             DELIVERED: lambda s: f"{s} reports order {reference} delivered. Got it? Confirm or report a problem:",
-            EXPIRED: lambda s: f"{s} didn't answer order {reference} in time, so the request expired. Details:",
+            EXPIRED: _expired,
         }
     sentence = builds.get(kind)
     if sentence is None:
@@ -218,7 +245,10 @@ def sms_text(kind: str, recipient_role: str, *, first_name: Optional[str], store
 
 
 def web_push_note(kind: str, recipient_role: str, *, reference: str,
-                  store_name: str) -> tuple[str, str]:
+                  store_name: str, detail: Optional[dict] = None,
+                  reason_code: Optional[str] = None) -> tuple[str, str]:
+    detail = detail or {}
+    reason_code = reason_code or detail.get("reason_code")
     """A browser notification's title and body. A browser notification shows
     on a lock screen and on a shared computer, so it carries less than the
     in-app feed: no buyer's name, no amount, no reason or note anyone typed,
@@ -236,12 +266,25 @@ def web_push_note(kind: str, recipient_role: str, *, reference: str,
                                "The buyer reported a problem. Open the order to see it."),
             PAYMENT_REPORTED: (f"Payment update on {reference}",
                                "Reported by the buyer. BROKA does not see or verify payments."),
+            PAYMENT_DEADLINE_PASSED: (
+                f"Order {reference} payment window passed",
+                f"Stock is still reserved for a grace period. Extend the deadline or message the buyer.",
+            ),
+            PAYMENT_EXTENDED: (f"Payment window extended on {reference}", "You granted the buyer more time to pay."),
+            PAYMENT_EXTENSION_REQUESTED: (f"More payment time requested on {reference}",
+                                          "The buyer asked for more time to start the escrow payment."),
         }
     else:
         notes = {
-            SELLER_ACCEPTED: (f"{store} accepted your order", f"Order {reference}: confirm the final details to go ahead."),
+            SELLER_ACCEPTED: ((f"{store} accepted your request", f"Order {reference}: stock is reserved. Pay now to go ahead.")
+                              if detail.get("instant") else
+                              (f"{store} accepted your order", f"Order {reference}: confirm the final details to go ahead.")),
             SELLER_PROPOSED_CHANGES: (f"{store} proposed changes", f"Order {reference}: review the new details."),
-            SELLER_DECLINED: (f"{store} declined your order", f"Order {reference}. Open it for the details."),
+            SELLER_DECLINED: ((f"{store} - item unavailable", f"{store} says the item you asked for is no longer available.")
+                              if reason_code == "out_of_stock" else
+                              (f"{store} - delivery not possible", f"{store} can't deliver to that area right now.")
+                              if reason_code == "delivery_unavailable" else
+                              (f"{store} declined your order", f"Order {reference}. Open it for the details.")),
             SELLER_CANCELLED: (f"{store} cancelled your order", f"Order {reference}. Open it for the details."),
             READY_FOR_PICKUP: ("Your order is ready for collection", f"Order {reference} from {store}."),
             DISPATCHED: ("Your order is on its way", f"Order {reference} from {store}."),
@@ -249,6 +292,12 @@ def web_push_note(kind: str, recipient_role: str, *, reference: str,
                         f"Order {reference}: confirm you received it, or report a problem."),
             EXPIRED: ("Your order request expired", f"Order {reference} with {store} has expired."),
             PAYMENT_REPORTED: (f"{store}: payment update", f"Order {reference}. BROKA does not see or verify payments."),
+            PAYMENT_DEADLINE_PASSED: (
+                f"Payment window passed on {reference}",
+                f"Order {reference} is still reserved during the grace period. You can still start escrow or ask {store} for time.",
+            ),
+            PAYMENT_EXTENDED: (f"{store} gave you more payment time",
+                               f"Your payment window for order {reference} was extended. Open it to pay."),
         }
     return notes.get(kind, (f"Update on order {reference}", f"{store}. Open the order to see it."))
 
@@ -280,6 +329,9 @@ def notes_for(
         return [Note(lc.SELLER, "New order request",
                      f"{buyer} wants {_items(item_count)} ({total}). Check availability and reply.", True)]
     if kind == SELLER_ACCEPTED:
+        if detail.get("instant"):
+            return [Note(lc.BUYER, f"{store_name} accepted your request",
+                         f"Order {reference}: {total}. Stock reserved for you - pay now to go ahead.", True)]
         return [Note(lc.BUYER, f"{store_name} accepted your order",
                      f"Order {reference}: {total}. Confirm the final details to go ahead.", True)]
     if kind == SELLER_PROPOSED_CHANGES:
@@ -320,8 +372,10 @@ def notes_for(
     if kind == EXPIRED:
         stage = detail.get("stage")
         buyer_body = (f"{store_name} didn't reply in time to order {reference}."
-                      if stage == "seller_response"
-                      else f"Order {reference} wasn't confirmed in time, so the store's offer lapsed.")
+                      if stage == "seller_response" else
+                      (f"Order {reference} was not paid or extended by the end of the grace period, so {store_name}'s stock reservation ended."
+                       if stage == "buyer_payment" else
+                       f"Order {reference} wasn't confirmed in time, so the store's offer lapsed."))
         return [
             Note(lc.BUYER, "Your order request expired", buyer_body, True),
             Note(lc.SELLER, f"Order {reference} expired",
@@ -343,4 +397,30 @@ def notes_for(
                          "check your own records before you hand anything over.", True)]
         return [Note(lc.BUYER, f"{store_name}: {spec.label.lower()}",
                      f"Order {reference}. Reported by the store; BROKA does not see or verify payments.", True)]
+    if kind == PAYMENT_DEADLINE_PASSED:
+        # The initial escrow window passed but the order was NOT cancelled:
+        # stock stays held through the resolution window so both sides can
+        # talk, extend (seller) or start/report escrow.
+        until = detail.get("resolution_until_label") or "the grace period"
+        return [
+            Note(lc.BUYER, f"Payment window passed on {reference}",
+                 f"Stock is still reserved until {until}. Start escrow, or ask {store_name} to extend your deadline.", True),
+            Note(lc.SELLER, f"Order {reference} payment window passed",
+                 f"The buyer hasn't started escrow yet. Stock stays held until {until} - you can extend the deadline from the card.", True),
+        ]
+    if kind == PAYMENT_EXTENDED:
+        prev_label = detail.get("previous_deadline_label") or "the previous deadline"
+        new_label = detail.get("deadline_label") or "a new time"
+        count = int(detail.get("extension_count") or 1)
+        return [
+            Note(lc.BUYER, f"{store_name} extended your payment deadline",
+                 f"Order {reference}: payment window moved from {prev_label} to {new_label} "
+                 f"(extension {count}). The countdown continues.", True),
+            Note(lc.SELLER, f"Payment deadline extended on {reference}",
+                 f"Order {reference}: payment deadline extended to {new_label} (extension {count}).", False),
+        ]
+    if kind == PAYMENT_EXTENSION_REQUESTED:
+        return [Note(lc.SELLER, f"{buyer} asked for more payment time on {reference}",
+                     f"Order {reference}: the buyer asked for more time to start escrow. "
+                     "Open the card to grant an extension or reply in chat.", True)]
     return []

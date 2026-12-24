@@ -22,6 +22,7 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import { type CartLine, cart } from '@/lib/cart'
+import { type EscrowProvider } from '@/lib/escrow-providers'
 import { type NotificationSettings, notificationsPath } from '@/lib/notifications'
 import { orderPath } from '@/lib/orders'
 import { useSession } from '@/lib/session-client'
@@ -98,6 +99,8 @@ export function WebCheckout({
   lines,
   accepting = true,
   pauseNote,
+  storePath,
+  providers = [],
 }: {
   storeId: string
   storeName: string
@@ -105,6 +108,10 @@ export function WebCheckout({
   /** The store's own pause on new orders. */
   accepting?: boolean
   pauseNote?: string | null
+  /** The storefront's own path (e.g. /store/clanix) to open the chat thread after ordering. */
+  storePath?: string
+  /** Listed independent escrow providers, shown for the preferred payment choice. */
+  providers?: EscrowProvider[]
 }) {
   const session = useSession()
   const router = useRouter()
@@ -146,14 +153,42 @@ export function WebCheckout({
   const accountPhone = session.status === 'signed_in' ? (session.user.phone ?? '') : ''
   const phone = draft.phone ?? accountPhone
 
-  const body = useMemo(() => ({
-    items: lines.map((l) => ({ listing_id: l.id, quantity: l.qty })),
-    fulfilment: draft.method,
-    delivery_address: draft.method === 'delivery' ? draft.address.trim() : undefined,
-    contact_phone: phone.trim() || undefined,
-    note: draft.note.trim() || undefined,
-    ...attribution(storeId),
-  }), [lines, draft, phone, storeId])
+  // Never default to escrow without a real provider list to choose from: if
+  // the directory is empty or failed to load, default to paying the store
+  // directly and never send an invented provider id.
+  const escrowAvailable = providers.length > 0
+  const defaultPid = providers.some((p) => p.id === 'kenyaescrow') ? 'kenyaescrow' : (providers[0]?.id ?? '')
+  const [picked, setPicked] = useState<{
+    manual: boolean
+    arrangement: 'independent_escrow' | 'direct_to_seller'
+    providerId: string
+  }>({ manual: false, arrangement: 'independent_escrow', providerId: defaultPid })
+
+  // Effective choice is derived on render: direct when escrow is unavailable,
+  // escrow default when providers arrive and the buyer hasn't chosen manually.
+  const arrangement: 'independent_escrow' | 'direct_to_seller' =
+    !escrowAvailable && picked.arrangement === 'independent_escrow'
+      ? 'direct_to_seller'
+      : !picked.manual && escrowAvailable
+        ? 'independent_escrow'
+        : picked.arrangement
+  const validPid = providers.some((p) => p.id === picked.providerId) ? picked.providerId : defaultPid
+  const chosenProvider = arrangement === 'independent_escrow' ? providers.find((p) => p.id === validPid) : undefined
+  const sendEscrow = arrangement === 'independent_escrow' && chosenProvider !== undefined
+
+  const body = useMemo(
+    () => ({
+      items: lines.map((l) => ({ listing_id: l.id, quantity: l.qty })),
+      fulfilment: draft.method,
+      delivery_address: draft.method === 'delivery' ? draft.address.trim() : undefined,
+      contact_phone: phone.trim() || undefined,
+      note: draft.note.trim() || undefined,
+      payment_arrangement: sendEscrow ? 'independent_escrow' : 'direct_to_seller',
+      ...(sendEscrow && chosenProvider ? { payment_provider_id: chosenProvider.id } : {}),
+      ...attribution(storeId),
+    }),
+    [lines, draft, phone, storeId, sendEscrow, chosenProvider],
+  )
 
   if (!accepting) {
     return (
@@ -202,7 +237,7 @@ export function WebCheckout({
       writeSession(ATTEMPT + storeId, null)
       writeSession(DRAFT + storeId, null)
       cart.clear(storeId)
-      router.push(orderPath(r.data.id))
+      router.push(storePath ? `${storePath}/messages?order=${encodeURIComponent(r.data.id)}` : orderPath(r.data.id))
       return
     }
     sending.current = false
@@ -277,14 +312,74 @@ export function WebCheckout({
           onChange={(e) => set({ note: e.target.value })}
         />
       </div>
+      <fieldset className={styles.field} style={{ border: 0, padding: 0, margin: 0 }} data-testid="payment-choice">
+        <legend className={styles.fieldLabel}>How do you prefer to pay once the store accepts?</legend>
+        <div className={styles.choices}>
+          <label className={`${styles.choice} ${sendEscrow ? styles.choiceActive : ''}`}>
+            <input
+              type="radio"
+              name="payment_arrangement"
+              value="independent_escrow"
+              checked={sendEscrow}
+              disabled={!escrowAvailable}
+              onChange={() => {
+                if (!escrowAvailable) return
+                setPicked({ manual: true, arrangement: 'independent_escrow', providerId: validPid })
+              }}
+            />
+            <span>
+              <strong>Escrow (recommended)</strong>
+              <br />
+              <small className={styles.hint}>Pay on an independent escrow service&apos;s official site after {storeName} accepts.</small>
+            </span>
+          </label>
+          <label className={`${styles.choice} ${!sendEscrow ? styles.choiceActive : ''}`}>
+            <input
+              type="radio"
+              name="payment_arrangement"
+              value="direct_to_seller"
+              checked={!sendEscrow}
+              onChange={() => {
+                setPicked({ manual: true, arrangement: 'direct_to_seller', providerId: validPid })
+              }}
+            />
+            <span>
+              <strong>Pay the store directly</strong>
+              <br />
+              <small className={styles.hint}>Agree payment details with {storeName} in your chat.</small>
+            </span>
+          </label>
+        </div>
+        {!escrowAvailable && (
+          <p className={styles.hint} data-testid="checkout-escrow-unavailable" role="status" style={{ marginTop: 8 }}>
+            Independent escrow is temporarily unavailable right now. You can still place this order by paying the store directly.
+          </p>
+        )}
+        {sendEscrow && providers.length > 0 && (
+          <div className={styles.field} style={{ marginTop: 10 }}>
+            <label htmlFor="checkout-provider">Preferred escrow service</label>
+            <select id="checkout-provider" className={styles.input} value={validPid} onChange={(e) => setPicked((prev) => ({ ...prev, providerId: e.target.value }))}>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.domain})
+                </option>
+              ))}
+            </select>
+            {chosenProvider && <p className={styles.hint}>Official site: {chosenProvider.domain}</p>}
+          </div>
+        )}
+      </fieldset>
       <ol className={styles.muted} style={{ paddingLeft: 18, display: 'grid', gap: 4 }}>
-        <li>{storeName} checks it has everything and confirms quantities, prices and delivery or collection.</li>
-        <li>You review the store&apos;s final details and confirm them - or say no.</li>
+        <li>Your order arrives in your chat with {storeName} as a summary card. You get a push alert and a text when they answer.</li>
         <li>
-          You pay the store directly, or through an independent escrow service you choose. BROKA does not take or hold the
+          {storeName} taps <strong>Accept</strong> (escrow orders then get a 24-hour payment window by default, and the store can grant extra
+          24-hour extensions before a grace period ends) or <strong>Decline</strong> with a reason. Nothing is paid before they accept.
+        </li>
+        <li>
+          Once accepted, pay through the independent escrow service on its official site - or pay the store directly. BROKA does not take or hold the
           payment.
         </li>
-        <li>You follow the order here, on any device - no app needed.</li>
+        <li>Keep talking with {storeName} right under the card, on any device - no app needed.</li>
       </ol>
       {texts && (
         <div className={styles.field} data-testid="order-texts">

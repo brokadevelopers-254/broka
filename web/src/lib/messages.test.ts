@@ -144,6 +144,7 @@ describe("the buyer's orders inside the conversation", () => {
 describe('what the website shows for a message it cannot show', () => {
   it('names a photo, a voice note or a file, and shows text as it is', () => {
     expect(mention('text')).toBeNull()
+    expect(mention('order_request')).toBeNull()
     expect(mention('image')).toBe('📷 A photo - open the BROKA app to see it.')
     expect(mention('voice')).toBe('🎙️ A voice note or file - open the BROKA app.')
   })

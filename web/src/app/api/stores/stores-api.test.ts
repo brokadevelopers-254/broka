@@ -378,6 +378,29 @@ describe('sending an order request', () => {
     expect(call.headers.authorization).toBe('Bearer tok')
   })
 
+  it('passes on the preferred payment choice, dropping a provider for direct payment', async () => {
+    const { to } = stubFetch({ [api('/orders')]: json({ id: 'o1' }, 201) })
+    await post({
+      items: [{ listing_id: 'l1', quantity: 1 }],
+      fulfilment: 'collection',
+      payment_arrangement: 'independent_escrow',
+      payment_provider_id: 'kenyaescrow',
+    })
+    await post({
+      items: [{ listing_id: 'l1', quantity: 1 }],
+      fulfilment: 'collection',
+      payment_arrangement: 'direct_to_seller',
+      payment_provider_id: 'kenyaescrow',
+    })
+    await post({ items: [{ listing_id: 'l1', quantity: 1 }], payment_arrangement: 'bitcoin', payment_provider_id: 'x' })
+    const bodies = to(api('/orders'), 'POST').map((c) => c.body) as Array<Record<string, unknown>>
+    expect(bodies[0]).toMatchObject({ payment_arrangement: 'independent_escrow', payment_provider_id: 'kenyaescrow' })
+    expect(bodies[1]).toMatchObject({ payment_arrangement: 'direct_to_seller' })
+    expect(bodies[1]).not.toHaveProperty('payment_provider_id')
+    expect(bodies[2]).not.toHaveProperty('payment_arrangement')
+    expect(bodies[2]).not.toHaveProperty('payment_provider_id')
+  })
+
   it('delivers unless the buyer asked to collect', async () => {
     const { to } = stubFetch({ [api('/orders')]: json({ id: 'o1' }, 201) })
     await post({ items: [{ listing_id: 'l1', quantity: 1 }], fulfilment: 'teleport', delivery_address: 'Kilimani' })
@@ -479,6 +502,19 @@ describe("a buyer's actions on an order", () => {
     expect(bodies[2]).toEqual({})
   })
 
+  it('forwards a buyer payment-extension request but never exposes the seller approval route to buyers', async () => {
+    const stub = stubFetch({ [api('/orders/o1/payment-extension-request')]: json({ id: 'o1' }) })
+    const ok = await act('payment-extension-request', { note: 'Please give me a day', arrangement: 'independent_escrow' })
+    expect(ok.status).toBe(200)
+    expect(stub.to(api('/orders/o1/payment-extension-request'))[0]!.body).toEqual({ note: 'Please give me a day' })
+    expect(stub.calls.filter((c) => c.url === api('/orders/o1/payment-extension'))).toHaveLength(0)
+
+    const { fn } = stubFetch({})
+    const refused = await act('payment-extension', {})
+    expect(refused.status).toBe(404)
+    expect(fn).not.toHaveBeenCalled()
+  })
+
   it('passes a payment report as the buyer wrote it, nothing more', async () => {
     const { to } = stubFetch({ [api('/orders/o1/payment-reports')]: json({ id: 'o1' }) })
     await act('payment-reports', { kind: 'buyer_reported_payment_sent', reference: 'TX123', note: '', verified: true })
@@ -564,7 +600,7 @@ describe('asking a store a question', () => {
     // The store's thread is the orders' conversation: their steps are read with it.
     expect(calls.map((c) => c.url)).toEqual([
       api('/negotiate/store/s1/history'),
-      api('/orders/timeline?store_id=s1'),
+      api('/orders/timeline?store_id=s1&cards=true'),
       api('/negotiate/l1/history'),
     ])
   })
@@ -583,6 +619,25 @@ describe('asking a store a question', () => {
     const body = (await res.json()) as { steps: unknown[] }
     expect(body.steps).toEqual([{ id: 'e1', order_id: 'o1', reference: 'BK-1001', kind: 'seller_accepted',
                                   label: 'The store accepted your order', created_at: '2026-11-17T08:03:00Z' }])
+  })
+
+  it('keeps order request summary messages and order cards from the timeline, without media leaks', async () => {
+    const card = { id: 'o1', reference: 'BK-7K3F9QX2', status: 'submitted', items: [], allowed_actions: ['accept'] }
+    stubFetch({
+      [api('/negotiate/store/s1/history')]: json([
+        { id: 'm1', role: 'buyer', content: 'Hi Jane, asking about 2 x A15', msg_type: 'order_request',
+          store_order_id: 'o1', created_at: '2026-11-17T08:00:00', via_ai: false },
+        { id: 'm2', role: 'buyer', content: 'photo.jpg', msg_type: 'image', store_order_id: 'other',
+          created_at: '2026-11-17T08:01:00', via_ai: false },
+      ]),
+      [api('/orders/timeline')]: json({ items: [], cards: { o1: card, bad: { id: 3 } } }),
+    })
+    const res = await readThread(request('/api/stores/s1/enquiries', { cookies: { broka_at: 't' } }), ctx({ id: 's1' }))
+    const body = (await res.json()) as { messages: Array<Record<string, unknown>>; cards: Record<string, unknown> }
+    expect(body.messages[0]).toMatchObject({ kind: 'order_request', content: 'Hi Jane, asking about 2 x A15', store_order_id: 'o1' })
+    expect(body.messages[1]).toMatchObject({ kind: 'image', content: '' })
+    expect(body.messages[1]).not.toHaveProperty('store_order_id')
+    expect(body.cards).toEqual({ o1: expect.objectContaining({ id: 'o1', status: 'submitted' }) })
   })
 
   it('reads no steps on a session it just renewed - they come with the next read', async () => {

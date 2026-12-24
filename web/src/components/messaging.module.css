@@ -1424,3 +1424,254 @@ a.orderRowLink:hover {
 .receiptSeen svg {
   color: var(--cyan-text, #54d7e9);
 }
+
+/* Live order request card inside the chat (OrderRequestCard.tsx). */
+.orderCard {
+  width: min(100%, 420px);
+  padding: 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(30, 24, 58, 0.96), rgba(14, 17, 32, 0.98));
+  border: 1px solid rgba(168, 140, 255, 0.42);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  color: var(--text-high);
+}
+
+.orderCardHighlighted {
+  border-color: var(--cyan-text, #54d7e9);
+  box-shadow: 0 0 0 2px rgba(84, 215, 233, 0.3);
+}
+
+.orderCardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.orderCardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.orderCardStatus {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(168, 140, 255, 0.16);
+  color: var(--violet-text, #c9b8ff);
+}
+
+.orderCardItems {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13.5px;
+}
+
+.orderCardItems li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.orderCardFacts {
+  margin: 0 0 10px;
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.orderCardFacts div {
+  display: grid;
+  gap: 1px;
+}
+
+.orderCardFacts dt {
+  color: var(--text-low);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.orderCardFacts dd {
+  margin: 0;
+  color: var(--text-mid);
+}
+
+.orderCardNotice,
+.orderCardHint,
+.orderCardFallback {
+  margin: 6px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-mid);
+}
+
+.orderCardTiny {
+  margin: 8px 0 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-low);
+}
+
+.orderCardHold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: rgba(84, 215, 233, 0.12);
+  color: var(--cyan-text, #54d7e9);
+}
+
+.orderCardActions {
+  display: grid;
+  gap: 8px;
+}
+
+.orderCardCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-mid);
+}
+
+.orderCardFee input,
+.orderCardDecline input,
+.orderCardChoose select {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(8, 11, 22, 0.85);
+  color: var(--text-high);
+  font-size: 13px;
+}
+
+.orderCardButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.orderCardPrimary,
+.orderCardSecondary,
+.orderCardPayLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+
+.orderCardPrimary {
+  background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+  color: #fff;
+}
+
+.orderCardSecondary {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-strong);
+  color: var(--text-high);
+}
+
+.orderCardPrimary:disabled,
+.orderCardSecondary:disabled,
+.orderCardLinkButton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.orderCardDecline,
+.orderCardChoose,
+.orderCardPay {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.orderCardChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.orderCardChips button {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fecaca;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.orderCardPayLink {
+  background: #10b981;
+  color: #04140d;
+}
+
+.orderCardLinkButton {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-low);
+  text-decoration: underline;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.orderCardError {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(248, 113, 113, 0.14);
+  color: #fecaca;
+  font-size: 12.5px;
+}
+
+.orderCardDetails {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--violet-text, #c9b8ff);
+  text-decoration: none;
+}
+
+.orderCardDetails:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 680px) {
+  .orderCard {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .orderCardPrimary,
+  .orderCardSecondary,
+  .orderCardPayLink {
+    flex: 1 1 auto;
+  }
+}

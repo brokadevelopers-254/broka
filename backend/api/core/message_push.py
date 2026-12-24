@@ -110,7 +110,10 @@ def recipients_of(role: str, recipient_role: Optional[str], via_ai: Optional[boo
         if recipient_role in _ROLES:
             return {recipient_role}
         return set()
-    if role in _ROLES and not via_ai and (msg_type or "text") != "call":
+    # An order request sends its own rich order push (with amount, reference
+    # and accept/decline deep link) and SMS follow-up; a second generic chat
+    # push for the same request would buzz the store twice for one event.
+    if role in _ROLES and not via_ai and (msg_type or "text") not in ("call", "order_request"):
         return {"seller" if role == "buyer" else "buyer"}
     return set()
 
@@ -128,6 +131,8 @@ def preview_of(msg_type: Optional[str], content: Optional[str],
         return "\U0001F3A4 Voice message"
     if kind == "video":
         return "\U0001F3AC Video"
+    if kind == "order_request":
+        return "🛒 Order request"
     if kind == "file":
         name = " ".join((file_name or "").split()) or "Document"
         return "\U0001F4C4 " + (name if len(name) <= 120 else name[:117] + "...")

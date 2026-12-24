@@ -773,7 +773,7 @@ void main() {
         CartItem(listingId: id, name: name, price: price, category: 'Electronics',
             maxQuantity: max);
 
-    Future<List<String>> pumpCart(WidgetTester tester, List<CartItem> items) async {
+    Future<List<String>> pumpCart(WidgetTester tester, List<CartItem> items, {StoresRepository? repo}) async {
       // Signed in, as checkout needs.
       SharedPreferences.setMockInitialValues({'auth_token': 't', 'user_id': 'buyer-1'});
       await ApiService.loadSavedSession();
@@ -789,6 +789,8 @@ void main() {
         storeName: 'Clanix Electronics',
         animateBackground: false,
         openDeal: (_, i) => opened.add(i.listingId),
+        repository: repo,
+        onOpenChat: (_, storeId, __) => opened.add('chat:$storeId'),
       )));
       await tester.pumpAndSettle();
       return opened;
@@ -848,7 +850,7 @@ void main() {
       expect(find.descendant(of: note, matching: find.textContaining('See the item')), findsOneWidget);
       await tester.tap(find.byKey(const Key('cart-checkout')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('pay the store directly once you have seen it'), findsOneWidget);
+      expect(find.textContaining('You pay the store directly once they accept'), findsOneWidget);
       // Nothing leads to escrow while payments are hidden: no callout, no
       // services, no "BROKA escrow", no word about it in the sheet - with one
       // exception, by name. The escrow explainer (2026-12-05) is on the cart in
@@ -862,34 +864,64 @@ void main() {
       expect(escrowWords, ['How escrow works'], reason: 'the explainer card, and only that');
     });
 
-    testWidgets('reviewing a cart opens each product in its own deal room', (tester) async {
+    testWidgets('one cart checkout collects delivery and preferred payment, then opens the chat', (tester) async {
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('/escrow-providers')) {
+          return _json({
+            'providers': [
+              {
+                'id': 'kenyaescrow',
+                'name': 'Kenya Escrow',
+                'website_url': 'https://kenyaescrow.com/',
+                'canonical_domain': 'kenyaescrow.com',
+              }
+            ]
+          });
+        }
+        expect(req.method, 'POST');
+        expect(req.headers['x-idempotency-key'], isNotNull);
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        expect(body['payment_arrangement'], 'independent_escrow');
+        return _json({
+          'id': 'o1',
+          'reference': 'BK-1',
+          'role': 'buyer',
+          'status': 'submitted',
+          'status_label': 'Waiting',
+          'store': {'id': 's1', 'name': 'Clanix'},
+          'items': [],
+          'totals': {'display_total_minor': 18000},
+          'allowed_actions': [],
+        }, 201);
+      });
+      final repo = StoresRepository(client: ApiClient(client: client));
       final opened = await pumpCart(
-          tester, [item('l1', 'Samsung A15', 18000), item('l2', 'Case', 500)]);
-      expect(find.text('Review items'), findsOneWidget);
+          tester, [item('l1', 'Samsung A15', 18000), item('l2', 'Case', 500)], repo: repo);
+      expect(find.text('Order in chat'), findsOneWidget);
       await tester.tap(find.byKey(const Key('cart-checkout')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('checkout-sheet')), findsOneWidget);
-      expect(find.text('Your items · Clanix Electronics'), findsOneWidget);
-      expect(find.textContaining('pay the store directly once you have seen it'), findsOneWidget);
-      expect(find.textContaining('pay through an escrow service'), findsOneWidget);
+      expect(find.text('Order from Clanix Electronics'), findsOneWidget);
       expect(find.textContaining('BROKA escrow'), findsNothing);
-      // Opening a deal room is not a payment: it must never say "Pay".
-      expect(find.text('Pay'), findsNothing);
-      expect(find.text('Open deal'), findsNWidgets(2));
-
-      await tester.tap(find.byKey(const Key('checkout-pay-l2')));
+      expect(find.text('Open deal'), findsNothing);
+      // Default preferred payment is escrow (recommended).
+      expect(find.text('Escrow (recommended)'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('checkout-address')), 'Kilimani, Nairobi');
+      await tester.dragUntilVisible(find.byKey(const Key('checkout-submit')),
+          find.byKey(const Key('checkout-sheet')), const Offset(0, -120));
       await tester.pumpAndSettle();
-      expect(opened, ['l2']);
-      expect(find.text('Opened'), findsOneWidget);
-      expect(find.byKey(const Key('checkout-pay-l1')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('checkout-submit')));
+      await tester.pumpAndSettle();
+      expect(opened, ['chat:s1']);
+      expect(StoreCart.of('s1').isEmpty, isTrue);
     });
 
-    testWidgets('a cart of one product goes straight to its deal room', (tester) async {
+    testWidgets('a cart of one product also opens the single order checkout sheet', (tester) async {
       final opened = await pumpCart(tester, [item('l1', 'Samsung A15', 18000)]);
       await tester.tap(find.byKey(const Key('cart-checkout')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('checkout-sheet')), findsNothing);
-      expect(opened, ['l1']);
+      expect(find.byKey(const Key('checkout-sheet')), findsOneWidget);
+      expect(opened, isEmpty);
     });
 
     test('a quantity never passes what the listing has', () async {

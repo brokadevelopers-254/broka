@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { cart } from '@/lib/cart'
+import { directoryView } from '@/lib/escrow-providers'
+import directoryFixture from '@/test/escrow-directory.json'
 import { resetSession } from '@/lib/session-client'
 import { json, SIGNED_IN, stubFetch } from '@/test/fixtures'
 
@@ -253,20 +255,22 @@ describe('checkout with store orders on', () => {
     const form = await screen.findByTestId('web-checkout')
     expect(form.textContent).toContain('BROKA does not take or hold the payment')
     expect(form.textContent).toContain("Sending this doesn't pay for anything or commit you")
-    expect(screen.getByTestId('confirm-note').textContent).toContain('You see the final total and confirm it yourself.')
+    expect(screen.getByTestId('confirm-note').textContent).toContain('order request arrives in your chat')
   })
 
-  it('sends products and quantities only, with one key for the attempt, and takes the buyer to the order', async () => {
+  it('sends products and quantities with the preferred payment, with one key for the attempt, and opens the chat card', async () => {
     const stub = stubFetch({
       '/api/stores/session': json(SIGNED_IN),
       '/api/stores/s1/orders': json({ id: 'o9' }, 201),
     })
     cart.add('s1', line, 2)
-    render(<CheckoutView {...store} ordering={on} />)
+    render(<CheckoutView {...store} ordering={on} escrow={directoryView(directoryFixture)} />)
     fireEvent.change(await screen.findByLabelText('Delivery address'), { target: { value: 'Kilimani, opposite Yaya Centre' } })
+    const escrowRadio = screen.getByLabelText(/Escrow/) as HTMLInputElement
+    expect(escrowRadio.checked).toBe(true)
     fireEvent.click(screen.getByTestId('send-order'))
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/store/orders/o9'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/store/clanix/messages?order=o9'))
     const sent = stub.to('/api/stores/s1/orders', 'POST')
     expect(sent).toHaveLength(1)
     expect(sent[0]!.headers['x-broka-web']).toBe('1')
@@ -276,6 +280,8 @@ describe('checkout with store orders on', () => {
       fulfilment: 'delivery',
       delivery_address: 'Kilimani, opposite Yaya Centre',
       contact_phone: '+254712345678',
+      payment_arrangement: 'independent_escrow',
+      payment_provider_id: 'kenyaescrow',
     })
     // A price or a total is the API's to work out, never the browser's.
     expect(JSON.stringify(sent[0]!.body)).not.toMatch(/price|total/i)
@@ -322,7 +328,7 @@ describe('checkout with store orders on', () => {
       '/api/stores/s1/orders': json({ id: 'o9' }, 201),
     })
     cart.add('s1', line)
-    render(<CheckoutView {...store} ordering={on} />)
+    render(<CheckoutView {...store} ordering={on} escrow={directoryView(directoryFixture)} />)
     fireEvent.click(await screen.findByLabelText(/Collect from the store/))
     expect(screen.queryByLabelText('Delivery address')).toBeNull()
     const phone = screen.getByLabelText('Phone the store can reach you on') as HTMLInputElement
@@ -337,6 +343,8 @@ describe('checkout with store orders on', () => {
       fulfilment: 'collection',
       contact_phone: '0722000111',
       note: 'After 5pm',
+      payment_arrangement: 'independent_escrow',
+      payment_provider_id: 'kenyaescrow',
     })
   })
 
@@ -370,7 +378,7 @@ describe('checkout with store orders on', () => {
       expect(screen.getByTestId('order-texts').textContent).toMatch(/never adverts/)
       fireEvent.click(await screen.findByLabelText(/Collect from the store/))
       fireEvent.click(screen.getByTestId('send-order'))
-      await waitFor(() => expect(push).toHaveBeenCalledWith('/store/orders/o9'))
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/store/clanix/messages?order=o9'))
       // Ordering is not a new yes: nothing was written.
       expect(stub.to('/api/stores/notifications/preferences', 'POST')).toHaveLength(0)
     })
@@ -400,6 +408,57 @@ describe('checkout with store orders on', () => {
       await screen.findByTestId('send-order')
       expect(screen.queryByTestId('order-texts')).toBeNull()
     })
+  })
+
+  it('defaults to direct payment and never sends an escrow arrangement or provider id when the directory is empty', async () => {
+    const stub = stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/s1/orders': json({ id: 'o-direct' }, 201),
+    })
+    cart.add('s1', line)
+    render(<CheckoutView {...store} ordering={on} escrow={undefined} />)
+    await screen.findByTestId('web-checkout')
+    const escrowRadio = screen.getByLabelText(/Escrow/) as HTMLInputElement
+    const directRadio = screen.getByLabelText(/Pay the store directly/) as HTMLInputElement
+    expect(escrowRadio.disabled).toBe(true)
+    expect(escrowRadio.checked).toBe(false)
+    expect(directRadio.checked).toBe(true)
+    expect(screen.getByTestId('checkout-escrow-unavailable').textContent).toContain('Independent escrow is temporarily unavailable')
+    expect(screen.queryByLabelText('Preferred escrow service')).toBeNull()
+
+    fireEvent.click(screen.getByLabelText(/Collect from the store/))
+    fireEvent.click(screen.getByTestId('send-order'))
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    const body = stub.to('/api/stores/s1/orders', 'POST')[0]!.body as Record<string, unknown>
+    expect(body.payment_arrangement).toBe('direct_to_seller')
+    expect('payment_provider_id' in body).toBe(false)
+  })
+
+  it('defaults to a real provider when escrow providers arrive later, unless the buyer already picked direct', async () => {
+    stubFetch({ '/api/stores/session': json(SIGNED_IN) })
+    cart.add('s1', line)
+    const { rerender } = render(<CheckoutView {...store} ordering={on} escrow={undefined} />)
+    await screen.findByTestId('web-checkout')
+    expect((screen.getByLabelText(/Escrow/) as HTMLInputElement).checked).toBe(false)
+
+    // Providers load: before buyer touches anything, escrow becomes the valid default.
+    rerender(<CheckoutView {...store} ordering={on} escrow={directoryView(directoryFixture)} />)
+    await waitFor(() => expect((screen.getByLabelText(/Escrow/) as HTMLInputElement).checked).toBe(true))
+    expect((screen.getByLabelText('Preferred escrow service') as HTMLSelectElement).value).toBe('kenyaescrow')
+
+    // Buyer explicitly chooses direct; arrangement stays direct and no bogus provider is invented.
+    fireEvent.click(screen.getByLabelText(/Pay the store directly/))
+    expect((screen.getByLabelText(/Pay the store directly/) as HTMLInputElement).checked).toBe(true)
+
+    // Separate mount: buyer picks direct BEFORE providers arrive -> async arrival never overrides them.
+    cart.reset()
+    cart.add('s1', line)
+    const second = render(<CheckoutView {...store} storeId="s2" storePath="/store/other" ordering={on} escrow={undefined} />)
+    await second.findByTestId('web-checkout')
+    fireEvent.click(second.getByLabelText(/Pay the store directly/))
+    second.rerender(<CheckoutView {...store} storeId="s2" storePath="/store/other" ordering={on} escrow={directoryView(directoryFixture)} />)
+    expect((second.getByLabelText(/Pay the store directly/) as HTMLInputElement).checked).toBe(true)
+    second.unmount()
   })
 
   it('credits the campaign link that brought the buyer, if they came by one', async () => {
@@ -465,7 +524,7 @@ describe('checkout with store orders on', () => {
     fireEvent.click(screen.getByTestId('send-order'))
     expect((await screen.findByTestId('checkout-error')).textContent).toBe("Couldn't reach BROKA.")
     fireEvent.click(screen.getByTestId('send-order'))
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/store/orders/o9'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/store/clanix/messages?order=o9'))
     const keys = stub.to('/api/stores/s1/orders', 'POST').map((c) => c.headers['x-idempotency-key'])
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBeTruthy()

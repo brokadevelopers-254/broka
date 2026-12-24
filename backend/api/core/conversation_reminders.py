@@ -116,15 +116,20 @@ def _other(role: str) -> str:
     return SELLER if role == BUYER else BUYER
 
 
+# An order_request card is notified by the order pipeline (push + status-guarded
+# SMS that a button tap on the order cancels), never as an unanswered chat line.
+_NON_REMINDER_TYPES = ("call", "order_request")
+
+
 def is_direct(m) -> bool:
-    return (m.role in _ROLES and not m.via_ai and (m.msg_type or "text") != "call"
+    return (m.role in _ROLES and not m.via_ai and (m.msg_type or "text") not in _NON_REMINDER_TYPES
             and bool(m.buyer_id) and getattr(m, "deleted_at", None) is None)
 
 
 def _direct_clause():
     M = NegotiationMessage
     return and_(M.role.in_(_ROLES), or_(M.via_ai.is_(False), M.via_ai.is_(None)),
-                or_(M.msg_type.is_(None), M.msg_type != "call"), M.deleted_at.is_(None),
+                or_(M.msg_type.is_(None), M.msg_type.notin_(_NON_REMINDER_TYPES)), M.deleted_at.is_(None),
                 M.buyer_id.isnot(None))
 
 

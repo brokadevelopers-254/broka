@@ -7,8 +7,11 @@
 // anyone taps, rather than promising a single payment that doesn't exist -
 // or an escrow that doesn't either, which is the line a fraudster asking
 // for money "into BROKA escrow" relies on.
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/result.dart';
 import '../../../main.dart' show BrokaColors;
 import '../../../utils/auth_gate.dart';
 import '../../../utils/price_format.dart';
@@ -20,6 +23,8 @@ import '../../safe_payment/escrow_callout.dart';
 import '../../safe_payment/escrow_explainer_card.dart';
 import '../../safe_payment/payments_shown.dart';
 import '../data/store_cart.dart';
+import '../data/repositories/stores_repository.dart';
+import '../domain/models/store_order.dart';
 
 /// Opens the cart for [storeId] ([storeName] in the title).
 Future<void> openStoreCart(BuildContext context,
@@ -37,14 +42,20 @@ class StoreCartScreen extends StatelessWidget {
     required this.storeName,
     this.animateBackground = true,
     this.openDeal,
+    this.repository,
+    this.onOpenChat,
   });
 
   final String storeId;
   final String storeName;
   final bool animateBackground;
 
-  /// Opens an item's deal room; tests pass their own.
+  /// Legacy seam kept for callers that construct the screen; checkout now
+  /// places one store order into chat rather than per-item deal rooms.
   final void Function(BuildContext context, CartItem item)? openDeal;
+
+  final StoresRepository? repository;
+  final void Function(BuildContext context, String storeId, String storeName)? onOpenChat;
 
   @override
   Widget build(BuildContext context) {
@@ -110,33 +121,32 @@ class StoreCartScreen extends StatelessWidget {
   Future<void> _checkout(BuildContext context, StoreCart cart) async {
     final authed = await requireAuth(context, reason: 'to check out');
     if (!authed || !context.mounted) return;
-    final items = cart.items;
-    // One item: straight to its deal room, nothing to choose between.
-    if (items.length == 1) {
-      _open(context, items.single);
-      return;
-    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: BrokaColors.bgMid,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (sheet) => _CheckoutSheet(
+      builder: (sheet) => _OrderCheckoutSheet(
+        storeId: storeId,
         storeName: storeName,
-        items: items,
-        onPay: (item) => _open(sheet, item),
+        items: cart.items,
+        repository: repository ?? storesRepository,
+        onSubmitted: () {
+          Navigator.of(sheet).pop();
+          cart.clear();
+          if (onOpenChat != null) {
+            onOpenChat!(context, storeId, storeName);
+          } else {
+            Navigator.of(context).pushNamed('/direct-chat', arguments: {
+              'storeId': storeId,
+              'storeName': storeName,
+              'role': 'buyer',
+            });
+          }
+        },
       ),
     );
-  }
-
-  void _open(BuildContext context, CartItem item) {
-    if (openDeal != null) {
-      openDeal!(context, item);
-      return;
-    }
-    Navigator.of(context).pushNamed('/negotiate',
-        arguments: {'listingId': item.listingId, 'role': 'buyer'});
   }
 }
 
@@ -491,7 +501,7 @@ class _CheckoutBar extends StatelessWidget {
               key: const Key('cart-checkout'),
               onTap: onCheckout,
               icon: Icons.handshake_rounded,
-              label: 'Review items',
+              label: 'Order in chat',
             ),
           ]),
         ),
@@ -527,94 +537,322 @@ class _GradientPill extends StatelessWidget {
       );
 }
 
-/// A cart of several products: each one is agreed in its own deal room, so
-/// the sheet lists them with an Open deal button each, and ticks the ones
-/// already opened. Nothing here collects a payment - BROKA holds no money
-/// for a store purchase, and an action labelled "Pay" must not merely open
-/// a conversation.
-class _CheckoutSheet extends StatefulWidget {
-  const _CheckoutSheet({required this.storeName, required this.items, required this.onPay});
+// One checkout for the whole cart, sent into the store's chat as an order
+// request (2026-12-24). The store taps Accept or Decline on the summary card
+// in chat; nothing is paid before Accept. Escrow (recommended) opens the
+// independent provider's official site after Accept; when payments are
+// hidden on this build, direct payment only is offered and named.
+class _OrderCheckoutSheet extends StatefulWidget {
+  const _OrderCheckoutSheet({
+    required this.storeId,
+    required this.storeName,
+    required this.items,
+    required this.repository,
+    required this.onSubmitted,
+  });
+
+  final String storeId;
   final String storeName;
   final List<CartItem> items;
-  final ValueChanged<CartItem> onPay;
+  final StoresRepository repository;
+  final VoidCallback onSubmitted;
 
   @override
-  State<_CheckoutSheet> createState() => _CheckoutSheetState();
+  State<_OrderCheckoutSheet> createState() => _OrderCheckoutSheetState();
 }
 
-class _CheckoutSheetState extends State<_CheckoutSheet> {
-  final _opened = <String>{};
+class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
+  String _method = 'delivery';
+  late final TextEditingController _addressCtrl = TextEditingController();
+  final TextEditingController _phoneCtrl = TextEditingController();
+  final TextEditingController _noteCtrl = TextEditingController();
+  late String _arrangement = 'direct_to_seller';
+  String _providerId = '';
+  List<EscrowProviderOption> _providers = const [];
+  bool _providersLoading = true;
+  bool _userPickedArrangement = false;
+  bool _busy = false;
+  String? _error;
+
+  late final String _idempotencyKey =
+      'cart${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
+      '${Random().nextInt(1 << 24).toRadixString(36)}';
+
+  @override
+  void initState() {
+    super.initState();
+    if (paymentsShown) {
+      widget.repository.getEscrowProviders().then((list) {
+        if (!mounted) return;
+        setState(() {
+          _providersLoading = false;
+          _providers = list;
+          if (list.isNotEmpty && !_userPickedArrangement) {
+            _arrangement = 'independent_escrow';
+            _providerId = list.any((p) => p.id == 'kenyaescrow')
+                ? 'kenyaescrow'
+                : list.first.id;
+          } else if (_arrangement == 'independent_escrow' &&
+              !list.any((p) => p.id == _providerId)) {
+            _arrangement = 'direct_to_seller';
+          }
+        });
+      }).catchError((_) {
+        if (!mounted) return;
+        setState(() {
+          _providersLoading = false;
+          _providers = const [];
+          _arrangement = 'direct_to_seller';
+        });
+      });
+    } else {
+      _providersLoading = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _addressCtrl.dispose();
+    _phoneCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _optionsLoading => paymentsShown && _providersLoading;
+
+  // When independent escrow is unavailable, paying the store directly must
+  // still be a deliberate tap — never a silent fallback.
+  bool get _directNeedsTap => paymentsShown &&
+      !_providersLoading &&
+      _providers.isEmpty &&
+      !_userPickedArrangement;
+
+  bool get _canSubmit =>
+      !_busy && !_optionsLoading && !_directNeedsTap;
+
+  Future<void> _submit() async {
+    if (_busy || _optionsLoading) return;
+    if (_method == 'delivery' && _addressCtrl.text.trim().length < 5) {
+      setState(() => _error = 'Add a delivery address - an area and a landmark is enough.');
+      return;
+    }
+    final safeEscrow = _arrangement == 'independent_escrow' &&
+        !_providersLoading &&
+        _providers.any((p) => p.id == _providerId);
+    if (paymentsShown && _arrangement == 'independent_escrow' && !safeEscrow) {
+      // Never silently fall back to direct payment from a stale escrow choice.
+      setState(() => _error = 'Choose a listed escrow service above, or switch to Pay the store directly.');
+      return;
+    }
+    if (_directNeedsTap) {
+      setState(() => _error = 'Tap "Pay the store directly" to confirm paying the store yourself.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final r = await widget.repository.createStoreOrder(
+      storeId: widget.storeId,
+      items: [
+        for (final i in widget.items)
+          {'listing_id': i.listingId, 'quantity': i.quantity}
+      ],
+      fulfilment: _method,
+      deliveryAddress: _method == 'delivery' ? _addressCtrl.text.trim() : null,
+      contactPhone: _phoneCtrl.text.trim(),
+      note: _noteCtrl.text.trim(),
+      paymentArrangement:
+          safeEscrow ? 'independent_escrow' : 'direct_to_seller',
+      paymentProviderId: safeEscrow ? _providerId : null,
+      idempotencyKey: _idempotencyKey,
+    );
+    if (!mounted) return;
+    switch (r) {
+      case Success<StoreOrder>():
+        widget.onSubmitted();
+      case Failure(:final message):
+        setState(() {
+          _busy = false;
+          _error = message;
+        });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
         child: ListView(
           key: const Key('checkout-sheet'),
           shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
           children: [
             Center(
               child: Container(width: 40, height: 4, decoration: BoxDecoration(
                   color: BrokaColors.border, borderRadius: BorderRadius.circular(2))),
             ),
             const SizedBox(height: 16),
-            Text('Your items · ${widget.storeName}', maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: BrokaColors.textHigh, fontSize: 19,
-                    fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
+            Text('Order from ${widget.storeName}', maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: BrokaColors.textHigh, fontSize: 19, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            const Text('Sent as a summary card in your chat. The store accepts or declines; you pay after they accept.',
+                style: TextStyle(color: BrokaColors.textMid, fontSize: 12.5, height: 1.4)),
+            const SizedBox(height: 14),
+            Wrap(spacing: 8, children: [
+              ChoiceChip(
+                key: const Key('checkout-fulfilment-delivery'),
+                label: const Text('Delivery'),
+                selected: _method == 'delivery',
+                onSelected: (_) => setState(() => _method = 'delivery'),
+              ),
+              ChoiceChip(
+                key: const Key('checkout-fulfilment-collection'),
+                label: const Text('Collect from store'),
+                selected: _method == 'collection',
+                onSelected: (_) => setState(() => _method = 'collection'),
+              ),
+            ]),
+            if (_method == 'delivery') ...[
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('checkout-address'),
+                controller: _addressCtrl,
+                maxLength: 300,
+                style: const TextStyle(color: BrokaColors.textHigh),
+                decoration: const InputDecoration(labelText: 'Delivery address', hintText: 'Area, building or landmark', counterText: ''),
+              ),
+            ],
+            TextField(
+              key: const Key('checkout-phone'),
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              maxLength: 24,
+              style: const TextStyle(color: BrokaColors.textHigh),
+              decoration: const InputDecoration(labelText: 'Phone for the store (optional)', counterText: ''),
+            ),
+            TextField(
+              key: const Key('checkout-note'),
+              controller: _noteCtrl,
+              maxLength: 500,
+              style: const TextStyle(color: BrokaColors.textHigh),
+              decoration: const InputDecoration(labelText: 'Note (size, colour, time - optional)', counterText: ''),
+            ),
+            const SizedBox(height: 10),
+            if (paymentsShown) ...[
+              const Text('Preferred payment once accepted',
+                  style: TextStyle(
+                      color: BrokaColors.textHigh,
+                      fontWeight: FontWeight.w700)),
+              Column(children: [
+                RadioListTile<String>(
+                  key: const Key('checkout-pay-escrow'),
+                  value: 'independent_escrow',
+                  groupValue: _arrangement,
+                  onChanged: (_providersLoading || _providers.isEmpty)
+                      ? null
+                      : (v) => setState(() {
+                            _userPickedArrangement = true;
+                            _arrangement = v ?? 'independent_escrow';
+                            if (_providerId.isEmpty) {
+                              _providerId = _providers.first.id;
+                            }
+                          }),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Escrow (recommended)',
+                      style:
+                          TextStyle(color: BrokaColors.textHigh, fontSize: 14)),
+                  subtitle: const Text(
+                      "Pay on an independent service's official site after Accept",
+                      style: TextStyle(
+                          color: BrokaColors.textMid, fontSize: 11.5)),
+                ),
+                // RadioListTile does not fire onChanged when its value is
+                // already selected, so listen for the tap itself: tapping
+                // direct during provider load must lock that choice.
+                Listener(
+                  onPointerDown: (_) => setState(() => _userPickedArrangement = true),
+                  child: RadioListTile<String>(
+                    key: const Key('checkout-pay-direct'),
+                    value: 'direct_to_seller',
+                    groupValue: _arrangement,
+                    onChanged: (v) => setState(() {
+                      _userPickedArrangement = true;
+                      _arrangement = v ?? 'direct_to_seller';
+                    }),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Pay the store directly',
+                        style: TextStyle(
+                            color: BrokaColors.textHigh, fontSize: 14)),
+                  ),
+                ),
+              ]),
+              if (_providersLoading)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    'Checking escrow providers… Order sending unlocks once this finishes (or you can choose direct payment).',
+                    key: Key('checkout-providers-loading'),
+                    style: TextStyle(color: BrokaColors.textMid, fontSize: 12),
+                  ),
+                )
+              else if (_providers.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    _userPickedArrangement
+                        ? 'Independent escrow is temporarily unavailable right now. You are paying the store directly.'
+                        : 'Independent escrow is temporarily unavailable right now. Tap "Pay the store directly" to continue without escrow.',
+                    key: const Key('checkout-escrow-unavailable'),
+                    style: const TextStyle(color: BrokaColors.textMid, fontSize: 12),
+                  ),
+                ),
+              if (_arrangement == 'independent_escrow' &&
+                  _providers.isNotEmpty &&
+                  !_providersLoading)
+                DropdownButtonFormField<String>(
+                  key: const Key('checkout-provider'),
+                  value: _providerId,
+                  decoration:
+                      const InputDecoration(labelText: 'Escrow service'),
+                  items: [
+                    for (final p in _providers)
+                      DropdownMenuItem(
+                          value: p.id, child: Text('${p.name} (${p.domain})')),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => _providerId = v ?? _providerId),
+                ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, key: const Key('checkout-error'), style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 12.5)),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const Key('checkout-submit'),
+                onPressed: _canSubmit ? _submit : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: BrokaColors.neonPurple,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: Text(
+                    _busy
+                        ? 'Sending…'
+                        : (_optionsLoading ? 'Checking payment options…' : 'Send order request'),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+              ),
+            ),
+            const SizedBox(height: 8),
             Text(
               paymentsShown
-                  ? 'Each product has its own deal room: agree it with the store there, then '
-                    'pay through an escrow service - Zeno walks you through it - or pay the '
-                    'store directly once you have seen it.'
-                  : 'Each product has its own deal room: agree it with the store there, then '
-                    'pay the store directly once you have seen it.',
-              style: const TextStyle(color: BrokaColors.textMid, fontSize: 13, height: 1.4)),
-            const SizedBox(height: 14),
-            for (final item in widget.items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(width: 48, height: 48, child: CartThumb(item: item)),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: BrokaColors.textHigh,
-                              fontWeight: FontWeight.w700)),
-                      Text('${item.quantity} × ${_price(item)}', maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: BrokaColors.textMid, fontSize: 12.5)),
-                    ]),
-                  ),
-                  const SizedBox(width: 8),
-                  _opened.contains(item.listingId)
-                      ? const Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(Icons.check_circle_rounded, color: BrokaColors.success, size: 18),
-                          SizedBox(width: 4),
-                          Text('Opened', style: TextStyle(color: BrokaColors.success,
-                              fontWeight: FontWeight.w700, fontSize: 12.5)),
-                        ])
-                      : FilledButton(
-                          key: Key('checkout-pay-${item.listingId}'),
-                          onPressed: () {
-                            setState(() => _opened.add(item.listingId));
-                            widget.onPay(item);
-                          },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: BrokaColors.gold,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10)),
-                          ),
-                          child: const Text('Open deal'),
-                        ),
-                ]),
-              ),
+                  ? 'Nothing is paid now. Once the store accepts an escrow order, your payment window is 24 hours by default (the store can grant extra 24-hour extensions, and stock stays reserved through a grace period). BROKA never holds your money.'
+                  : 'Nothing is paid now. You pay the store directly once they accept - never a deposit to hold an item.',
+              style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5, height: 1.35),
+            ),
           ],
         ),
       ),

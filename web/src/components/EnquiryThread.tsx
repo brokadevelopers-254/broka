@@ -37,9 +37,11 @@ import {
   type Side,
   type ThreadMessage,
 } from '@/lib/messages'
-import { orderPath, sellerOrderPath } from '@/lib/orders'
+import { orderPath, type Order, sellerOrderPath } from '@/lib/orders'
 import { refreshSession, useSession } from '@/lib/session-client'
 import { newKey, webFetch } from '@/lib/web-api'
+
+import { cardsFrom } from '@/lib/thread-shape'
 
 import { Icon } from './Icon'
 import { MessageComposer } from './MessageComposer'
@@ -103,7 +105,13 @@ function sameThread(a: ThreadMessage[] | null, b: ThreadMessage[]): boolean {
   if (!a || a.length !== b.length) return false
   return a.every((m, i) => {
     const n = b[i]!
-    return m.id === n.id && m.content === n.content && m.kind === n.kind && m.created_at === n.created_at
+    return (
+      m.id === n.id &&
+      m.content === n.content &&
+      m.kind === n.kind &&
+      m.created_at === n.created_at &&
+      (m.store_order_id ?? null) === (n.store_order_id ?? null)
+    )
   })
 }
 
@@ -125,6 +133,17 @@ function shownMessages(messages: ThreadMessage[] | null, pending: Pending[], me:
     })
   }
   return shown
+}
+
+const ORDER_ACTION_ROUTES: Record<string, string> = {
+  start_preparing: 'preparing',
+  mark_ready: 'ready',
+  mark_delivered: 'delivered',
+  confirm_received: 'received',
+  report_problem: 'problem',
+  reject_proposal: 'reject-proposal',
+  request_payment_extension: 'payment-extension-request',
+  approve_payment_extension: 'payment-extension',
 }
 
 const STARTERS = {
@@ -173,6 +192,7 @@ export function EnquiryThread({
   header,
   onActivity,
   asStore,
+  focusOrderId = null,
 }: {
   storeId: string
   storeName: string
@@ -187,6 +207,8 @@ export function EnquiryThread({
   onActivity?: () => void
   /** The store's owner answering this customer, in the store's workspace. */
   asStore?: StoreSide
+  /** Order card to bring into view when arriving from a link or push alert. */
+  focusOrderId?: string | null
 }) {
   const session = useSession()
   const signedIn = session.status === 'signed_in'
@@ -198,6 +220,7 @@ export function EnquiryThread({
   const [messages, setMessages] = useState<ThreadMessage[] | null>(null)
   // The buyer's orders with the store, step by step, between the messages.
   const [steps, setSteps] = useState<OrderStep[]>([])
+  const [cards, setCards] = useState<Record<string, Order>>({})
   const [loadError, setLoadError] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending[]>([])
   const draftAt = draftKey(storeId, listingId, asStore?.buyerId)
@@ -222,6 +245,7 @@ export function EnquiryThread({
   // How to scroll once the next newest message is drawn: straight there
   // when the thread first opens, smoothly after the buyer sends.
   const follow = useRef<ScrollBehavior | null>('auto')
+  const focusedOrder = useRef<string | null>(null)
   const activity = useRef(onActivity)
   useEffect(() => {
     activity.current = onActivity
@@ -255,12 +279,14 @@ export function EnquiryThread({
     try {
       do {
         readAgain.current = false
-        const r = await webFetch<{ messages: ThreadMessage[]; steps?: OrderStep[] }>(api.thread)
+        const r = await webFetch<{ messages: ThreadMessage[]; steps?: OrderStep[]; cards?: Record<string, Order> }>(api.thread)
         lastRead.current = Date.now()
         if (r.ok) {
           const next = Array.isArray(r.data.messages) ? r.data.messages : []
           setLoadError(null)
           setMessages((prev) => (sameThread(prev, next) ? prev : next))
+          const nextCards = cardsFrom(r.data.cards)
+          if (Object.keys(nextCards).length) setCards((prev) => ({ ...prev, ...nextCards }))
           // A renewed session leaves the steps for the next read: keep the
           // ones on screen rather than blink them away.
           if (Array.isArray(r.data.steps)) {
@@ -375,6 +401,7 @@ export function EnquiryThread({
   // A new newest message: follow it, or - reading further up - say so.
   useEffect(() => {
     if (!lastKey || lastKey === latestKey.current) return
+    if (focusOrderId && focusedOrder.current !== focusOrderId) return
     const first = latestKey.current === null
     latestKey.current = lastKey
     const behavior = follow.current
@@ -387,7 +414,36 @@ export function EnquiryThread({
     // The flag follows the scroll position, which only the browser knows.
     const t = setTimeout(() => setUnseen(true), 0)
     return () => clearTimeout(t)
-  }, [lastKey, lastRole, them, scrollToLatest])
+  }, [lastKey, lastRole, them, scrollToLatest, focusOrderId])
+
+  // Opened from a notification or link about one order: jump straight to
+  // that card instead of the bottom of the thread.
+  useEffect(() => {
+    if (!focusOrderId || messages === null || focusedOrder.current === focusOrderId) return
+    const el = document.getElementById(`order-card-${focusOrderId}`)
+    if (!el) return
+    focusedOrder.current = focusOrderId
+    nearLatest.current = false
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', behavior: 'auto' })
+  }, [focusOrderId, messages, cards])
+
+  const handleOrderAction = useCallback(
+    async (orderId: string, action: string, body?: Record<string, unknown>) => {
+      const seg = ORDER_ACTION_ROUTES[action] ?? action
+      const base = asStore ? '/api/stores/seller/orders' : '/api/stores/orders'
+      const r = await webFetch<Order>(`${base}/${encodeURIComponent(orderId)}/${seg}`, {
+        method: 'POST',
+        body: body ?? {},
+      })
+      if (!r.ok) {
+        if (r.status === 401) void refreshSession()
+        throw new Error(r.error?.message || "Couldn't update the order just now.")
+      }
+      if (r.data && typeof r.data.id === 'string') setCards((prev) => ({ ...prev, [orderId]: r.data }))
+      activity.current?.()
+    },
+    [asStore],
+  )
 
   const deliver = useCallback(
     async (id: string, content: string) => {
@@ -565,6 +621,10 @@ export function EnquiryThread({
             onRetry={retry}
             onEdit={edit}
             me={me}
+            cards={cards}
+            onOrderAction={handleOrderAction}
+            focusOrderId={focusOrderId}
+            orderHref={(id) => (asStore ? sellerOrderPath(id) : orderPath(id))}
           />
         )}
         {messages !== null && loadError && (

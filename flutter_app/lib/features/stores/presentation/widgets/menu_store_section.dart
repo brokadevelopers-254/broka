@@ -20,6 +20,8 @@
 // forceRefresh, for a pull). Otherwise it shows the store saved on the
 // phone at once and asks the server only when that copy is out of date -
 // past CachePolicies.storeSummary, or changed in the app (DataChanges).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/cache/data_changes.dart';
@@ -75,6 +77,8 @@ class _MenuStoreSectionState extends State<MenuStoreSection> {
   StoreStats? _stats;
   bool _hasDraft = false;
   LaunchOffer? _storeOffer;
+  int _awaitingReply = 0;
+  Timer? _awaitingTimer;
 
   /// Something (saved or fetched) is on screen: a failed refresh keeps it
   /// and says so, instead of replacing it with an error.
@@ -88,6 +92,22 @@ class _MenuStoreSectionState extends State<MenuStoreSection> {
     super.initState();
     _load(force: widget.forceRefresh);
     _loadOffer();
+    _awaitingTimer = Timer.periodic(const Duration(seconds: 30), (_) => _loadAwaiting());
+  }
+
+  @override
+  void dispose() {
+    _awaitingTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadAwaiting() async {
+    final store = _store;
+    if (store == null || !mounted) return;
+    final count = await _repo.getUnattendedOrderCount(store.id);
+    if (mounted && _store?.id == store.id) {
+      setState(() => _awaitingReply = count);
+    }
   }
 
   (int, int) _revisions() => (
@@ -153,6 +173,7 @@ class _MenuStoreSectionState extends State<MenuStoreSection> {
     }
     final store = _store;
     if (store == null) return;
+    unawaited(_loadAwaiting());
     // After the card is up: the numbers are a detail, not a reason to keep
     // the whole section on a spinner.
     if (!force) {
@@ -181,9 +202,11 @@ class _MenuStoreSectionState extends State<MenuStoreSection> {
   Future<void> _manage() async {
     final before = _revisions();
     await Navigator.pushNamed(context, '/store-manage');
+    if (!mounted) return;
+    unawaited(_loadAwaiting());
     // Reloaded only when something changed in there; the saved copy was
     // marked out of date by the change itself.
-    if (mounted && _revisions() != before) _load();
+    if (_revisions() != before) _load();
   }
 
   Future<void> _preview(Store store) => visitStoreWebsite(context, store);
@@ -228,6 +251,7 @@ class _MenuStoreSectionState extends State<MenuStoreSection> {
       onPreview: () => _preview(store),
       onShare: () => _share(store, ShareDestination.more),
       onCopyLink: () => _share(store, ShareDestination.copy),
+      awaitingReply: _awaitingReply,
     );
     if (!_stale) return card;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -252,10 +276,12 @@ class _StoreCard extends StatelessWidget {
     required this.onPreview,
     required this.onShare,
     required this.onCopyLink,
+    this.awaitingReply = 0,
   });
 
   final Store store;
   final StoreStats? stats;
+  final int awaitingReply;
   final VoidCallback onManage;
   final VoidCallback onPreview;
   final VoidCallback onShare;
@@ -307,6 +333,29 @@ class _StoreCard extends StatelessWidget {
                 label: 'Shares · 7 days',
               ),
             ]),
+            if (awaitingReply > 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: BrokaColors.danger.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: BrokaColors.danger.withOpacity(0.45)),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.notifications_active_rounded, color: Color(0xFFFCA5A5), size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      awaitingReply == 1
+                          ? '1 order request is waiting for your reply'
+                          : '$awaitingReply order requests are waiting for your reply',
+                      style: const TextStyle(color: Color(0xFFFFE4E6), fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ]),
+              ),
+            ],
             const SizedBox(height: 12),
             Row(children: [
               Expanded(
@@ -316,14 +365,27 @@ class _StoreCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   colors: const [BrokaColors.neonPurple, BrokaColors.neonBlue],
                   onPressed: onManage,
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.dashboard_customize_outlined, color: Colors.white, size: 18),
-                    SizedBox(width: 8),
-                    Flexible(
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.dashboard_customize_outlined, color: Colors.white, size: 18),
+                    const SizedBox(width: 8),
+                    const Flexible(
                       child: Text('Manage store', maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800,
                               fontSize: 14.5)),
                     ),
+                    if (awaitingReply > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        key: const Key('menu-store-awaiting-badge'),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: BrokaColors.danger,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(awaitingReply > 99 ? '99+' : '$awaitingReply',
+                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900)),
+                      ),
+                    ],
                   ]),
                 ),
               ),

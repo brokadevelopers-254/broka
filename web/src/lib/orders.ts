@@ -60,6 +60,37 @@ export interface PaymentReport {
   verified: false
 }
 
+export interface PaymentDeadline {
+  state:
+    | 'counting_down'
+    | 'deadline_passed'
+    | 'external_payment_pending'
+    | 'escrow_release_reported'
+    | 'not_started'
+    | 'not_applicable'
+  label: string
+  deadline_at: string | null
+  deadline_passed_at: string | null
+  resolution_until: string | null
+  active_target_at: string | null
+  seconds_remaining: number | null
+  /** Formatted by the backend (e.g. "23h 59m left") - web never computes a timer locally. */
+  remaining_text: string | null
+  in_resolution: boolean
+  external_confirmation_pending: boolean
+  escrow_initiated_reported_at: string | null
+  extension_count: number
+  max_extensions: number
+  extensions_remaining: number
+  extension_minutes: number
+  extension_duration_label: string
+  initial_window_minutes: number
+  resolution_minutes: number
+  resolution_duration_label: string
+  initial_window_label: string
+  extension_requested_at: string | null
+}
+
 export interface OrderPayment {
   arrangement: 'direct_to_seller' | 'independent_escrow' | null
   arrangement_label: string | null
@@ -76,6 +107,8 @@ export interface OrderPayment {
   can_choose: boolean
   allowed_reports: string[]
   notice: string
+  /** Present on newer backends; components must render it verbatim when present. */
+  deadline?: PaymentDeadline | null
 }
 
 export interface OrderEvent {
@@ -119,6 +152,7 @@ export interface Order {
   buyer_note: string | null
   seller_note: string | null
   decline_reason: string | null
+  decline_reason_code?: string | null
   cancel_reason: string | null
   cancelled_by: string | null
   problem: { note: string | null; reported_at: string | null } | null
@@ -126,6 +160,7 @@ export interface Order {
   expires_at: string | null
   expires_in_seconds: number | null
   expiry_stage: 'seller_response' | 'buyer_confirmation' | null
+  chat_url?: string | null
   allowed_actions: string[]
   payment: OrderPayment
   events: OrderEvent[]
@@ -157,6 +192,9 @@ export interface OrderSummary {
   created_at: string | null
   updated_at: string | null
   expires_at: string | null
+  payment_deadline_state?: string | null
+  payment_deadline_at?: string | null
+  payment_deadline_label?: string | null
   store: { id: string; name: string | null; slug: string | null }
   /** The store's view only. */
   buyer_name?: string | null
@@ -237,10 +275,11 @@ export const orderPath = (id: string) => `/store/orders/${encodeURIComponent(id)
  *  (backend stores/naming.py), so no store can own these addresses. */
 export const sellerPath = '/store/seller'
 export const sellerOrderPath = (id: string) => `${sellerPath}/orders/${encodeURIComponent(id)}`
-export const sellerMessagesPath = (conversation?: { storeId: string; buyerId: string; listingId?: string | null }) => {
+export const sellerMessagesPath = (conversation?: { storeId: string; buyerId: string; listingId?: string | null; orderId?: string | null }) => {
   if (!conversation) return `${sellerPath}/messages`
   const q = new URLSearchParams({ store: conversation.storeId, buyer: conversation.buyerId })
   if (conversation.listingId) q.set('product', conversation.listingId)
+  if (conversation.orderId) q.set('order', conversation.orderId)
   return `${sellerPath}/messages?${q}`
 }
 

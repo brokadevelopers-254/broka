@@ -32,7 +32,7 @@ import { SellerThreadList, useStoreThreads } from './SellerThreads'
 import { SignInPanel } from './SignInPanel'
 import { StoreAvatar } from './StoreAvatar'
 
-export function SellerMessages({ store, buyer, product }: { store?: string; buyer?: string; product?: string }) {
+export function SellerMessages({ store, buyer, product, order }: { store?: string; buyer?: string; product?: string; order?: string }) {
   const session = useSession()
   const summary = useNotificationSummary()
   const wide = useWide()
@@ -111,6 +111,7 @@ export function SellerMessages({ store, buyer, product }: { store?: string; buye
               listingId={product}
               productName={active?.listing_name ?? undefined}
               asStore={{ buyerId: buyer!, buyerName }}
+              focusOrderId={order}
               onActivity={() => setVersion((v) => v + 1)}
               header={
                 <div className={messaging.chatTop}>

@@ -78,6 +78,8 @@ class StoreOrder(Base):
     fulfilment_note = sa.Column(sa.String(300), nullable=True)
     dispatch_note = sa.Column(sa.String(300), nullable=True)
     decline_reason = sa.Column(sa.String(300), nullable=True)
+    # Preset code (out_of_stock | delivery_unavailable | other): safe for SMS/push.
+    decline_reason_code = sa.Column(sa.String(32), nullable=True)
     cancel_reason = sa.Column(sa.String(300), nullable=True)
     cancelled_by = sa.Column(sa.String(16), nullable=True)
     problem_note = sa.Column(sa.String(500), nullable=True)
@@ -106,8 +108,30 @@ class StoreOrder(Base):
     updated_at = sa.Column(sa.DateTime, nullable=False, default=datetime.utcnow)
     # The deadline of an expirable status (lifecycle.EXPIRABLE): the store's
     # reply, or the buyer's confirmation while stock is reserved. NULL once
-    # neither applies.
+    # neither applies. Payment initiation never uses this column: a payment
+    # deadline manages expectations and passes through resolution first.
     expires_at = sa.Column(sa.DateTime, nullable=True, index=True)
+
+    # Independent-escrow payment-initiation clock (schema rev 29). Only ever
+    # set on `independent_escrow` orders once the store has accepted (status
+    # confirmed) - never at submit and never for direct_to_seller.
+    #   payment_deadline_at          current initiation deadline (NULL = none
+    #                                running: not started, stopped or cleared)
+    #   payment_deadline_passed_at   original missed deadline when the order
+    #                                entered its grace/resolution window
+    #   payment_resolution_until     end of the resolution window; final expiry
+    #                                may only happen after this instant
+    #   payment_extension_count      approved seller extensions so far
+    #   payment_extension_requested_at  buyer's latest request for more time
+    #   escrow_initiated_reported_at buyer reported starting external escrow:
+    #                                stops the timer permanently (not proof of
+    #                                payment - BROKA never verifies money)
+    payment_deadline_at = sa.Column(sa.DateTime, nullable=True, index=True)
+    payment_deadline_passed_at = sa.Column(sa.DateTime, nullable=True)
+    payment_resolution_until = sa.Column(sa.DateTime, nullable=True, index=True)
+    payment_extension_count = sa.Column(sa.Integer, nullable=False, default=0, server_default="0")
+    payment_extension_requested_at = sa.Column(sa.DateTime, nullable=True)
+    escrow_initiated_reported_at = sa.Column(sa.DateTime, nullable=True)
     seller_responded_at = sa.Column(sa.DateTime, nullable=True)
     buyer_confirmed_at = sa.Column(sa.DateTime, nullable=True)
     handed_over_at = sa.Column(sa.DateTime, nullable=True)

@@ -6,8 +6,9 @@
 import type { NextRequest } from 'next/server'
 
 import type { OrderStep } from '@/lib/messages'
+import type { Order } from '@/lib/orders'
 import { callApi, respond, safeId } from '@/lib/session'
-import { stepsFrom, threadFrom } from '@/lib/thread-shape'
+import { cardsFrom, stepsFrom, threadFrom } from '@/lib/thread-shape'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,9 +26,13 @@ export async function GET(req: NextRequest) {
   }
   const history = await callApi(req, `/negotiate/store/${store}/history?${q}`)
   let steps: OrderStep[] = []
+  let cards: Record<string, Order> = {}
   if (history.status === 200 && history.cookies.length === 0) {
-    const timeline = await callApi(req, `/orders/timeline?${new URLSearchParams({ store_id: store, buyer_id: buyer })}`)
-    if (timeline.status === 200) steps = stepsFrom(timeline.data)
+    const timeline = await callApi(req, `/orders/timeline?${new URLSearchParams({ store_id: store, buyer_id: buyer, cards: 'true' })}`)
+    if (timeline.status === 200) {
+      steps = stepsFrom(timeline.data)
+      cards = cardsFrom((timeline.data as { cards?: unknown } | null)?.cards)
+    }
   }
-  return respond(history, (data) => ({ ...threadFrom(data, 'seller'), steps }))
+  return respond(history, (data) => ({ ...threadFrom(data, 'seller'), steps, cards }))
 }

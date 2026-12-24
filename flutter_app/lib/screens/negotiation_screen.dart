@@ -25,6 +25,9 @@ import '../main.dart';
 import '../services/api_service.dart';
 import '../services/call_dock.dart';
 import '../core/utils/result.dart';
+import '../features/stores/data/repositories/stores_repository.dart';
+import '../features/stores/domain/models/store_order.dart';
+import '../features/stores/presentation/widgets/order_request_chat_card.dart';
 import '../features/escrow/presentation/escrow_actions.dart';
 import '../features/reviews/data/repositories/reviews_repository.dart';
 import '../features/reviews/domain/models/review.dart';
@@ -98,6 +101,8 @@ class ChatMessage {
   /// chat draws an album's photos in one frame, as WhatsApp does; photos
   /// from before albums are grouped by time instead (groupPhotoAlbums).
   final String? albumId;
+  /// Set on 'order_request' summary messages: the live order to draw as a card.
+  final String? storeOrderId;
 
   const ChatMessage({
     required this.role,
@@ -119,6 +124,7 @@ class ChatMessage {
     this.fileSize,
     this.fileMime,
     this.albumId,
+    this.storeOrderId,
     String? id,
   }) : id = id ?? '';
 
@@ -143,6 +149,7 @@ class ChatMessage {
     fileSize:     (j['file_size'] as num?)?.toInt(),
     fileMime:     j['file_mime'] as String?,
     albumId:      j['album_id'] as String?,
+    storeOrderId: j['store_order_id'] as String?,
     editedAt:     (j['edited_at'] is String && (j['edited_at'] as String).isNotEmpty)
         ? DateTime.tryParse(j['edited_at'] as String)
         : null,
@@ -174,6 +181,7 @@ class ChatMessage {
     fileSize:     m.fileSize,
     fileMime:     m.fileMime,
     albumId:      m.albumId,
+    storeOrderId: m.storeOrderId,
   );
 
   ChatMessage withFailed(bool value) => ChatMessage(
@@ -184,6 +192,7 @@ class ChatMessage {
     replyToMessageId: replyToMessageId, replyPreview: replyPreview,
     fileName: fileName, fileSize: fileSize, fileMime: fileMime,
     albumId: albumId,
+    storeOrderId: storeOrderId,
   );
 
   /// The same message in [value]'s album - the server's copy of a photo
@@ -197,6 +206,7 @@ class ChatMessage {
     replyToMessageId: replyToMessageId, replyPreview: replyPreview,
     fileName: fileName, fileSize: fileSize, fileMime: fileMime,
     albumId: value,
+    storeOrderId: storeOrderId,
   );
 
   Map<String, dynamic> toJson() => {
@@ -218,6 +228,7 @@ class ChatMessage {
     if (fileSize != null) 'file_size': fileSize,
     if (fileMime != null) 'file_mime': fileMime,
     if (albumId != null) 'album_id': albumId,
+    if (storeOrderId != null) 'store_order_id': storeOrderId,
     if (failed) 'failed': true,
   };
 
@@ -609,10 +620,13 @@ int directChatPollTicksBetween(int quietPolls) {
 }
 
 class NegotiationScreen extends StatefulWidget {
-  const NegotiationScreen({super.key, this.animateBackground = true});
+  const NegotiationScreen({super.key, this.animateBackground = true, this.storesRepo});
 
   /// False renders the constellation as one still frame - for tests.
   final bool animateBackground;
+
+  /// Store orders repository for order cards in the chat; tests may pass one.
+  final StoresRepository? storesRepo;
 
   /// Opens the chat's socket. A test stands in one that never leaves the
   /// process (test/support/fake_voice.dart's FakeSocket), to drop it and
@@ -753,6 +767,10 @@ class _NegotiationScreenState extends State<NegotiationScreen>
   // heights. Lazily created in the builder; stale ids are dropped when the
   // thread scope changes, and all keys die with the screen.
   final Map<String, GlobalKey> _bubbleKeys = {};
+  final Map<String, StoreOrder> _orderCards = {};
+  final Set<String> _orderCardBusy = {};
+  final Map<String, String> _orderCardErrors = {};
+  Timer? _orderCardTimer;
   // Message id -> the id of the first message of the row it is drawn in:
   // a photo in an album is drawn in its first photo's row, under that
   // photo's key. Rebuilt with the list; a key is never shared by two rows.
@@ -950,6 +968,7 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     _loadCachedMessages();
     unawaited(_restoreMediaOutbox());
     _loadHistory();
+    _ensureOrderCardTimer();
     _connectWebSocket();
     // While this conversation is open, what the offline sync brings for it
     // comes here - this screen owns its cache and rewrites it from what it
@@ -1517,6 +1536,12 @@ class _NegotiationScreenState extends State<NegotiationScreen>
       case 'receipt':
         _applyReceipt(data);
         return;
+      case 'order_card':
+        final cardOrderId = data['store_order_id'] as String?;
+        if (cardOrderId != null && cardOrderId.isNotEmpty) {
+          unawaited(_refreshSingleOrderCard(cardOrderId));
+        }
+        return;
       case 'message_edited':
         _applyMessageChange(data, deleted: false);
         return;
@@ -1540,6 +1565,7 @@ class _NegotiationScreenState extends State<NegotiationScreen>
         if (!_absorb(cm)) return;
         if (cm.role != _role) _handleRemoteTyping(false);
         setState(() {});
+        if (cm.msgType == 'order_request') unawaited(_loadOrderCards());
         _scrollDown();
         unawaited(_cacheMessages());
         if (cm.role != _role) {
@@ -2081,6 +2107,7 @@ class _NegotiationScreenState extends State<NegotiationScreen>
       _scrollToLatestAfterLayout();
       unawaited(_cacheMessages());
       unawaited(_syncReadState());
+      unawaited(_loadOrderCards());
       // History proved the server reachable: flush anything still unsent.
       _flushFailed();
     } catch (_) {
@@ -2128,7 +2155,98 @@ class _NegotiationScreenState extends State<NegotiationScreen>
       _scrollDown();
       unawaited(_cacheMessages());
       if (inbound) unawaited(_syncReadState());
+      if (_messages.any((m) => m.msgType == 'order_request')) unawaited(_loadOrderCards());
     } catch (_) {}
+  }
+
+  StoresRepository get _storesRepo => widget.storesRepo ?? storesRepository;
+
+  void _ensureOrderCardTimer() {
+    _orderCardTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      if (_orderCards.isNotEmpty || _messages.any((m) => m.msgType == 'order_request')) {
+        unawaited(_loadOrderCards(refreshAll: true));
+      }
+    });
+  }
+
+  /// Reads live order state for the order_request summary bubbles (newest
+  /// 20) in ONE batched POST /orders/chat-cards call and updates them in
+  /// place (no per-card GET N+1).
+  Future<void> _loadOrderCards({bool refreshAll = false}) async {
+    final ids = <String>{};
+    for (final m in _messages) {
+      if (m.msgType == 'order_request' && (m.storeOrderId?.isNotEmpty ?? false)) {
+        ids.add(m.storeOrderId!);
+      }
+    }
+    if (ids.isEmpty || !mounted) return;
+    final todo = ids.toList().reversed.take(20).where((id) => refreshAll || !_orderCards.containsKey(id)).toList();
+    if (todo.isEmpty) return;
+    final r = await _storesRepo.getOrderChatCards(todo);
+    if (!mounted) return;
+    if (r case Success<Map<String, StoreOrder>>(:final data)) {
+      if (data.isNotEmpty) {
+        setState(() => _orderCards.addAll(data));
+      }
+    }
+  }
+
+  Future<void> _runOrderCardAction(String orderId, String action, Map<String, dynamic> body) async {
+    if (_orderCardBusy.contains(orderId)) return;
+    setState(() {
+      _orderCardBusy.add(orderId);
+      _orderCardErrors.remove(orderId);
+    });
+    final Result<StoreOrder> result = switch (action) {
+      'accept' => await _storesRepo.acceptOrder(orderId,
+          deliveryFeeMinor: (body['delivery_fee_minor'] as num?)?.toInt(),
+          confirmImmediately: body['confirm_immediately'] == true),
+      'decline' => await _storesRepo.declineOrder(orderId, body['reason'] as String? ?? '',
+          reasonCode: body['reason_code'] as String?),
+      'start_preparing' => await _storesRepo.startPreparingOrder(orderId),
+      'mark_ready' => await _storesRepo.markOrderReady(orderId),
+      'dispatch' => await _storesRepo.dispatchOrder(orderId),
+      'mark_delivered' => await _storesRepo.markOrderDelivered(orderId),
+      'cancel' => await _storesRepo.cancelOrder(orderId, reason: body['reason'] as String?),
+      'confirm' => await _storesRepo.confirmOrder(orderId, (body['revision'] as num?)?.toInt() ?? (_orderCards[orderId]?.revision ?? 0)),
+      'confirm_received' => await _storesRepo.confirmOrderReceived(orderId),
+      'payment-reports' => await _storesRepo.reportOrderPayment(orderId, kind: body['kind'] as String? ?? ''),
+      'approve_payment_extension' => await _storesRepo.approvePaymentExtension(orderId),
+      'request_payment_extension' =>
+        await _storesRepo.requestPaymentExtension(orderId, note: body['note'] as String?),
+      'payment-arrangement' => await _storesRepo.chooseOrderPayment(orderId,
+          arrangement: body['arrangement'] as String? ?? '',
+          providerId: body['provider_id'] as String?),
+      _ => Failure('That action is not available here.'),
+    };
+    if (!mounted) return;
+    setState(() {
+      _orderCardBusy.remove(orderId);
+      switch (result) {
+        case Success<StoreOrder>(:final data):
+          _orderCards[orderId] = data;
+          _orderCardErrors.remove(orderId);
+        case Failure(:final message):
+          _orderCardErrors[orderId] = message;
+      }
+    });
+    if (result is Success<StoreOrder> && action == 'accept') {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Order accepted — the customer can now pay.'),
+        duration: Duration(seconds: 3),
+      ));
+    } else if (result is Failure) {
+      unawaited(_refreshSingleOrderCard(orderId));
+    }
+  }
+
+  Future<void> _refreshSingleOrderCard(String orderId) async {
+    final r = await _storesRepo.getOrderChatCards([orderId]);
+    if (!mounted) return;
+    if (r case Success<Map<String, StoreOrder>>(:final data)) {
+      if (data.isNotEmpty) setState(() => _orderCards.addAll(data));
+    }
   }
 
   // ── Sending ────────────────────────────────────────────────────────────────
@@ -3523,6 +3641,7 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     _composerFocus.dispose();
     _scrollCtrl.dispose();
     _pollTimer?.cancel();
+    _orderCardTimer?.cancel();
     _presenceRefreshTimer?.cancel();
     // Not awaited, so a recorder that throws would otherwise surface as an
     // unhandled error.
@@ -4049,6 +4168,12 @@ class _NegotiationScreenState extends State<NegotiationScreen>
         onLongPress: _onMessageLongPress,
         onQuoteTap: _jumpToReply,
         onOpenFile: _openDocument,
+        orderCard: first.storeOrderId == null ? null : _orderCards[first.storeOrderId],
+        orderCardBusy: first.storeOrderId != null && _orderCardBusy.contains(first.storeOrderId),
+        orderCardError: first.storeOrderId == null ? null : _orderCardErrors[first.storeOrderId],
+        onOrderCardAction: first.storeOrderId == null
+            ? null
+            : (action, body) => _runOrderCardAction(first.storeOrderId!, action, body),
         highlighted: _highlightId != null && row.any((m) => m.id == _highlightId),
         counterpartLastRead: _counterpartLastRead,
         counterpartLastDelivered: _counterpartLastDelivered,
@@ -4295,6 +4420,11 @@ class _ChatBubble extends StatelessWidget {
   /// one frame (groupPhotoAlbums). Null for every other row.
   final List<ChatMessage>? album;
 
+  final StoreOrder? orderCard;
+  final bool orderCardBusy;
+  final String? orderCardError;
+  final Future<void> Function(String action, Map<String, dynamic> body)? onOrderCardAction;
+
   /// Per photo of an [album]: its upload progress, and whether its send is
   /// queued or going.
   final double? Function(ChatMessage)? progressOf;
@@ -4320,6 +4450,10 @@ class _ChatBubble extends StatelessWidget {
     this.album,
     this.progressOf,
     this.inFlightOf,
+    this.orderCard,
+    this.orderCardBusy = false,
+    this.orderCardError,
+    this.onOrderCardAction,
   });
 
   @override
@@ -4339,6 +4473,25 @@ class _ChatBubble extends StatelessWidget {
     // conventions for call history entries.
     if (message.msgType == 'call') {
       return _CallCard(message: message, userRole: userRole, onCallBack: onCallBack);
+    }
+
+    // Order request summary: a live card, not a long-pressable text bubble.
+    if (message.msgType == 'order_request' && onOrderCardAction != null) {
+      final oid = message.storeOrderId;
+      return Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: OrderRequestChatCard(
+          order: orderCard,
+          fallbackText: message.content,
+          busy: orderCardBusy,
+          errorText: orderCardError,
+          highlighted: highlighted,
+          onAction: onOrderCardAction!,
+          onOpenFullOrder: oid == null
+              ? null
+              : () => Navigator.of(context).pushNamed('/store-order', arguments: {'orderId': oid}),
+        ),
+      );
     }
 
     Color roleColor() {

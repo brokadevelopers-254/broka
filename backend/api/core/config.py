@@ -41,6 +41,22 @@ def _on_unless_production(name: str) -> bool:
     return env not in ("production", "prod", "staging")
 
 
+def _bounded_int_env(name: str, default: int, low: int, high: int) -> int:
+    """An integer duration/count from env, clamped to [low, high] and falling
+    back to [default] on a typo rather than crashing boot or silently turning
+    a deadline into 0. Bounds keep a misconfigured deadline from becoming an
+    instant cancellation or an unbounded reservation."""
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("[config] %s=%r is not an integer; using %d", name, raw, default)
+        return default
+    return min(high, max(low, value))
+
+
 def _parse_tiers(raw: str) -> tuple:
     """"50:100,50:80" -> ((50, 100), (50, 80)). A malformed pair is a typo in
     an env var: refusing to start says so, where skipping it would quietly
@@ -850,8 +866,10 @@ class Settings:
     store_orders_enabled: bool = field(
         default_factory=lambda: _on_unless_production("STORE_ORDERS_ENABLED"))
     # How long a store has to answer a new request before it expires.
+    # Four hours, not three days: an order request asks "is it still available?",
+    # and a buyer shops elsewhere long before 72h is up. Env override stays.
     store_order_seller_response_hours: int = field(default_factory=lambda: max(1, int(os.getenv(
-        "STORE_ORDER_SELLER_RESPONSE_HOURS", "72"
+        "STORE_ORDER_SELLER_RESPONSE_HOURS", "4"
     ))))
     # How long the buyer has to confirm the store's offer. Tracked stock
     # the store accepted stays reserved for exactly this long; then the
@@ -865,6 +883,28 @@ class Settings:
     store_order_max_open_per_store: int = field(default_factory=lambda: max(1, int(os.getenv(
         "STORE_ORDER_MAX_OPEN_PER_STORE", "5"
     ))))
+    # Payment-initiation window for independent escrow AFTER the store accepts
+    # (never started at checkout or on direct payment). This is an expectation
+    # setter, not an instant kill switch: when it passes, stock stays reserved
+    # through the resolution window below before a final expiry can release it.
+    # Backward-compatible env name; default 1440 min = 24 hours (was 60).
+    store_order_payment_hold_minutes: int = field(default_factory=lambda: _bounded_int_env(
+        "STORE_ORDER_PAYMENT_HOLD_MINUTES", 1440, 1, 43200
+    ))
+    # Seller-approved extension length (one approval adds this once to the
+    # payment deadline), and how many extensions one order may ever receive.
+    store_order_payment_extension_minutes: int = field(default_factory=lambda: _bounded_int_env(
+        "STORE_ORDER_PAYMENT_EXTENSION_MINUTES", 1440, 1, 43200
+    ))
+    store_order_payment_max_extensions: int = field(default_factory=lambda: _bounded_int_env(
+        "STORE_ORDER_PAYMENT_MAX_EXTENSIONS", 2, 0, 10
+    ))
+    # Extra grace period after a missed payment deadline, during which stock
+    # stays reserved and a seller extension or reported escrow initiation
+    # still saves the order from final expiry. Default 1440 min = 24 hours.
+    store_order_payment_resolution_minutes: int = field(default_factory=lambda: _bounded_int_env(
+        "STORE_ORDER_PAYMENT_RESOLUTION_MINUTES", 1440, 1, 10080
+    ))
 
     # ── Store communications (api/core/notification_outbox.py) ────────────────
     # Orders and store conversations reach people who have no app: texts
@@ -1082,6 +1122,19 @@ def validate_startup() -> None:
       3. Warns about any insecure defaults in development
     """
     s = settings
+
+    # ── Store-order payment deadline policy ─────────────────────────────────
+    # Validated bounds mirror _bounded_int_env: a negative or zero duration
+    # (from a programmatic Settings() override) must never start a zero-length
+    # clock, and extensions must stay within a small finite cap.
+    for label, value, low, high in (
+        ("STORE_ORDER_PAYMENT_HOLD_MINUTES", s.store_order_payment_hold_minutes, 1, 43200),
+        ("STORE_ORDER_PAYMENT_EXTENSION_MINUTES", s.store_order_payment_extension_minutes, 1, 43200),
+        ("STORE_ORDER_PAYMENT_MAX_EXTENSIONS", s.store_order_payment_max_extensions, 0, 10),
+        ("STORE_ORDER_PAYMENT_RESOLUTION_MINUTES", s.store_order_payment_resolution_minutes, 1, 10080),
+    ):
+        if not isinstance(value, int) or not low <= value <= high:
+            raise RuntimeError(f"FATAL: {label} must be an integer between {low} and {high}; got {value!r}")
 
     # ── Check SECRET_KEY ─────────────────────────────────────────────────────
     if s.secret_key in _INSECURE_SECRETS or len(s.secret_key) < 32:

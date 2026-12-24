@@ -354,6 +354,12 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
           yes: 'Yes, I have it',
         )) return;
         await _run(() => _repo.confirmOrderReceived(o.id), 'Order completed.');
+      case StoreOrderAction.approvePaymentExtension:
+        await _run(() => _repo.approvePaymentExtension(o.id),
+            'Payment deadline extended.');
+      case StoreOrderAction.requestPaymentExtension:
+        await _run(() => _repo.requestPaymentExtension(o.id),
+            'Sent a request to the store for more payment time.');
       case StoreOrderAction.reportProblem:
         final note = await _ask(
           icon: Icons.report_problem_rounded,
@@ -621,6 +627,17 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
       );
 
   String? _deadline(StoreOrder o) {
+    final d = o.payment.deadline;
+    if (d.state == 'counting_down') {
+      return '${d.label}${d.remainingText != null ? ' · ${d.remainingText}' : ''}';
+    }
+    if (d.state == 'deadline_passed') {
+      return '${d.label} - stock stays reserved during the grace period'
+          '${d.remainingText != null ? ' (${d.remainingText})' : ''}.';
+    }
+    if (d.state == 'external_payment_pending') {
+      return '${d.label} (not verified by BROKA; timer stopped).';
+    }
     final at = o.expiresAt;
     if (at == null) return null;
     final when = formatOrderWhen(at);
@@ -648,6 +665,8 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
       StoreOrderAction.propose,
       StoreOrderAction.rejectProposal,
       StoreOrderAction.reportProblem,
+      StoreOrderAction.approvePaymentExtension,
+      StoreOrderAction.requestPaymentExtension,
       StoreOrderAction.decline,
       StoreOrderAction.cancel,
     ];
@@ -686,6 +705,10 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
       StoreOrderAction.rejectProposal => 'Reject the changes',
       StoreOrderAction.confirmReceived => 'I received it',
       StoreOrderAction.reportProblem => 'Report a problem',
+      StoreOrderAction.approvePaymentExtension => o.payment.deadline.extensionDurationLabel.isNotEmpty
+          ? 'Extend payment by ${o.payment.deadline.extensionDurationLabel}'
+          : 'Extend payment time',
+      StoreOrderAction.requestPaymentExtension => 'Request more payment time',
     };
     final key = Key('order-action-${action.value}');
     final onPressed = _busy ? null : () => _act(action);

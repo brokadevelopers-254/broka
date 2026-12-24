@@ -42,6 +42,7 @@ export function MessagingWorkspace({
   back,
   ownerPhoto = null,
   responseMinutes = null,
+  focusOrderId = null,
 }: {
   store: ChatStore
   product: ChatProduct | null
@@ -51,6 +52,7 @@ export function MessagingWorkspace({
   ownerPhoto?: string | null
   /** Measured average reply time in minutes, when provided by the API. */
   responseMinutes?: number | null
+  focusOrderId?: string | null
 }) {
   const session = useSession()
   const wide = useWide()
@@ -95,6 +97,7 @@ export function MessagingWorkspace({
           storeName={store.name}
           storeLogo={ownerPhoto ?? store.logo}
           responseMinutes={responseMinutes}
+          focusOrderId={focusOrderId}
           listingId={product?.id}
           productName={product?.name}
           header={<ConversationHeader store={store} product={product} back={back} responseMinutes={responseMinutes} />}

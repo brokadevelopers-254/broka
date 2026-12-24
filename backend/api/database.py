@@ -1078,6 +1078,10 @@ class NegotiationMessage(Base):
     # receipt, reply and unsend). NULL on everything else and on photos
     # from builds before albums, which the app groups by time instead.
     album_id       = Column(String(64), nullable=True)
+    # Order request card in a store conversation (msg_type "order_request"):
+    # plain indexed id to store_orders.id (no hard FK, like reply_to_message_id,
+    # so chat rows never block order cleanup). NULL on every other message.
+    store_order_id = Column(String, nullable=True, index=True)
 
     # (listing_id, buyer_id) is the thread-identity pair filtered on
     # throughout negotiate.py (history, inbox, deal-status) and
@@ -2007,7 +2011,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 29
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2110,6 +2114,16 @@ SCHEMA_REVISIONS = (
     # must not queue a marketing email against a database that cannot say
     # who agreed to one.
     (27, "admin_broadcast_consent"),
+    # Chat-first store orders: NegotiationMessage.store_order_id and
+    # StoreOrder.decline_reason_code (the ALTERs below). Every store thread
+    # history read selects store_order_id, so a replica must not serve history
+    # against a database that does not have the column yet.
+    (28, "chat_first_store_orders"),
+    # Flexible payment deadline lifecycle: StoreOrder's initiation deadline,
+    # resolution window and extension columns (ALTERs below). Order cards
+    # read these columns on every chat view, so a replica must not serve
+    # against a database that has not added them yet.
+    (29, "store_order_payment_deadlines"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2771,6 +2785,21 @@ async def _init_db_impl():
             # Opt-in WhatsApp contact number on the storefront (Store.whatsapp_phone).
             # NULL on existing stores: private until the owner adds it in setup.
             "ALTER TABLE stores ADD COLUMN whatsapp_phone VARCHAR(20)",
+            # Chat-first store orders (rev 28): link an order-request chat
+            # message to its order, and keep a preset decline reason code
+            # whose label is safe to text (free-text notes stay behind sign-in).
+            "ALTER TABLE negotiation_messages ADD COLUMN store_order_id VARCHAR",
+            "ALTER TABLE store_orders ADD COLUMN decline_reason_code VARCHAR(32)",
+            # Flexible payment deadline lifecycle (rev 29). TIMESTAMP works on
+            # both PostgreSQL and SQLite (DATETIME does not exist on Postgres).
+            # Nullable (and count defaulting to 0) so pre-existing orders stay
+            # readable and never gain a retroactive deadline from a migration.
+            "ALTER TABLE store_orders ADD COLUMN payment_deadline_at TIMESTAMP",
+            "ALTER TABLE store_orders ADD COLUMN payment_deadline_passed_at TIMESTAMP",
+            "ALTER TABLE store_orders ADD COLUMN payment_resolution_until TIMESTAMP",
+            "ALTER TABLE store_orders ADD COLUMN payment_extension_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE store_orders ADD COLUMN payment_extension_requested_at TIMESTAMP",
+            "ALTER TABLE store_orders ADD COLUMN escrow_initiated_reported_at TIMESTAMP",
             # Web sign-in codes (OtpPurpose.sign_in). PostgreSQL only.
             _add_enum_value_sql("otppurpose", "sign_in"),
             _add_enum_value_sql("otppurpose", "admin_sender"),
@@ -2965,6 +2994,9 @@ async def _init_db_impl():
             "CREATE INDEX IF NOT EXISTS ix_negotiation_messages_created_at ON negotiation_messages(created_at)",
             "CREATE INDEX IF NOT EXISTS ix_negotiation_messages_listing_buyer ON negotiation_messages(listing_id, buyer_id)",
             "CREATE INDEX IF NOT EXISTS ix_negotiation_messages_store_id ON negotiation_messages(store_id)",
+            "CREATE INDEX IF NOT EXISTS ix_negotiation_messages_store_order_id ON negotiation_messages(store_order_id)",
+            "CREATE INDEX IF NOT EXISTS ix_store_orders_payment_deadline_at ON store_orders(payment_deadline_at)",
+            "CREATE INDEX IF NOT EXISTS ix_store_orders_payment_resolution_until ON store_orders(payment_resolution_until)",
             "CREATE INDEX IF NOT EXISTS ix_negotiation_messages_store_buyer ON negotiation_messages(store_id, buyer_id)",
             "CREATE INDEX IF NOT EXISTS ix_thread_read_state_store_buyer ON thread_read_state(store_id, buyer_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_thread_read_state_store ON thread_read_state(store_id, buyer_id, role)",

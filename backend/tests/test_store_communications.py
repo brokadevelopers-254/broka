@@ -575,7 +575,7 @@ class TestTheBuyerHearsTheStoresAnswer:
         [web] = await _deliveries(order_id=order["id"], recipient_id=buyer["id"], channel="web_push")
         assert web.status == "accepted" and web.provider == "web_push:fcm"
         [shown] = push.to(browser)
-        assert shown["url"] == f"/store/orders/{order['id']}" and order["reference"] in shown["body"]
+        assert shown["url"].endswith(f"/messages?order={order['id']}") and order["reference"] in shown["body"]
         [text_row] = await _deliveries(order_id=order["id"], recipient_id=buyer["id"], channel="sms")
         assert text_row.status == "pending" and text_row.expect_status == "awaiting_buyer_confirmation"
         await sweep_after(2)
@@ -915,7 +915,7 @@ class TestBrowserNotifications:
         [payload] = push.to(browser)
         assert payload["title"] == "New order request"
         assert order["reference"] in payload["body"]
-        assert payload["url"] == f"/store/seller/orders/{order['id']}"
+        assert payload["url"].startswith("/store/seller/messages?") and f"order={order['id']}" in payload["url"]
         assert payload["tag"] == f"order-{order['reference']}"
         words = _words(payload)
         for private in ("Gate code", "4471", "Kilimani", "Amina", "25,000", "KES"):
@@ -1331,8 +1331,10 @@ class TestWorkspaceReads:
         stranger = await _buyer(client, name="Not Them")
         order = await _order(client, buyer, seller, lid)
         ref = order["reference"]
-        assert (await client.get(f"/orders/lookup?reference={ref}", headers=_auth(seller["token"]))).json() == {
+        looked_up = (await client.get(f"/orders/lookup?reference={ref}", headers=_auth(seller["token"]))).json()
+        assert {k: looked_up[k] for k in ("id", "reference", "role")} == {
             "id": order["id"], "reference": ref, "role": "seller"}
+        assert looked_up["chat_url"] and order["id"] in looked_up["chat_url"]
         assert (await client.get(f"/orders/lookup?reference={ref.lower()}",
                                  headers=_auth(buyer["token"]))).json()["role"] == "buyer"
         for who, value in ((stranger, ref), (buyer, "BK-NOTREAL1"), (buyer, "../orders")):

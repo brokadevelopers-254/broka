@@ -48,6 +48,21 @@ enum StorePriceBand {
   final double? max;
 }
 
+/// One independent escrow provider a buyer may pay on the provider's own site.
+class EscrowProviderOption {
+  const EscrowProviderOption({
+    required this.id,
+    required this.name,
+    required this.websiteUrl,
+    required this.domain,
+  });
+
+  final String id;
+  final String name;
+  final String websiteUrl;
+  final String domain;
+}
+
 class StoresRepository {
   final ApiClient _client;
   StoresRepository({ApiClient? client}) : _client = client ?? apiClient;
@@ -883,6 +898,43 @@ class StoresRepository {
       _guard(() async => StoreOrder.fromJson(
           await _client.get('/orders/$orderId') as Map<String, dynamic>));
 
+  /// Live order cards for several chat bubbles in ONE request (POST
+  /// /orders/chat-cards), replacing one GET /orders/{id} per card. Orders
+  /// the caller is not a party to are simply absent from the map.
+  Future<Result<Map<String, StoreOrder>>> getOrderChatCards(List<String> ids) =>
+      _guard(() async {
+        final clean = ids
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toSet()
+            .take(50)
+            .toList();
+        if (clean.isEmpty) return <String, StoreOrder>{};
+        final data = await _client.post('/orders/chat-cards', {'ids': clean});
+        final raw = (data as Map?)?['cards'];
+        final out = <String, StoreOrder>{};
+        if (raw is Map) {
+          for (final entry in raw.entries) {
+            final v = entry.value;
+            if (v is Map) {
+              out['${entry.key}'] = StoreOrder.fromJson(v.cast<String, dynamic>());
+            }
+          }
+        }
+        return out;
+      });
+
+  /// Store owner approves one configured payment-deadline extension.
+  Future<Result<StoreOrder>> approvePaymentExtension(String orderId) =>
+      _orderAction(orderId, StoreOrderAction.approvePaymentExtension);
+
+  /// Buyer asks the store for more payment time (never extends it alone).
+  Future<Result<StoreOrder>> requestPaymentExtension(String orderId,
+          {String? note}) =>
+      _orderAction(orderId, StoreOrderAction.requestPaymentExtension, {
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      });
+
   /// Marks this order's updates read in the caller's own feed. Best-effort.
   Future<Result<int>> markOrderUpdatesRead(String orderId) => _guard(() async {
         final data = await _client
@@ -897,15 +949,19 @@ class StoresRepository {
           '/orders/$orderId/${action.path}', body) as Map<String, dynamic>));
 
   /// Accepts the request as the buyer asked it, optionally with a delivery
-  /// charge (in cents) and handover details. The buyer confirms next.
+  /// charge (in cents) and handover details. With [confirmImmediately] the
+  /// store accepts in one tap: stock is reserved and the buyer pays next,
+  /// skipping the extra buyer-confirmation round trip.
   Future<Result<StoreOrder>> acceptOrder(String orderId,
           {int? deliveryFeeMinor,
           String? sellerNote,
-          String? fulfilmentNote}) =>
+          String? fulfilmentNote,
+          bool confirmImmediately = false}) =>
       _orderAction(orderId, StoreOrderAction.accept, {
         if (deliveryFeeMinor != null) 'delivery_fee_minor': deliveryFeeMinor,
         if (_filled(sellerNote)) 'seller_note': sellerNote!.trim(),
         if (_filled(fulfilmentNote)) 'fulfilment_note': fulfilmentNote!.trim(),
+        if (confirmImmediately) 'confirm_immediately': true,
       });
 
   /// Offers different quantities, prices or handover. Nothing goes ahead
@@ -924,10 +980,94 @@ class StoresRepository {
         if (_filled(sellerNote)) 'seller_note': sellerNote!.trim(),
       });
 
-  /// Declines, with the reason the buyer is shown.
-  Future<Result<StoreOrder>> declineOrder(String orderId, String reason) =>
-      _orderAction(
-          orderId, StoreOrderAction.decline, {'reason': reason.trim()});
+  /// Declines, with the reason the buyer is shown. [reasonCode] is one of
+  /// the server's preset codes (out_of_stock, delivery_unavailable, other);
+  /// the server supplies its own safe label when the note is empty.
+  Future<Result<StoreOrder>> declineOrder(String orderId, String reason,
+          {String? reasonCode}) =>
+      _orderAction(orderId, StoreOrderAction.decline, {
+        if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+        if (_filled(reasonCode)) 'reason_code': reasonCode!.trim(),
+      });
+
+  /// Records the buyer's preferred payment arrangement on an open order.
+  Future<Result<StoreOrder>> chooseOrderPayment(String orderId,
+          {required String arrangement, String? providerId}) =>
+      _guard(() async => StoreOrder.fromJson(
+              await _client.post('/orders/$orderId/payment-arrangement', {
+            'arrangement': arrangement,
+            if (arrangement == 'independent_escrow' && _filled(providerId))
+              'provider_id': providerId!.trim(),
+          }) as Map<String, dynamic>));
+
+  /// How many order requests are still waiting for the store's first reply.
+  /// Returns 0 on a failed read - a badge simply stays quiet rather than
+  /// guess a number.
+  Future<int> getUnattendedOrderCount(String storeId) async {
+    final r = await _guard(() async => (await _client
+            .get('/stores/$storeId/orders/summary') as Map?)?['awaiting_reply']);
+    return switch (r) {
+      Success(:final data) => (data as num?)?.toInt() ?? 0,
+      _ => 0,
+    };
+  }
+
+  /// The listed independent escrow providers, each with a https address on
+  /// its own official domain only (any other entry is left out).
+  Future<List<EscrowProviderOption>> getEscrowProviders() async {
+    final r = await _guard(() async => await _client.get('/escrow-providers'));
+    if (r case Success(:final data)) {
+      final raw = (data as Map?)?['providers'];
+      if (raw is! List) return const [];
+      final out = <EscrowProviderOption>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final id = item['id'];
+        final name = item['name'] ?? item['display_name'];
+        final url = item['website_url'];
+        final domain = item['canonical_domain'];
+        if (id is! String || name is! String || url is! String || domain is! String) continue;
+        final uri = Uri.tryParse(url);
+        if (uri == null || uri.scheme != 'https') continue;
+        final host = uri.host.toLowerCase();
+        final dom = domain.toLowerCase();
+        if (host != dom && host != 'www.$dom') continue;
+        out.add(EscrowProviderOption(id: id, name: name, websiteUrl: url, domain: dom));
+      }
+      return out;
+    }
+    return const [];
+  }
+
+  /// Sends one order for a whole cart into the store's chat thread. The
+  /// server replies with the order summary message it posted there.
+  Future<Result<StoreOrder>> createStoreOrder({
+    required String storeId,
+    required List<Map<String, dynamic>> items,
+    String fulfilment = 'delivery',
+    String? deliveryAddress,
+    String? contactPhone,
+    String? note,
+    String? paymentArrangement,
+    String? paymentProviderId,
+    required String idempotencyKey,
+  }) =>
+      _guard(() async => StoreOrder.fromJson(await _client.post(
+            '/orders',
+            {
+              'store_id': storeId,
+              'items': items,
+              'fulfilment': fulfilment,
+              if (_filled(deliveryAddress)) 'delivery_address': deliveryAddress!.trim(),
+              if (_filled(contactPhone)) 'contact_phone': contactPhone!.trim(),
+              if (_filled(note)) 'note': note!.trim(),
+              if (_filled(paymentArrangement)) 'payment_arrangement': paymentArrangement,
+              if (paymentArrangement == 'independent_escrow' && _filled(paymentProviderId))
+                'payment_provider_id': paymentProviderId!.trim(),
+              'surface': 'app',
+            },
+            headers: {'X-Idempotency-Key': idempotencyKey},
+          ) as Map<String, dynamic>));
 
   /// Cancels: the store must say why; a buyer may.
   Future<Result<StoreOrder>> cancelOrder(String orderId, {String? reason}) =>

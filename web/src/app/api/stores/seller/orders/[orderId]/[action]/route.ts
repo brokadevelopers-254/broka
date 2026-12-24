@@ -20,6 +20,7 @@ const ACTIONS: Record<string, { path: string; shape: Shape }> = {
       delivery_fee_minor: minor(b.delivery_fee_minor),
       seller_note: text(b.seller_note, 500),
       fulfilment_note: text(b.fulfilment_note, 300),
+      confirm_immediately: b.confirm_immediately === true ? true : undefined,
     }),
   },
   propose: {
@@ -39,7 +40,16 @@ const ACTIONS: Record<string, { path: string; shape: Shape }> = {
       fulfilment_note: text(b.fulfilment_note, 300),
     }),
   },
-  decline: { path: 'decline', shape: (b) => ({ reason: text(b.reason, 300) }) },
+  decline: {
+    path: 'decline',
+    shape: (b) => ({
+      reason: text(b.reason, 300),
+      reason_code:
+        b.reason_code === 'out_of_stock' || b.reason_code === 'delivery_unavailable' || b.reason_code === 'other'
+          ? b.reason_code
+          : undefined,
+    }),
+  },
   cancel: { path: 'cancel', shape: (b) => ({ reason: text(b.reason, 300) }) },
   preparing: { path: 'preparing', shape: () => ({}) },
   ready: { path: 'ready', shape: (b) => ({ fulfilment_note: text(b.fulfilment_note, 300) }) },
@@ -55,6 +65,8 @@ const ACTIONS: Record<string, { path: string; shape: Shape }> = {
       note: text(b.note, 300) || undefined,
     }),
   },
+  // Seller approves one escrow payment-deadline extension. Body takes nothing.
+  'payment-extension': { path: 'payment-extension', shape: () => ({}) },
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ orderId: string; action: string }> }) {
