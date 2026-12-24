@@ -207,8 +207,8 @@ void main() {
               card.width * StoreProductCard.imageShare +
                   StoreProductCard.textBlock,
               2));
-      // A lone category is not navigation: no rail.
-      expect(find.text('Shop by Category'), findsNothing);
+      // A lone category is not navigation: no category filter row.
+      expect(find.byKey(const Key('store-category-filters')), findsNothing);
       // And the catalogue sky stays calm behind the product.
       expect(
           tester
@@ -380,13 +380,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(StoreProductCard), findsNWidgets(3));
 
-      // The rail's tiles filter too - and tapping the selected tile
-      // again clears it.
-      await tester.tap(find.byKey(const Key('category-pill-Gaming')));
+      // The category filter pills work too: Gaming narrows the
+      // catalogue, and All clears it.
+      await tester.tap(find.byKey(const Key('store-category-filter-Gaming')));
       await tester.pumpAndSettle();
       expect(find.byType(StoreProductCard), findsOneWidget);
       expect(find.text('PS5 Controller'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('category-pill-Gaming')));
+      await tester.tap(find.byKey(const Key('store-category-filter-all')));
       await tester.pumpAndSettle();
       expect(find.byType(StoreProductCard), findsNWidgets(3));
 
@@ -409,7 +409,7 @@ void main() {
 
       expect(find.byKey(const Key('store-hero-name')), findsOneWidget);
       // Key actions keep their labels at large text.
-      expect(find.bySemanticsLabel('Message Store'), findsOneWidget);
+      expect(find.bySemanticsLabel('Messages'), findsOneWidget);
       expect(find.bySemanticsLabel('Follow'), findsOneWidget);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
       await tester.pumpAndSettle();

@@ -122,6 +122,10 @@ flutter:
     - assets/category_art/property/
     - assets/category_art/services/
     - assets/category_art/sports-and-fitness/
+    # The web storefront's full-bleed category hero banners, the same files as
+    # web/public/store-assets/category-heroes/. The store home's carousel uses
+    # them for the categories the store sells (domain/store_hero.dart).
+    - assets/category_heroes/
 
 # geolocator_android 4.6.x+ requires Flutter 3.29+ (migrated its build.gradle
 # off the imperative Gradle API onto the new declarative Flutter Gradle
