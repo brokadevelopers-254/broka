@@ -1,16 +1,14 @@
 // The storefront's second act: talking to the shop and following it,
-// browsing by type of item, and the catalogue card's save heart and
-// stock line.
+// and the catalogue card's save heart and stock line.
 //
 // Covers what storefront_test.dart's first act doesn't:
-//   1. Message Store opens the store-general chat (no product anchor);
+//   1. Messages on the dock open the store-general chat (no product
+//      anchor);
 //   2. Follow follows and unfollows, moving the count;
-//   3. Shop by Category shows types of item with their pictures, and
-//      filters the catalogue by them;
-//   4. the Featured rail shows featured products and See all drops to
+//   3. the Featured rail shows featured products and See all drops to
 //      the catalogue;
-//   5. the save heart saves and unsaves through the listing's own save;
-//   6. the stock line reads the shelf: in stock, nearly out, sold out.
+//   4. the save heart saves and unsaves through the listing's own save;
+//   5. the stock line reads the shelf: in stock, nearly out, sold out.
 import 'dart:convert';
 
 import 'package:broka/core/network/api_client.dart';
@@ -18,7 +16,6 @@ import 'package:broka/features/listings/data/repositories/listings_repository.da
 import 'package:broka/features/stores/data/repositories/stores_repository.dart';
 import 'package:broka/features/stores/data/store_cart.dart';
 import 'package:broka/features/stores/presentation/store_home_screen.dart';
-import 'package:broka/features/stores/presentation/widgets/store_product_card.dart';
 import 'package:broka/services/api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -219,7 +216,8 @@ void main() {
     testWidgets('a signed-out tap asks for an account first',
         (tester) async {
       await _pumpStore(tester, _Backend());
-      await tester.tap(find.byKey(const Key('store-message-button')));
+      // Messaging lives on the dock, not in the top bar.
+      await tester.tap(find.byKey(const Key('store-dock-messages')));
       await tester.pumpAndSettle();
       // The account sheet, not the chat.
       expect(find.textContaining('Create a free account'), findsOneWidget);
@@ -233,7 +231,7 @@ void main() {
       final pushed = <RouteSettings>[];
       final observer = _PushRecorder(pushed);
       await _pumpStore(tester, backend, observers: [observer]);
-      await tester.tap(find.byKey(const Key('store-message-button')));
+      await tester.tap(find.byKey(const Key('store-dock-messages')));
       await tester.pumpAndSettle();
       // No picker and no borrowed listing: the tap opens the
       // store-general thread, which the Inbox keys by the store itself.
@@ -252,25 +250,26 @@ void main() {
       await tester.tap(find.byKey(const Key('store-follow-button')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Create a free account'), findsOneWidget);
-      expect(
-          find.text('Follow', findRichText: true), findsWidgets);
+      expect(find.byTooltip('Follow'), findsOneWidget);
     });
 
     testWidgets('follows and unfollows, moving the count', (tester) async {
       await _signIn();
       await _pumpStore(tester, _Backend(followers: 7));
-      expect(find.text('7 followers'), findsOneWidget);
-      expect(find.text('Follow'), findsOneWidget);
+      String followLabel() => tester
+          .widget<Tooltip>(find.descendant(
+              of: find.byKey(const Key('store-follow-button')),
+              matching: find.byType(Tooltip)).first)
+          .message!;
+      expect(followLabel(), 'Follow · 7 followers');
 
       await tester.tap(find.byKey(const Key('store-follow-button')));
       await tester.pumpAndSettle();
-      expect(find.text('Following'), findsOneWidget);
-      expect(find.text('8 followers'), findsOneWidget);
+      expect(followLabel(), 'Following · 8 followers');
 
       await tester.tap(find.byKey(const Key('store-follow-button')));
       await tester.pumpAndSettle();
-      expect(find.text('Follow'), findsOneWidget);
-      expect(find.text('7 followers'), findsOneWidget);
+      expect(followLabel(), 'Follow · 7 followers');
       expect(tester.takeException(), isNull);
     });
 
@@ -279,55 +278,7 @@ void main() {
       await _signIn();
       await _pumpStore(tester, _Backend());
       expect(find.byKey(const Key('hero-followers')), findsNothing);
-      expect(find.text('Follow'), findsOneWidget);
-    });
-  });
-
-  group('Shop by Category', () {
-    testWidgets('types of item tile the rail and filter the catalogue',
-        (tester) async {
-      final backend = _Backend();
-      await _pumpStore(tester, backend);
-      expect(find.text('Shop by Category'), findsOneWidget);
-      // Two filed types plus the unfiled category's own tile.
-      expect(find.byKey(const Key('store-subcategory-sub-phones')),
-          findsOneWidget);
-      expect(find.byKey(const Key('store-subcategory-sub-networking')),
-          findsOneWidget);
-      expect(find.byKey(const Key('category-pill-Gaming')), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('store-subcategory-sub-phones')));
-      await tester.pumpAndSettle();
-      expect(backend.listingQueries().last['subcategory_id'], 'sub-phones');
-      expect(backend.listingQueries().last.containsKey('category'), isFalse);
-      expect(find.text('Samsung A15'), findsOneWidget);
-      expect(find.text('Tecno Spark'), findsOneWidget);
-      expect(find.text('Router'), findsNothing);
-
-      // Tapping the selected tile again clears it.
-      await tester.tap(find.byKey(const Key('store-subcategory-sub-phones')));
-      await tester.pumpAndSettle();
-      // Four catalogued, plus the featured phone railed above them.
-      expect(find.byType(StoreProductCard), findsNWidgets(5));
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('View all lists every shelf and filters from it',
-        (tester) async {
-      final backend = _Backend();
-      await _pumpStore(tester, backend);
-      await tester.tap(find.byKey(const Key('store-categories-view-all')));
-      await tester.pumpAndSettle();
-      expect(find.text('Shop by Category'), findsNWidgets(2));
-      expect(find.text('All in Electronics'), findsOneWidget);
-      expect(find.text('Phones'), findsWidgets);
-
-      await tester.tap(find.byKey(const Key('store-subcategory-row-sub-networking')));
-      await tester.pumpAndSettle();
-      expect(backend.listingQueries().last['subcategory_id'], 'sub-networking');
-      expect(find.text('Router'), findsOneWidget);
-      expect(find.text('Samsung A15'), findsNothing);
-      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('Follow'), findsOneWidget);
     });
   });
 

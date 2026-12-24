@@ -1614,6 +1614,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `domain/models/store_reviews.dart` — A store's buyer reviews, as GET /stores/{id}/reviews returns them (backend/api/domains/stores/service.py: store_reviews).
 - `domain/order_attention.dart` — What waits on a store when its owner opens or resumes BROKA, and what the app has already told them.
 - `domain/store_categories.dart` — A store's category is one of BROKA's top-level categories (the home screen's category rail).
+- `domain/store_hero.dart` — The store home's category hero carousel, matched to the web storefront (web/src/lib/category-art.ts HERO_ART and web/src/lib/store-hero.ts).
 - `domain/store_locator.dart` — BROKA — a live location fix, as the store screens ask for one.
 - `presentation/command_center/cc_charts.dart` — BROKA — the store command centre's charts.
 - `presentation/command_center/cc_chrome.dart` — BROKA — the store command centre's chrome: the bar across the top and the navigation along the bottom.
@@ -1660,15 +1661,19 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `presentation/widgets/distance_filter.dart` — How far still counts as "near you", shared by every store list.
 - `presentation/widgets/menu_store_section.dart` — The Menu's "Online store" section.
 - `presentation/widgets/store_aurora_art.dart` — BROKA — the store page's aurora, still.
+- `presentation/widgets/store_bottom_nav.dart` — The store's floating navigation dock along the bottom of the shop - the app's copy of the web store's dock (web/src/components/StoreBottomN…
 - `presentation/widgets/store_card.dart` — A store in the directory, as a shop window: the picture its owner chose to show (the cover, else a shop photo, else the logo), whether the…
-- `presentation/widgets/store_details_view.dart` — "Store details" - its own screen, opened from "More details" under the store's name or the info button in its bar.
+- `presentation/widgets/store_details_view.dart` — "Store details" - the app's copy of the web store's details page (web/src/app/store/[name]/about/page.tsx and web/src/components StoreDetai…
+- `presentation/widgets/store_hero_carousel.dart` — The store home's category banner carousel: the web shop's hero slides (web/src/components/HeroCarousel.tsx), rebuilt for the app.
 - `presentation/widgets/store_insights_controller.dart` — BROKA — the store dashboard's numbers, loaded once for every part of My Store that shows them.
 - `presentation/widgets/store_location_filter.dart` — County / subcounty / distance filter for store browsing: two pickers over KenyaLocations and the shared distance sheet, used by the store d…
 - `presentation/widgets/store_order_lifecycle.dart` — Where a store order is on its way from the buyer's request to the buyer saying it arrived - drawn the same way on the Orders list and on th…
 - `presentation/widgets/store_performance.dart` — BROKA — My Store's performance panels
+- `presentation/widgets/store_powered_footer.dart` — The sign at the bottom of the app's store pages: whose roof this shop trades under.
 - `presentation/widgets/store_product_card.dart` — A product in a store's catalogue, as a shop shows it: the photo with its condition, a save heart, the name, the price, how many are left, a…
 - `presentation/widgets/store_share_card.dart` — The store's link, its QR code and one-tap sharing - on the "your store is live" screen and at the top of My Store.
 - `presentation/widgets/store_stock_sheet.dart` — A product's stock, as its owner manages it for store orders (PATCH /stores/{id}/manage/listings/{listing_id}/stock).
+- `presentation/widgets/store_top_bar.dart` — The bar at the top of a store's pages in the app - the same on the shop and on Store details, as the web store header (StoreHeader.tsx) is:…
 
 ### `flutter_app/lib/features/traders/`
 
@@ -1968,6 +1973,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `splash_screen_test.dart` — The splash plays its boot sequence once, the first time BROKA opens on a phone; after that the app opens straight onto Home (2026-10-09).
 - `start_selling_test.dart` — A buyer who starts selling later is asked what signup asks (2026-09-26): a few items - nothing more to fill in - or a business, which goes…
 - `store_billing_test.dart` — Store billing in the app (PRICING.md §5; backend stores/billing.py): the plan a store's own stock prices at, paying it through the shared c…
+- `store_bottom_nav_test.dart` — The store's floating navigation dock: the web store's Store menu on a phone (Home, Shop, Messages, Cart), floating over the shop.
 - `store_card_test.dart` — StoreCard: one card for every store list - the picture on the left, the facts beside it.
 - `store_card_uniformity_test.dart` — One store card, every store list.
 - `store_category_filters_test.dart` — A category screen narrows the way the directory does (2026-10-22).
@@ -1976,11 +1982,13 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `store_directory_duplicates_test.dart` — The store directory must show each shop once.
 - `store_directory_test.dart` — The Stores directory is a single-column list of wide cards - the picture on the left of each row, the facts beside it.
 - `store_explainer_test.dart` — The online store's explainer (lib/screens/store_explainer_screen.dart).
+- `store_filter_pills_test.dart` — The storefront's quick category filter pills, matched to the web shop: All plus every top-level category the store sells, in one horizontal…
 - `store_graphs_and_rating_test.dart` — Distinct store graphs (visits, product views, rating, reviews, response time — one graph each, like the seller dashboard) and the product c…
+- `store_hero_carousel_test.dart` — The store home's category banner carousel: the web shop's hero images, chosen from the categories the store sells, swiping sideways with th…
 - `store_orders_test.dart` — Store orders in the app (backend api/domains/store_orders/): the models, the requests the seller tools send, My Store's Orders tab, the ord…
 - `store_redesign_test.dart` — Premium storefront redesign: the responsive catalogue, the calmer hero, and the upgraded product card.
 - `store_setup_test.dart` — Online Stores phase 2 on the phone: setting a store up, sharing it, and the owner's dashboard.
-- `storefront_engage_test.dart` — The storefront's second act: talking to the shop and following it, browsing by type of item, and the catalogue card's save heart and stock…
+- `storefront_engage_test.dart` — The storefront's second act: talking to the shop and following it, and the catalogue card's save heart and stock line.
 - `storefront_navigation_test.dart`
 - `storefront_test.dart` — Online Stores phase 3 in the app: the storefront screen, and store links opening it.
 - `stt_fallback_test.dart` — Covers the realtime STT layer below ZenoVoiceController: how each provider fails, how those failures are told apart, and what RealtimeSttMa…

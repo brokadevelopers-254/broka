@@ -519,6 +519,19 @@ class StoresRepository {
       _guard(() async => StoreFollowState.fromJson(await _client
           .delete('/stores/$storeId/follow') as Map<String, dynamic>));
 
+  /// Reports a store to BROKA's trust and safety team, as Store details on
+  /// the web does (POST /stores/{id}/reports). Returns the team's message.
+  Future<Result<String>> reportStore(String storeId,
+          {required String category, required String description}) =>
+      _guard(() async {
+        final data = await _client.post('/stores/$storeId/reports',
+            {'category': category, 'description': description});
+        final message = data is Map ? data['message'] : null;
+        return message is String && message.isNotEmpty
+            ? message
+            : 'Thank you. The BROKA team will review this report.';
+      });
+
   /// The signed-in seller, for the setup wizard.
   Future<Result<StoreOwnerProfile>> getOwnerProfile() =>
       _guard(() async => StoreOwnerProfile.fromJson(

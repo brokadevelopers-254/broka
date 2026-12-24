@@ -164,20 +164,20 @@ void main() {
       // The shop score is labelled and drawn on its own scale.
       final score = find.byKey(const Key('store-rating'));
       expect(find.descendant(of: score, matching: find.text('6.5')), findsOneWidget);
-      expect(find.descendant(of: score, matching: find.text('out of 10')), findsOneWidget);
+      expect(find.descendant(of: score, matching: find.text('/10')), findsOneWidget);
       expect(_fill(tester, const Key('store-score-stars')), closeTo(0.65, 1e-9));
 
       // The shop card's count comes from the reviews response, which is
       // authoritative - the store payload disagrees here (0), and the old
       // card printed "No reviews yet" beside two listed reviews.
       final shop = find.byKey(const Key('store-rating'));
-      expect(find.descendant(of: shop, matching: find.text('2 reviews')), findsOneWidget);
-      expect(find.descendant(of: shop, matching: find.text('No reviews yet')), findsNothing);
+      expect(find.descendant(of: shop, matching: find.text('2 reviews so far')), findsOneWidget);
+      expect(find.descendant(of: shop, matching: find.text('No buyer reviews yet')), findsNothing);
 
       // The buyer reviews are a different figure with a different scale.
       final reviews = find.byKey(const Key('store-reviews-summary'));
       expect(find.descendant(of: reviews, matching: find.text('4.5')), findsOneWidget);
-      expect(find.descendant(of: reviews, matching: find.text('/ 5')), findsOneWidget);
+      expect(find.descendant(of: reviews, matching: find.text('/5')), findsOneWidget);
       expect(find.descendant(of: reviews, matching: find.text('2 reviews')), findsOneWidget);
       expect(_fill(tester, const Key('store-reviews-stars')), closeTo(0.9, 1e-9));
       // Nothing calls the shop score a five-star rating.
@@ -228,6 +228,8 @@ void main() {
       expect(find.text('1 review'), findsWidgets);
       expect(find.byKey(const Key('store-rate')), findsOneWidget);
 
+      await tester.ensureVisible(find.byKey(const Key('store-rate')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-rate')));
       await tester.pumpAndSettle();
 
@@ -279,6 +281,8 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.byKey(const Key('store-rate')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-rate')));
       await tester.pumpAndSettle();
 
@@ -292,6 +296,7 @@ void main() {
       storeFails = false;
       await tester.ensureVisible(
           find.byKey(const Key('store-reviews-refresh-retry')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-reviews-refresh-retry')));
       await tester.pumpAndSettle();
 
@@ -332,6 +337,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('store-rate')), findsOneWidget);
 
+      await tester.ensureVisible(find.byKey(const Key('store-rate')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-rate')));
       await tester.pumpAndSettle();
 

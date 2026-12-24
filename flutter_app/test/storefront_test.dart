@@ -193,41 +193,38 @@ void main() {
 
       expect(find.byType(ConstellationBackground), findsOneWidget);
       expect(find.text('Clanix Electronics'), findsWidgets);
-      expect(find.text('Electronics · Starehe, Nairobi'), findsOneWidget);
-      final identity = find.byKey(const Key('store-identity'));
-      expect(find.descendant(of: identity, matching: find.byIcon(Icons.verified_rounded)),
-          findsOneWidget);
-      // The name is the header: no logo square, no initial in a box.
+      // The store's name and tick sit in the bar, as on the web shop page.
       expect(find.byKey(const Key('store-hero-name')), findsOneWidget);
-      expect(find.descendant(of: identity, matching: find.byType(BrokaImage)), findsNothing);
-      expect(find.descendant(of: identity, matching: find.text('C')), findsNothing);
-      // Whether the owner is around, and their record at a glance.
-      expect(find.descendant(of: find.byKey(const Key('store-presence')),
-          matching: find.text('Online now')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const Key('hero-rating')),
-          matching: find.text('4.8/5 · 4 reviews')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const Key('hero-deals')),
-          matching: find.text('12 deals')), findsOneWidget);
-      // What to do next: message the store, or follow it. The rest is
-      // under the bar's More, not crowding the header.
-      expect(find.byKey(const Key('store-message-button')), findsOneWidget);
-      expect(find.byKey(const Key('store-follow-button')), findsOneWidget);
-      expect(find.byKey(const Key('store-details-button')), findsOneWidget);
+      expect(find.descendant(of: find.byType(AppBar),
+          matching: find.byIcon(Icons.verified_rounded)), findsOneWidget);
+      // Follow, More (Store details) and Share are in the bar. Messaging
+      // and the cart are on the dock below, so the bar does not repeat
+      // them. No identity card or store photo sits above the shop.
+      for (final key in ['store-follow-button', 'store-details-button']) {
+        expect(find.descendant(of: find.byType(AppBar), matching: find.byKey(Key(key))),
+            findsOneWidget, reason: key);
+      }
+      for (final key in ['store-message-button', 'store-cart-button']) {
+        expect(find.descendant(of: find.byType(AppBar), matching: find.byKey(Key(key))),
+            findsNothing, reason: key);
+      }
+      expect(find.descendant(of: find.byType(AppBar), matching: find.text('Store on BROKA')),
+          findsOneWidget);
+      expect(find.byKey(const Key('store-identity')), findsNothing);
+      expect(find.byKey(const Key('store-hero-photo')), findsNothing);
+      // The category images moving sideways are the first thing in the shop
+      // body: above the filter pills and the products.
+      final carousel = find.byKey(const Key('store-hero-carousel'));
+      expect(carousel, findsOneWidget);
+      final carouselTop = tester.getTopLeft(carousel).dy;
+      expect(carouselTop, lessThan(tester.getTopLeft(find.byKey(const Key('store-category-filters'))).dy));
       for (final text in ['Since 2025', 'Genuine phones and accessories.']) {
         expect(find.text(text), findsNothing, reason: text);
       }
-      expect(find.byKey(const Key('store-perks')), findsOneWidget);
-      // What buying here means, without the escrow BROKA doesn't run while
-      // payments are paused.
-      expect(find.descendant(of: find.byKey(const Key('store-perks')),
-          matching: find.text('See, then pay')), findsOneWidget);
-      expect(find.text('Escrow'), findsNothing);
-      // Shop by Category: this backend files nothing under a type of
-      // item, so the rail is one tile per category - and a selected
-      // tile clears by tapping it again, not through an All tile.
-      expect(find.byKey(const Key('category-pill-Gaming')), findsOneWidget);
-      expect(find.byKey(const Key('category-pill-all')), findsNothing);
-      expect(find.text('Shop by Category'), findsOneWidget);
+      // No Shop by Category picture tiles: the filter pills above
+      // already filter the catalogue, so the shop does not repeat them.
+      expect(find.text('Shop by Category'), findsNothing);
+      expect(find.byKey(const Key('category-pill-Gaming')), findsNothing);
       expect(find.byType(StoreProductCard), findsNWidgets(3));
       // A shop's card: condition on the photo, Add to cart under the price.
       expect(find.descendant(of: find.byKey(const Key('store-product-l1')),
@@ -243,22 +240,25 @@ void main() {
       final backend = _Backend(ownerRating: null, ownerReviewCount: 0);
       await _pumpStore(tester, backend);
 
-      final rating = find.byKey(const Key('hero-rating'));
-      expect(find.descendant(of: rating, matching: find.text('No reviews yet')),
-          findsOneWidget);
-      expect(find.descendant(of: rating, matching: find.textContaining('5.0')),
-          findsNothing);
+      // A shop screen shows no seller rating of its own on the home; the
+      // seller's record, new included ("No reviews yet" is in Store
+      // details), never invents a score beside the shop.
+      expect(find.byKey(const Key('hero-rating')), findsNothing);
+      expect(find.textContaining('/5'), findsNothing);
+      expect(find.text('No reviews yet'), findsNothing);
     });
 
     testWidgets("the search box is the app's own, readable one", (tester) async {
       await _pumpStore(tester, _Backend());
-      // The shared field (16px text, 54dp) rather than the old 44dp pill
+      // The shared field in its compact size (15px text, 46dp): smaller
+      // than the directory's 54dp box, still bigger than the old 44dp pill
       // with 14px text people couldn't read back.
       final field = find.byKey(const Key('store-search'));
       expect(find.ancestor(of: field, matching: find.byType(BrokaSearchField)), findsOneWidget);
       expect(find.text('Search Clanix Electronics'), findsOneWidget);
       // The filter button stands as tall as the field beside it.
       final fieldBox = tester.getSize(find.byType(BrokaSearchField));
+      expect(fieldBox.height, 46.0);
       expect(tester.getSize(find.byKey(const Key('store-filter'))).height, fieldBox.height);
 
       // Typing, then the clear button, searches and then shows everything.
@@ -283,20 +283,26 @@ void main() {
       expect(StoreProductCard.imageShare, 0.85);
     });
 
-    testWidgets('an owner who is away shows when they were last active', (tester) async {
+    testWidgets('an owner who is away does not put presence over the shop', (tester) async {
       await _pumpStore(tester, _Backend(online: false));
-      final presence = find.byKey(const Key('store-presence'));
-      expect(find.descendant(of: presence, matching: find.text('Active 3h ago')), findsOneWidget);
+      // The shop opens on its products, not on the seller's presence; the
+      // seller's record and activity are under Store details.
+      expect(find.byKey(const Key('store-presence')), findsNothing);
+      expect(find.text('Active 3h ago'), findsNothing);
       expect(find.text('Online now'), findsNothing);
+      expect(find.byType(StoreProductCard), findsNWidgets(3));
     });
 
-    testWidgets('the shop photo stands behind the name, and lives under Store details',
+    testWidgets('the shop photo lives under Store details, not on the home',
         (tester) async {
       final backend = _Backend(photos: true);
       await _pumpStore(tester, backend);
       final photo = find.byWidgetPredicate((w) => w is BrokaImage && w.source == _pixel);
-      // The header is the name and the facts over the shop's own photo.
-      expect(find.byKey(const Key('store-hero-photo')), findsOneWidget);
+      // The category images take the top of the shop; the store's own
+      // photo is not on the home.
+      expect(find.byKey(const Key('store-hero-carousel')), findsOneWidget);
+      expect(find.byKey(const Key('store-hero-photo')), findsNothing);
+      expect(photo, findsNothing);
       expect(find.byType(StoreProductCard), findsNWidgets(3));
 
       await tester.tap(find.byKey(const Key('store-details-button')));
@@ -357,14 +363,14 @@ void main() {
       expect(find.descendant(of: safely,
           matching: find.textContaining('Never send a deposit')), findsOneWidget);
       expect(find.descendant(of: safely,
-          matching: find.textContaining("BROKA doesn't run them")), findsOneWidget);
+          matching: find.textContaining("not run by BROKA")), findsOneWidget);
       expect(find.textContaining('held in escrow'), findsNothing);
       expect(find.textContaining('Pay only through BROKA'), findsNothing);
       expect(find.descendant(of: safely, matching: find.byKey(const Key('store-paying-safely'))),
           findsOneWidget);
       for (final text in ['Electronics', 'broka.co.ke/store/clanix', '3 on sale',
           'September 2026']) {
-        expect(find.descendant(of: details, matching: find.text(text)), findsOneWidget,
+        expect(find.descendant(of: details, matching: find.text(text)), findsWidgets,
             reason: text);
       }
       // Nothing about the store is fetched twice for the details.
@@ -413,6 +419,7 @@ void main() {
       expect(find.byKey(const Key('store-reviews-error')), findsOneWidget);
       expect(find.byKey(const Key('store-reviews-summary')), findsNothing);
       await tester.ensureVisible(find.byKey(const Key('store-reviews-retry')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-reviews-retry')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('store-reviews-summary')), findsOneWidget);
@@ -435,7 +442,7 @@ void main() {
       // Reviews come from a deal, not a completed one: BROKA never learns
       // that an outside payment landed (2026-10-22) - or from a chat the
       // store answered (2026-12-14).
-      expect(find.textContaining('who had a deal with this store, or a chat it answered'), findsOneWidget);
+      expect(find.textContaining("who had a deal on this store's products"), findsOneWidget);
       expect(find.byKey(const Key('store-reviews-summary')), findsNothing);
       // No reply time either: nothing recent enough to publish.
       expect(find.byKey(const Key('store-response-time')), findsNothing);
@@ -459,6 +466,8 @@ void main() {
       expect(find.byKey(const Key('store-reviews-summary')), findsOneWidget);
       expect(find.byKey(const Key('store-rate')), findsOneWidget);
       expect(find.text('Rate this store (2 deals)'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('store-rate')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-rate')));
       expect(rated, 1);
     });
@@ -506,7 +515,9 @@ void main() {
 
     testWidgets('a link can open straight on Store details', (tester) async {
       final backend = _Backend();
-      tester.view.physicalSize = const Size(1080, 3000);
+      // Tall enough that the hero carousel, category rails and all three
+      // catalogue cards are built under the returned-to store home.
+      tester.view.physicalSize = const Size(1080, 4000);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(
@@ -537,8 +548,10 @@ void main() {
         ),
       ))));
       await tester.ensureVisible(find.byKey(const Key('store-open-map')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-open-map')));
       await tester.ensureVisible(find.byTooltip('Email the store'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Email the store'));
       await tester.pumpAndSettle();
       expect(opened.first.host, 'www.google.com');
@@ -551,13 +564,13 @@ void main() {
       final backend = _Backend();
       await _pumpStore(tester, backend);
 
-      await tester.tap(find.byKey(const Key('category-pill-Gaming')));
+      await tester.tap(find.byKey(const Key('store-category-filter-Gaming')));
       await tester.pumpAndSettle();
       expect(find.byType(StoreProductCard), findsOneWidget);
       expect(backend.listingQueries().last['category'], 'Gaming');
 
-      // Tapping the selected tile again clears it.
-      await tester.tap(find.byKey(const Key('category-pill-Gaming')));
+      // The All pill clears it.
+      await tester.tap(find.byKey(const Key('store-category-filter-all')));
       await tester.pumpAndSettle();
       expect(find.byType(StoreProductCard), findsNWidgets(3));
       await tester.enterText(find.byKey(const Key('store-search')), 'tecno');
@@ -633,7 +646,7 @@ void main() {
       await tester.tap(find.byKey(const Key('add-to-cart-l2')));
       await tester.pumpAndSettle();
       expect(find.text('3 items in your cart'), findsOneWidget);
-      expect(tester.widget<Text>(find.byKey(const Key('store-cart-count'))).data, '3');
+      expect(tester.widget<Text>(find.byKey(const Key('store-dock-cart-count'))).data, '3');
       expect(find.text('KES 48,000'), findsOneWidget);
 
       // Kept on the phone for the next visit.
@@ -684,6 +697,7 @@ void main() {
       final backend = _Backend(active: false);
       await _pumpStore(tester, backend);
       expect(find.byKey(const Key('store-paused-banner')), findsOneWidget);
+      expect(find.byKey(const Key('store-hero-carousel')), findsNothing);
       expect(find.byKey(const Key('store-search')), findsNothing);
       expect(backend.listingQueries(), isEmpty);
     });
