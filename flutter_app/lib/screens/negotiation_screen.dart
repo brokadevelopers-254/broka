@@ -3608,7 +3608,20 @@ class _NegotiationScreenState extends State<NegotiationScreen>
   }
 
   Future<void> _openZenoAi() async {
-    if (_isStoreThread) return;
+    if (_isStoreThread) {
+      // Store-general thread: Zeno's room opens without a listing and keeps
+      // the store's identity so its switch bar brings the buyer back to THIS
+      // shop thread (with buyer_id intact for the store's seller).
+      Navigator.pushReplacementNamed(context, '/negotiate', arguments: {
+        'storeId': _storeId,
+        'storeName': _storeName,
+        'storeLogo': _storeLogo,
+        if (_storeOwnerId != null) 'seller_id': _storeOwnerId,
+        'role': _role,
+        'buyer_id': _buyerId,
+      });
+      return;
+    }
     // Zeno's room tells the server it has been seen as it opens.
     setState(() => _zenoUnreadCount = 0);
     // buyer_id names the thread for a seller. Dropping it here (and on the
@@ -3703,13 +3716,12 @@ class _NegotiationScreenState extends State<NegotiationScreen>
           _buildHeader(),
           // Escrow rides in this row now (_escrowPill): it used to be a
           // full-width card of its own under it.
-          if (!_isStoreThread)
-            ChatModeSwitch(
-              zenoActive: false,
-              unread: _zenoUnreadCount,
-              onSwitch: _openZenoAi,
-              trailing: _escrowPill(),
-            ),
+          ChatModeSwitch(
+            zenoActive: false,
+            unread: _zenoUnreadCount,
+            onSwitch: _openZenoAi,
+            trailing: _isStoreThread ? null : _escrowPill(),
+          ),
           Expanded(child: _loading
               ? const Center(child: CircularProgressIndicator(color: BrokaColors.gold))
               : _buildMessages()),
@@ -3848,34 +3860,28 @@ class _NegotiationScreenState extends State<NegotiationScreen>
           onTap: () => _initiateCall('video'),
         ),
         const SizedBox(width: 5),
-        // Zeno has no room in a store-general thread: the conversation is
-        // with the shop, and there is no listing for Zeno to negotiate on.
-        if (!_isStoreThread) ...[
-          Stack(clipBehavior: Clip.none, children: [
-            // Drawn like the call buttons beside it (2026-11-11): lit, it
-            // was the brightest thing in the header, and "active" on a
-            // header button means a setting that is on. The room switch
-            // under the header names Zeno's room; the badge says when
-            // Zeno has something new.
-            BrokaHeaderButton(
-              icon: Icons.auto_awesome_rounded,
-              tooltip: 'Ask Zeno',
-              onTap: _openZenoAi,
-            ),
-            if (_zenoUnreadCount > 0)
-              Positioned(right: -4, top: -4, child: IgnorePointer(child: Container(
-                key: const Key('zeno-unread-badge'),
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: BrokaColors.danger,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: BrokaColors.bg, width: 1.5),
-                ),
-                child: Text('$_zenoUnreadCount',
-                    style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
-              ))),
-          ]),
-        ],
+        // Same room switch on store threads as on listing threads: Zeno
+        // opens in advice mode (no listing to mediate) and switches back
+        // to this store's direct chat.
+        Stack(clipBehavior: Clip.none, children: [
+          BrokaHeaderButton(
+            icon: Icons.auto_awesome_rounded,
+            tooltip: 'Ask Zeno',
+            onTap: _openZenoAi,
+          ),
+          if (_zenoUnreadCount > 0)
+            Positioned(right: -4, top: -4, child: IgnorePointer(child: Container(
+              key: const Key('zeno-unread-badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: BrokaColors.danger,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: BrokaColors.bg, width: 1.5),
+              ),
+              child: Text('$_zenoUnreadCount',
+                  style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+            ))),
+        ]),
       ]),
     ),
   );

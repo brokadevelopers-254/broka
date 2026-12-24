@@ -1,8 +1,9 @@
 // Store conversations are direct chats, not a second messaging product.
 //
 // Buyers and shop owners must get the same composer, sockets, receipts,
-// photos, voice notes and voice/video call buttons as every listing thread.
-// Only the listing-specific Zeno and escrow panels stay out of a shop-wide
+// photos, voice notes and voice/video call buttons as every listing thread,
+// plus the Direct/Zeno room switch (Zeno advises on the shop in its room).
+// Only listing-specific payment/escrow panels stay out of a shop-wide
 // conversation, and the message must ride the normal direct-message route
 // with store_id instead of borrowing a listing.
 import 'dart:typed_data';
@@ -203,7 +204,7 @@ void main() {
     });
   });
 
-  testWidgets('a store thread uses direct chat, including calls, but not listing panels',
+  testWidgets('a store thread uses direct chat with Zeno switch, calls and no listing payment panels',
       (tester) async {
     backend();
     await tester.pumpWidget(chat());
@@ -213,8 +214,8 @@ void main() {
     expect(find.byTooltip('Voice call'), findsOneWidget);
     expect(find.byTooltip('Video call'), findsOneWidget);
     expect(find.byKey(const Key('direct-chat-composer')), findsOneWidget);
-    expect(find.byType(ChatModeSwitch), findsNothing);
-    expect(find.byTooltip('Ask Zeno'), findsNothing);
+    expect(find.byType(ChatModeSwitch), findsOneWidget);
+    expect(find.byTooltip('Ask Zeno'), findsOneWidget);
     expect(find.byKey(const Key('pay-now')), findsNothing);
     expect(find.text('Get paid with escrow'), findsNothing);
   });

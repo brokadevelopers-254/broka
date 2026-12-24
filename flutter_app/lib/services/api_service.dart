@@ -1158,11 +1158,15 @@ class ApiService {
     required String content,
     required List<Map<String, String>> history,
     String? userName,
+    String? systemOverride,
   }) async {
     final data = await _postChat({
       'content':   content,
       'history':   history,
       'user_name': userName ?? currentUserName,
+      // Sent only when a caller names a persona; existing callers keep the
+      // exact request body they always sent.
+      if (systemOverride != null) 'system_override': systemOverride,
     });
     return Message.fromJson(data);
   }
