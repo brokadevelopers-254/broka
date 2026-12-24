@@ -464,56 +464,56 @@ Counts: admin 148, optional 7, public 77, token 6, user 241.
 | POST | `/sms/dlr` | public | `mobitech_dlr` (backend/api/routers/sms.py:60) |
 | POST | `/sms/texin/dlr` | public | `texin_dlr` (backend/api/routers/sms.py:98) |
 | GET | `/store/{slug}` | public | `store_public_page` (backend/api/domains/stores/web.py:243) |
-| GET | `/stores` | optional | `list_stores` (backend/api/domains/stores/router.py:452) |
-| POST | `/stores` | user | `create_store` (backend/api/domains/stores/router.py:439) |
-| POST | `/stores/billing/callback` | public | `store_billing_callback` (backend/api/domains/stores/router.py:574) |
-| POST | `/stores/billing/callback/{secret}` | public | `store_billing_callback_secured` (backend/api/domains/stores/router.py:582) |
-| POST | `/stores/email/request-code` | user | `request_business_email_code` (backend/api/domains/stores/router.py:507) |
-| POST | `/stores/email/verify` | user | `verify_business_email_code` (backend/api/domains/stores/router.py:526) |
-| GET | `/stores/mine` | user | `get_my_store` (backend/api/domains/stores/router.py:486) |
-| GET | `/stores/name-available` | user | `name_available` (backend/api/domains/stores/router.py:495) |
-| GET | `/stores/slug/{slug}` | optional | `get_store_by_slug` (backend/api/domains/stores/router.py:543) |
-| GET | `/stores/{store_id}` | optional | `get_store` (backend/api/domains/stores/router.py:591) |
-| PATCH | `/stores/{store_id}` | user | `update_store` (backend/api/domains/stores/router.py:650) |
-| DELETE | `/stores/{store_id}` | user | `delete_store` (backend/api/domains/stores/router.py:674) |
-| GET | `/stores/{store_id}/billing` | user | `get_store_billing` (backend/api/domains/stores/router.py:685) |
-| POST | `/stores/{store_id}/billing/pay` | user | `pay_store_billing` (backend/api/domains/stores/router.py:699) |
-| GET | `/stores/{store_id}/billing/payments/{payment_id}` | user | `store_billing_payment_status` (backend/api/domains/stores/router.py:723) |
-| POST | `/stores/{store_id}/campaign/{token}/event` | public | `attribute_campaign_event` (backend/api/domains/stores/router.py:983) |
-| POST | `/stores/{store_id}/cart-events` | optional | `record_cart_event` (backend/api/domains/stores/router.py:925) |
-| GET | `/stores/{store_id}/categories` | public | `get_store_categories` (backend/api/domains/stores/router.py:797) |
+| GET | `/stores` | optional | `list_stores` (backend/api/domains/stores/router.py:498) |
+| POST | `/stores` | user | `create_store` (backend/api/domains/stores/router.py:485) |
+| POST | `/stores/billing/callback` | public | `store_billing_callback` (backend/api/domains/stores/router.py:620) |
+| POST | `/stores/billing/callback/{secret}` | public | `store_billing_callback_secured` (backend/api/domains/stores/router.py:628) |
+| POST | `/stores/email/request-code` | user | `request_business_email_code` (backend/api/domains/stores/router.py:553) |
+| POST | `/stores/email/verify` | user | `verify_business_email_code` (backend/api/domains/stores/router.py:572) |
+| GET | `/stores/mine` | user | `get_my_store` (backend/api/domains/stores/router.py:532) |
+| GET | `/stores/name-available` | user | `name_available` (backend/api/domains/stores/router.py:541) |
+| GET | `/stores/slug/{slug}` | optional | `get_store_by_slug` (backend/api/domains/stores/router.py:589) |
+| GET | `/stores/{store_id}` | optional | `get_store` (backend/api/domains/stores/router.py:637) |
+| PATCH | `/stores/{store_id}` | user | `update_store` (backend/api/domains/stores/router.py:696) |
+| DELETE | `/stores/{store_id}` | user | `delete_store` (backend/api/domains/stores/router.py:720) |
+| GET | `/stores/{store_id}/billing` | user | `get_store_billing` (backend/api/domains/stores/router.py:731) |
+| POST | `/stores/{store_id}/billing/pay` | user | `pay_store_billing` (backend/api/domains/stores/router.py:745) |
+| GET | `/stores/{store_id}/billing/payments/{payment_id}` | user | `store_billing_payment_status` (backend/api/domains/stores/router.py:769) |
+| POST | `/stores/{store_id}/campaign/{token}/event` | public | `attribute_campaign_event` (backend/api/domains/stores/router.py:1029) |
+| POST | `/stores/{store_id}/cart-events` | optional | `record_cart_event` (backend/api/domains/stores/router.py:971) |
+| GET | `/stores/{store_id}/categories` | public | `get_store_categories` (backend/api/domains/stores/router.py:843) |
 | GET | `/stores/{store_id}/conversations` | user | `store_conversations` (backend/api/domains/store_orders/router.py:482) |
 | POST | `/stores/{store_id}/enquiries` | user | `send_enquiry` (backend/api/domains/store_orders/router.py:522) |
-| POST | `/stores/{store_id}/follow` | user | `follow_store` (backend/api/domains/stores/router.py:958) |
-| DELETE | `/stores/{store_id}/follow` | user | `unfollow_store` (backend/api/domains/stores/router.py:971) |
-| GET | `/stores/{store_id}/insights` | user | `get_store_insights` (backend/api/domains/stores/router.py:1235) |
-| GET | `/stores/{store_id}/listings` | public | `get_store_listings` (backend/api/domains/stores/router.py:733) |
-| GET | `/stores/{store_id}/manage/listings` | user | `get_owner_listings` (backend/api/domains/stores/router.py:761) |
-| POST | `/stores/{store_id}/manage/listings/bulk` | user | `bulk_listing_action` (backend/api/domains/stores/router.py:783) |
+| POST | `/stores/{store_id}/follow` | user | `follow_store` (backend/api/domains/stores/router.py:1004) |
+| DELETE | `/stores/{store_id}/follow` | user | `unfollow_store` (backend/api/domains/stores/router.py:1017) |
+| GET | `/stores/{store_id}/insights` | user | `get_store_insights` (backend/api/domains/stores/router.py:1281) |
+| GET | `/stores/{store_id}/listings` | public | `get_store_listings` (backend/api/domains/stores/router.py:779) |
+| GET | `/stores/{store_id}/manage/listings` | user | `get_owner_listings` (backend/api/domains/stores/router.py:807) |
+| POST | `/stores/{store_id}/manage/listings/bulk` | user | `bulk_listing_action` (backend/api/domains/stores/router.py:829) |
 | PATCH | `/stores/{store_id}/manage/listings/{listing_id}/stock` | user | `set_listing_stock` (backend/api/domains/store_orders/router.py:504) |
-| POST | `/stores/{store_id}/marketing/ads-plan` | user | `meta_ads_plan` (backend/api/domains/stores/router.py:1208) |
-| GET | `/stores/{store_id}/marketing/campaigns` | user | `list_campaigns` (backend/api/domains/stores/router.py:1006) |
-| POST | `/stores/{store_id}/marketing/campaigns` | user | `create_campaign` (backend/api/domains/stores/router.py:1021) |
-| GET | `/stores/{store_id}/marketing/campaigns/{campaign_id}` | user | `get_campaign` (backend/api/domains/stores/router.py:1037) |
-| PATCH | `/stores/{store_id}/marketing/campaigns/{campaign_id}` | user | `update_campaign` (backend/api/domains/stores/router.py:1049) |
-| DELETE | `/stores/{store_id}/marketing/campaigns/{campaign_id}` | user | `delete_campaign` (backend/api/domains/stores/router.py:1062) |
-| PATCH | `/stores/{store_id}/marketing/campaigns/{campaign_id}/creatives/{creative_id}` | user | `update_creative` (backend/api/domains/stores/router.py:1089) |
-| POST | `/stores/{store_id}/marketing/campaigns/{campaign_id}/events` | user | `record_campaign_event` (backend/api/domains/stores/router.py:1106) |
-| POST | `/stores/{store_id}/marketing/campaigns/{campaign_id}/regenerate` | user | `regenerate_campaign` (backend/api/domains/stores/router.py:1074) |
-| POST | `/stores/{store_id}/marketing/copy` | user | `copy_suggestions` (backend/api/domains/stores/router.py:1122) |
-| GET | `/stores/{store_id}/marketing/platforms/{platform}/guide` | user | `platform_marketing_guide` (backend/api/domains/stores/router.py:1178) |
-| POST | `/stores/{store_id}/marketing/sidekick` | user | `sidekick_chat` (backend/api/domains/stores/router.py:1137) |
-| POST | `/stores/{store_id}/marketing/video-script` | user | `video_script` (backend/api/domains/stores/router.py:1193) |
-| POST | `/stores/{store_id}/marketing/zeno/turn` | user | `zeno_marketing_turn` (backend/api/domains/stores/router.py:1157) |
+| POST | `/stores/{store_id}/marketing/ads-plan` | user | `meta_ads_plan` (backend/api/domains/stores/router.py:1254) |
+| GET | `/stores/{store_id}/marketing/campaigns` | user | `list_campaigns` (backend/api/domains/stores/router.py:1052) |
+| POST | `/stores/{store_id}/marketing/campaigns` | user | `create_campaign` (backend/api/domains/stores/router.py:1067) |
+| GET | `/stores/{store_id}/marketing/campaigns/{campaign_id}` | user | `get_campaign` (backend/api/domains/stores/router.py:1083) |
+| PATCH | `/stores/{store_id}/marketing/campaigns/{campaign_id}` | user | `update_campaign` (backend/api/domains/stores/router.py:1095) |
+| DELETE | `/stores/{store_id}/marketing/campaigns/{campaign_id}` | user | `delete_campaign` (backend/api/domains/stores/router.py:1108) |
+| PATCH | `/stores/{store_id}/marketing/campaigns/{campaign_id}/creatives/{creative_id}` | user | `update_creative` (backend/api/domains/stores/router.py:1135) |
+| POST | `/stores/{store_id}/marketing/campaigns/{campaign_id}/events` | user | `record_campaign_event` (backend/api/domains/stores/router.py:1152) |
+| POST | `/stores/{store_id}/marketing/campaigns/{campaign_id}/regenerate` | user | `regenerate_campaign` (backend/api/domains/stores/router.py:1120) |
+| POST | `/stores/{store_id}/marketing/copy` | user | `copy_suggestions` (backend/api/domains/stores/router.py:1168) |
+| GET | `/stores/{store_id}/marketing/platforms/{platform}/guide` | user | `platform_marketing_guide` (backend/api/domains/stores/router.py:1224) |
+| POST | `/stores/{store_id}/marketing/sidekick` | user | `sidekick_chat` (backend/api/domains/stores/router.py:1183) |
+| POST | `/stores/{store_id}/marketing/video-script` | user | `video_script` (backend/api/domains/stores/router.py:1239) |
+| POST | `/stores/{store_id}/marketing/zeno/turn` | user | `zeno_marketing_turn` (backend/api/domains/stores/router.py:1203) |
 | GET | `/stores/{store_id}/orders` | user | `store_orders` (backend/api/domains/store_orders/router.py:435) |
 | GET | `/stores/{store_id}/orders/summary` | user | `store_orders_summary` (backend/api/domains/store_orders/router.py:461) |
-| POST | `/stores/{store_id}/reports` | user | `report_store_owner` (backend/api/domains/stores/router.py:605) |
-| GET | `/stores/{store_id}/reviews` | optional | `get_store_reviews` (backend/api/domains/stores/router.py:803) |
-| POST | `/stores/{store_id}/reviews` | user | `submit_store_review` (backend/api/domains/stores/router.py:821) |
-| POST | `/stores/{store_id}/share` | optional | `record_share` (backend/api/domains/stores/router.py:906) |
-| GET | `/stores/{store_id}/stats` | user | `get_store_stats` (backend/api/domains/stores/router.py:1223) |
-| POST | `/stores/{store_id}/status` | user | `set_store_status` (backend/api/domains/stores/router.py:664) |
-| POST | `/stores/{store_id}/visit` | optional | `record_visit` (backend/api/domains/stores/router.py:850) |
+| POST | `/stores/{store_id}/reports` | user | `report_store_owner` (backend/api/domains/stores/router.py:651) |
+| GET | `/stores/{store_id}/reviews` | optional | `get_store_reviews` (backend/api/domains/stores/router.py:849) |
+| POST | `/stores/{store_id}/reviews` | user | `submit_store_review` (backend/api/domains/stores/router.py:867) |
+| POST | `/stores/{store_id}/share` | optional | `record_share` (backend/api/domains/stores/router.py:952) |
+| GET | `/stores/{store_id}/stats` | user | `get_store_stats` (backend/api/domains/stores/router.py:1269) |
+| POST | `/stores/{store_id}/status` | user | `set_store_status` (backend/api/domains/stores/router.py:710) |
+| POST | `/stores/{store_id}/visit` | optional | `record_visit` (backend/api/domains/stores/router.py:896) |
 | POST | `/stt/assemblyai-token` | user | `assemblyai_token` (backend/api/routers/stt.py:275) |
 | POST | `/stt/deepgram-token` | user | `deepgram_token` (backend/api/routers/stt.py:183) |
 | POST | `/stt/transcribe` | user | `transcribe` (backend/api/routers/stt.py:76) |
@@ -1066,9 +1066,9 @@ Counts: admin 148, optional 7, public 77, token 6, user 241.
 | `service_usage_events` | `ServiceUsageEvent` | backend/api/models/service_cost.py:176 |
 | `sold_out_reports` | `SoldOutReport` | backend/api/models/sold_out_report.py:23 |
 | `store_billing_meta` | `StoreBillingMeta` | backend/api/models/store_billing.py:96 |
-| `store_category_links` | `StoreCategoryLink` | backend/api/models/store.py:215 |
-| `store_daily_counts` | `StoreDailyCount` | backend/api/models/store.py:234 |
-| `store_follows` | `StoreFollow` | backend/api/models/store.py:296 |
+| `store_category_links` | `StoreCategoryLink` | backend/api/models/store.py:219 |
+| `store_daily_counts` | `StoreDailyCount` | backend/api/models/store.py:238 |
+| `store_follows` | `StoreFollow` | backend/api/models/store.py:300 |
 | `store_order_events` | `StoreOrderEvent` | backend/api/models/store_order.py:167 |
 | `store_order_items` | `StoreOrderItem` | backend/api/models/store_order.py:127 |
 | `store_order_notifications` | `StoreOrderNotification` | backend/api/models/store_order.py:240 |
@@ -1076,7 +1076,7 @@ Counts: admin 148, optional 7, public 77, token 6, user 241.
 | `store_order_payments` | `StoreOrderPayment` | backend/api/models/store_order.py:190 |
 | `store_orders` | `StoreOrder` | backend/api/models/store_order.py:43 |
 | `store_payments` | `StorePayment` | backend/api/models/store_billing.py:62 |
-| `store_rating_snapshots` | `StoreRatingSnapshot` | backend/api/models/store.py:268 |
+| `store_rating_snapshots` | `StoreRatingSnapshot` | backend/api/models/store.py:272 |
 | `store_subscriptions` | `StoreSubscription` | backend/api/models/store_billing.py:39 |
 | `stores` | `Store` | backend/api/models/store.py:75 |
 | `subscription_payments` | `SubscriptionPayment` | backend/api/models/subscription.py:53 |
@@ -1972,6 +1972,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `sms_otp_autofill_test.dart` — The signup wizard's automatic OTP capture (Android SMS Retriever), end to end on the Dart side: a code the native bridge delivers must land…
 - `splash_screen_test.dart` — The splash plays its boot sequence once, the first time BROKA opens on a phone; after that the app opens straight onto Home (2026-10-09).
 - `start_selling_test.dart` — A buyer who starts selling later is asked what signup asks (2026-09-26): a few items - nothing more to fill in - or a business, which goes…
+- `store_app_polish_test.dart` — Store polish pass (app screenshots of Shop, The seller, Location and Contact): 1.
 - `store_billing_test.dart` — Store billing in the app (PRICING.md §5; backend stores/billing.py): the plan a store's own stock prices at, paying it through the shared c…
 - `store_bottom_nav_test.dart` — The store's floating navigation dock: the web store's Store menu on a phone (Home, Shop, Messages, Cart), floating over the shop.
 - `store_card_test.dart` — StoreCard: one card for every store list - the picture on the left, the facts beside it.
@@ -2124,6 +2125,7 @@ Modules:
 - `web/src/lib/visitor.ts` — This browser's anonymous visitor id, and the campaign link that brought it to a store - for the owner's counts (visits, cart additions) and…
 - `web/src/lib/web-api.ts` — The browser's calls to this site's own /api/stores routes - the only API the pages talk to.
 - `web/src/lib/web-app.ts` — BROKA as an installed web app (the manifest at /store/manifest.webmanifest).
+- `web/src/lib/whatsapp.ts` — Buyer-facing WhatsApp links for a store's opt-in WhatsApp number (`store.whatsapp_phone`).
 - `web/src/lib/zeno-guide.ts` — Zeno on the website (ZenoGuide.tsx):
 - `web/src/components/AccountHeader.tsx` — The top of the buyer's own BROKA pages - their orders and their messages, from every store.
 - `web/src/components/AccountTabs.tsx` — The account's sections as tabs, each with what is waiting in it: order updates not yet read, store conversations with a reply not yet read,…
@@ -2136,7 +2138,7 @@ Modules:
 - `web/src/components/CategoryPills.tsx`
 - `web/src/components/CheckoutView.tsx` — The cart page: every product, how many, the total - and how to buy them.
 - `web/src/components/Constellation.tsx` — The glowing connected dots behind every page, as in the app.
-- `web/src/components/ConversationHeader.tsx` — The top of a conversation with a store: who it is with - the store's sign and name, a link to its shop - and, for a question about one prod…
+- `web/src/components/ConversationHeader.tsx` — The top of a conversation with a store: who it is with - the store's sign and name, a link to its shop, and how quickly it usually replies…
 - `web/src/components/ConversationList.tsx` — The buyer's conversations with stores, as rows: with whom, about what, the newest line and when, and how many of the store's messages are u…
 - `web/src/components/EmptyState.tsx` — What a page shows when there is nothing to list - no products match, no orders yet, no conversations: what is missing, why it may be, and t…
 - `web/src/components/EnquiryThread.tsx` — Asking a store a question from its website - about the shop, or about one product - and reading its replies, with no app.
