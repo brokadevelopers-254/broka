@@ -142,6 +142,8 @@ const ORDER_ACTION_ROUTES: Record<string, string> = {
   confirm_received: 'received',
   report_problem: 'problem',
   reject_proposal: 'reject-proposal',
+  request_payment_extension: 'payment-extension-request',
+  approve_payment_extension: 'payment-extension',
 }
 
 const STARTERS = {

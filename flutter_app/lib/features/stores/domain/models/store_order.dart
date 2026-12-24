@@ -130,7 +130,10 @@ enum StoreOrderAction {
   confirm('confirm', 'confirm'),
   rejectProposal('reject_proposal', 'reject-proposal'),
   confirmReceived('confirm_received', 'received'),
-  reportProblem('report_problem', 'problem');
+  reportProblem('report_problem', 'problem'),
+  // Payment-deadline extensions (independent escrow only).
+  approvePaymentExtension('approve_payment_extension', 'payment-extension'),
+  requestPaymentExtension('request_payment_extension', 'payment-extension-request');
 
   const StoreOrderAction(this.value, this.path);
   final String value;
@@ -278,6 +281,92 @@ class StoreOrderPaymentReport {
 }
 
 /// How the buyer pays the store, and what each side has reported.
+/// Backend-owned payment-deadline state (`payment.deadline` on an order).
+///
+/// The server computes every deadline, label and `remainingText`; the app
+/// only renders what it is given and never starts or guesses a timer.
+class StoreOrderPaymentDeadline {
+  const StoreOrderPaymentDeadline({
+    this.state = 'not_applicable',
+    this.label = '',
+    this.deadlineAt,
+    this.deadlinePassedAt,
+    this.resolutionUntil,
+    this.activeTargetAt,
+    this.secondsRemaining,
+    this.remainingText,
+    this.inResolution = false,
+    this.externalConfirmationPending = false,
+    this.escrowInitiatedReportedAt,
+    this.extensionCount = 0,
+    this.maxExtensions = 0,
+    this.extensionsRemaining = 0,
+    this.extensionMinutes = 0,
+    this.extensionDurationLabel = '',
+    this.initialWindowMinutes = 0,
+    this.resolutionMinutes = 0,
+    this.resolutionDurationLabel = '',
+    this.initialWindowLabel = '',
+    this.extensionRequestedAt,
+  });
+
+  /// `counting_down`, `deadline_passed`, `external_payment_pending`,
+  /// `escrow_release_reported`, `not_started` or `not_applicable`.
+  final String state;
+  final String label;
+  final DateTime? deadlineAt;
+  final DateTime? deadlinePassedAt;
+  final DateTime? resolutionUntil;
+  final DateTime? activeTargetAt;
+  final int? secondsRemaining;
+  final String? remainingText;
+  final bool inResolution;
+  final bool externalConfirmationPending;
+  final DateTime? escrowInitiatedReportedAt;
+  final int extensionCount;
+  final int maxExtensions;
+  final int extensionsRemaining;
+  final int extensionMinutes;
+  final String extensionDurationLabel;
+  final int initialWindowMinutes;
+  final int resolutionMinutes;
+  final String resolutionDurationLabel;
+  final String initialWindowLabel;
+  final DateTime? extensionRequestedAt;
+
+  bool get hasCountdown => state == 'counting_down' && remainingText != null;
+  bool get isDeadlinePassed => state == 'deadline_passed';
+  bool get isExternalPending => state == 'external_payment_pending';
+
+  factory StoreOrderPaymentDeadline.fromJson(Object? json) {
+    if (json is! Map) return const StoreOrderPaymentDeadline();
+    final j = json.cast<String, dynamic>();
+    return StoreOrderPaymentDeadline(
+      state: _text(j['state']) ?? 'not_applicable',
+      label: _text(j['label']) ?? '',
+      deadlineAt: parseBackendUtc(j['deadline_at'] as String?),
+      deadlinePassedAt: parseBackendUtc(j['deadline_passed_at'] as String?),
+      resolutionUntil: parseBackendUtc(j['resolution_until'] as String?),
+      activeTargetAt: parseBackendUtc(j['active_target_at'] as String?),
+      secondsRemaining: _intOrNull(j['seconds_remaining']),
+      remainingText: _text(j['remaining_text']),
+      inResolution: j['in_resolution'] == true,
+      externalConfirmationPending: j['external_confirmation_pending'] == true,
+      escrowInitiatedReportedAt: parseBackendUtc(j['escrow_initiated_reported_at'] as String?),
+      extensionCount: _int(j['extension_count']),
+      maxExtensions: _int(j['max_extensions']),
+      extensionsRemaining: _int(j['extensions_remaining']),
+      extensionMinutes: _int(j['extension_minutes']),
+      extensionDurationLabel: _text(j['extension_duration_label']) ?? '',
+      initialWindowMinutes: _int(j['initial_window_minutes']),
+      resolutionMinutes: _int(j['resolution_minutes']),
+      resolutionDurationLabel: _text(j['resolution_duration_label']) ?? '',
+      initialWindowLabel: _text(j['initial_window_label']) ?? '',
+      extensionRequestedAt: parseBackendUtc(j['extension_requested_at'] as String?),
+    );
+  }
+}
+
 class StoreOrderPayment {
   const StoreOrderPayment({
     this.arrangement,
@@ -294,6 +383,7 @@ class StoreOrderPayment {
     this.statusNote,
     this.allowedReports = const [],
     this.notice = '',
+    this.deadline = const StoreOrderPaymentDeadline(),
   });
 
   /// "direct_to_seller" or "independent_escrow"; null until the buyer chose.
@@ -320,6 +410,9 @@ class StoreOrderPayment {
   /// What the record is and is not, from the server: shown wherever it is.
   final String notice;
 
+  /// Live backend payment-deadline / grace / external-pending state.
+  final StoreOrderPaymentDeadline deadline;
+
   factory StoreOrderPayment.fromJson(Object? json) {
     if (json is! Map) return const StoreOrderPayment();
     final j = json.cast<String, dynamic>();
@@ -343,6 +436,7 @@ class StoreOrderPayment {
       statusNote: _text(summary['status_note']),
       allowedReports: (j['allowed_reports'] as List?)?.whereType<String>().toList() ?? const [],
       notice: _text(j['notice']) ?? '',
+      deadline: StoreOrderPaymentDeadline.fromJson(j['deadline']),
     );
   }
 }

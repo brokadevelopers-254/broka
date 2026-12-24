@@ -1,7 +1,9 @@
 """Chat-first store orders: the request lands as an interactive message in
-the buyer's store conversation, one Accept confirms it and starts a 60-minute
-escrow payment hold, Decline carries a safe reason code into push/SMS, and
-unattended orders are counted for the dashboard/menu badges.
+the buyer's store conversation, one Accept confirms it and (for independent
+escrow) starts the configured payment window (24 hours by default, with a
+resolution grace period and seller extensions), Decline carries a safe
+reason code into push/SMS, and unattended orders are counted for the
+dashboard/menu badges.
 """
 import itertools
 import uuid
@@ -223,10 +225,15 @@ class TestInstantAcceptAndHold:
             )).one()
             assert reserved == 2
 
-        # Hold deadline is roughly an hour out, not 48 hours.
-        exp = datetime.fromisoformat(body["expires_at"].replace("Z", ""))
+        # Instant accept confirms the order (no legacy buyer_confirmation hold),
+        # and the escrow payment window is 24 hours by default.
+        assert body["expires_at"] is None
+        dl = body["payment"]["deadline"]
+        assert dl["state"] == "counting_down"
+        assert dl["extension_duration_label"] == "24 hours"
+        exp = datetime.fromisoformat(dl["deadline_at"].replace("Z", "").replace("+00:00", ""))
         delta = exp - datetime.utcnow()
-        assert timedelta(minutes=55) <= delta <= timedelta(minutes=65)
+        assert timedelta(hours=23, minutes=55) <= delta <= timedelta(hours=24, minutes=5)
 
         # Seller can go straight to preparing without buyer re-confirming.
         prep = await client.post(f"/orders/{order['id']}/preparing", json={}, headers=_auth(seller_token))
@@ -258,13 +265,28 @@ class TestInstantAcceptAndHold:
                           json={"confirm_immediately": True}, headers=_auth(seller_token))
 
         past = datetime.utcnow() - timedelta(minutes=5)
+        sb0 = await client.get(f"/orders/{ob['id']}", headers=_auth(seller_token))
+        assert sb0.json()["payment"]["deadline"]["state"] == "not_applicable"
         async with db_module.AsyncSessionLocal() as db:
-            await db.execute(update(StoreOrder).where(StoreOrder.id.in_([oa["id"], ob["id"]]))
-                             .values(expires_at=past))
+            await db.execute(update(StoreOrder).where(StoreOrder.id == oa["id"])
+                             .values(payment_deadline_at=past))
             await db.commit()
             push = await service.expire_due(db, now=datetime.utcnow())
         assert isinstance(push, list)
 
+        # Initial deadline missed -> grace period, NOT immediate expiry, stock still held.
+        sa = await client.get(f"/orders/{oa['id']}", headers=_auth(seller_token))
+        sb = await client.get(f"/orders/{ob['id']}", headers=_auth(seller_token))
+        assert sa.json()["status"] == "confirmed"
+        assert sa.json()["payment"]["deadline"]["state"] == "deadline_passed"
+        assert sb.json()["status"] == "confirmed"
+
+        # Grace period exhausted -> final expiry releases escrow order only.
+        async with db_module.AsyncSessionLocal() as db:
+            await db.execute(update(StoreOrder).where(StoreOrder.id == oa["id"])
+                             .values(payment_resolution_until=past))
+            await db.commit()
+            await service.expire_due(db, now=datetime.utcnow())
         sa = await client.get(f"/orders/{oa['id']}", headers=_auth(seller_token))
         sb = await client.get(f"/orders/{ob['id']}", headers=_auth(seller_token))
         assert sa.json()["status"] == "expired"
@@ -286,14 +308,16 @@ class TestInstantAcceptAndHold:
                                 headers=_auth(buyer_token))
         assert rep.status_code in (200, 201), rep.text
 
-        past = datetime.utcnow() - timedelta(minutes=5)
         async with db_module.AsyncSessionLocal() as db:
-            await db.execute(update(StoreOrder).where(StoreOrder.id == o["id"]).values(expires_at=past))
-            await db.commit()
-            await service.expire_due(db, now=datetime.utcnow())
+            row = (await db.execute(select(StoreOrder).where(StoreOrder.id == o["id"]))).scalar_one()
+            assert row.payment_deadline_at is None
+            assert row.payment_resolution_until is None
+            await service.expire_due(db, now=datetime.utcnow() + timedelta(days=30))
 
         got = (await client.get(f"/orders/{o['id']}", headers=_auth(seller_token))).json()
         assert got["status"] == "confirmed"
+        assert got["payment"]["deadline"]["state"] == "external_payment_pending"
+        assert got["payment"]["deadline"]["remaining_text"] is None
 
 
 class TestDeclineReasonAndBadges:
@@ -387,7 +411,10 @@ def test_config_defaults_to_four_hour_seller_response():
     try:
         s = Settings()
         assert s.store_order_seller_response_hours == 4
-        assert s.store_order_payment_hold_minutes == 60
+        assert s.store_order_payment_hold_minutes == 1440
+        assert s.store_order_payment_extension_minutes == 1440
+        assert s.store_order_payment_max_extensions == 2
+        assert s.store_order_payment_resolution_minutes == 1440
     finally:
         if old is not None:
             os.environ["STORE_ORDER_SELLER_RESPONSE_HOURS"] = old

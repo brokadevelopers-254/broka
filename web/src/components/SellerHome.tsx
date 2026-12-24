@@ -242,7 +242,7 @@ export function SellerHome() {
             {seller.orders_new} {seller.orders_new === 1 ? 'order request is' : 'order requests are'} waiting for your reply
           </p>
           <p className={orders.muted} style={{ margin: '6px 0 12px' }}>
-            Open the customer&apos;s message thread to Accept or Decline. Accepting reserves their stock for 60 minutes and
+            Open the customer&apos;s message thread to Accept or Decline. Accepting reserves their stock for a 24-hour escrow payment window (which you can extend) and
             tells them right away to pay.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

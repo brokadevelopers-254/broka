@@ -566,9 +566,11 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
   late final TextEditingController _addressCtrl = TextEditingController();
   final TextEditingController _phoneCtrl = TextEditingController();
   final TextEditingController _noteCtrl = TextEditingController();
-  late String _arrangement = paymentsShown ? 'independent_escrow' : 'direct_to_seller';
-  String _providerId = 'kenyaescrow';
+  late String _arrangement = 'direct_to_seller';
+  String _providerId = '';
   List<EscrowProviderOption> _providers = const [];
+  bool _providersLoading = true;
+  bool _userPickedArrangement = false;
   bool _busy = false;
   String? _error;
 
@@ -581,12 +583,30 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
     super.initState();
     if (paymentsShown) {
       widget.repository.getEscrowProviders().then((list) {
-        if (!mounted || list.isEmpty) return;
+        if (!mounted) return;
         setState(() {
+          _providersLoading = false;
           _providers = list;
-          if (!list.any((p) => p.id == _providerId)) _providerId = list.first.id;
+          if (list.isNotEmpty && !_userPickedArrangement) {
+            _arrangement = 'independent_escrow';
+            _providerId = list.any((p) => p.id == 'kenyaescrow')
+                ? 'kenyaescrow'
+                : list.first.id;
+          } else if (_arrangement == 'independent_escrow' &&
+              !list.any((p) => p.id == _providerId)) {
+            _arrangement = 'direct_to_seller';
+          }
+        });
+      }).catchError((_) {
+        if (!mounted) return;
+        setState(() {
+          _providersLoading = false;
+          _providers = const [];
+          _arrangement = 'direct_to_seller';
         });
       });
+    } else {
+      _providersLoading = false;
     }
   }
 
@@ -608,17 +628,22 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
       _busy = true;
       _error = null;
     });
+    final safeEscrow = _arrangement == 'independent_escrow' &&
+        !_providersLoading &&
+        _providers.any((p) => p.id == _providerId);
     final r = await widget.repository.createStoreOrder(
       storeId: widget.storeId,
       items: [
-        for (final i in widget.items) {'listing_id': i.listingId, 'quantity': i.quantity}
+        for (final i in widget.items)
+          {'listing_id': i.listingId, 'quantity': i.quantity}
       ],
       fulfilment: _method,
       deliveryAddress: _method == 'delivery' ? _addressCtrl.text.trim() : null,
       contactPhone: _phoneCtrl.text.trim(),
       note: _noteCtrl.text.trim(),
-      paymentArrangement: _arrangement,
-      paymentProviderId: _arrangement == 'independent_escrow' ? _providerId : null,
+      paymentArrangement:
+          safeEscrow ? 'independent_escrow' : 'direct_to_seller',
+      paymentProviderId: safeEscrow ? _providerId : null,
       idempotencyKey: _idempotencyKey,
     );
     if (!mounted) return;
@@ -695,36 +720,84 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
             ),
             const SizedBox(height: 10),
             if (paymentsShown) ...[
-              const Text('Preferred payment once accepted', style: TextStyle(color: BrokaColors.textHigh, fontWeight: FontWeight.w700)),
+              const Text('Preferred payment once accepted',
+                  style: TextStyle(
+                      color: BrokaColors.textHigh,
+                      fontWeight: FontWeight.w700)),
               Column(children: [
                 RadioListTile<String>(
                   key: const Key('checkout-pay-escrow'),
                   value: 'independent_escrow',
                   groupValue: _arrangement,
-                  onChanged: (v) => setState(() => _arrangement = v ?? 'independent_escrow'),
+                  onChanged: (_providersLoading || _providers.isEmpty)
+                      ? null
+                      : (v) => setState(() {
+                            _userPickedArrangement = true;
+                            _arrangement = v ?? 'independent_escrow';
+                            if (_providerId.isEmpty) {
+                              _providerId = _providers.first.id;
+                            }
+                          }),
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Escrow (recommended)', style: TextStyle(color: BrokaColors.textHigh, fontSize: 14)),
-                  subtitle: const Text("Pay on an independent service's official site after Accept", style: TextStyle(color: BrokaColors.textMid, fontSize: 11.5)),
+                  title: const Text('Escrow (recommended)',
+                      style:
+                          TextStyle(color: BrokaColors.textHigh, fontSize: 14)),
+                  subtitle: const Text(
+                      "Pay on an independent service's official site after Accept",
+                      style: TextStyle(
+                          color: BrokaColors.textMid, fontSize: 11.5)),
                 ),
-                RadioListTile<String>(
-                  key: const Key('checkout-pay-direct'),
-                  value: 'direct_to_seller',
-                  groupValue: _arrangement,
-                  onChanged: (v) => setState(() => _arrangement = v ?? 'direct_to_seller'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Pay the store directly', style: TextStyle(color: BrokaColors.textHigh, fontSize: 14)),
+                // RadioListTile does not fire onChanged when its value is
+                // already selected, so listen for the tap itself: tapping
+                // direct during provider load must lock that choice.
+                Listener(
+                  onPointerDown: (_) => _userPickedArrangement = true,
+                  child: RadioListTile<String>(
+                    key: const Key('checkout-pay-direct'),
+                    value: 'direct_to_seller',
+                    groupValue: _arrangement,
+                    onChanged: (v) => setState(() {
+                      _userPickedArrangement = true;
+                      _arrangement = v ?? 'direct_to_seller';
+                    }),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Pay the store directly',
+                        style: TextStyle(
+                            color: BrokaColors.textHigh, fontSize: 14)),
+                  ),
                 ),
               ]),
-              if (_arrangement == 'independent_escrow' && _providers.isNotEmpty)
+              if (_providersLoading)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 6),
+                  child: Text('Checking escrow providers…',
+                      style:
+                          TextStyle(color: BrokaColors.textMid, fontSize: 12)),
+                )
+              else if (_providers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    'Independent escrow is temporarily unavailable right now. You can pay the store directly.',
+                    key: Key('checkout-escrow-unavailable'),
+                    style: TextStyle(color: BrokaColors.textMid, fontSize: 12),
+                  ),
+                ),
+              if (_arrangement == 'independent_escrow' &&
+                  _providers.isNotEmpty &&
+                  !_providersLoading)
                 DropdownButtonFormField<String>(
                   key: const Key('checkout-provider'),
                   value: _providerId,
-                  decoration: const InputDecoration(labelText: 'Escrow service'),
+                  decoration:
+                      const InputDecoration(labelText: 'Escrow service'),
                   items: [
                     for (final p in _providers)
-                      DropdownMenuItem(value: p.id, child: Text('${p.name} (${p.domain})')),
+                      DropdownMenuItem(
+                          value: p.id, child: Text('${p.name} (${p.domain})')),
                   ],
-                  onChanged: (v) => setState(() => _providerId = v ?? _providerId),
+                  onChanged: (v) =>
+                      setState(() => _providerId = v ?? _providerId),
                 ),
             ],
             if (_error != null) ...[
@@ -748,7 +821,7 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
             const SizedBox(height: 8),
             Text(
               paymentsShown
-                  ? 'Nothing is paid now. Once the store accepts, stock is held for 60 minutes while you pay on your provider\'s site or directly. BROKA never holds your money.'
+                  ? 'Nothing is paid now. Once the store accepts an escrow order, your payment window is 24 hours by default (the store can grant extra 24-hour extensions, and stock stays reserved through a grace period). BROKA never holds your money.'
                   : 'Nothing is paid now. You pay the store directly once they accept - never a deposit to hold an item.',
               style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5, height: 1.35),
             ),

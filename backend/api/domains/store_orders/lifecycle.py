@@ -172,9 +172,17 @@ def check(action_name: str, *, status: str, role: str, fulfilment: str) -> Actio
     return action
 
 
-def allowed_actions(status: str, role: str, fulfilment: str) -> list[str]:
+def allowed_actions(status: str, role: str, fulfilment: str, *,
+                    can_extend_payment: bool = False,
+                    can_request_extension: bool = False) -> list[str]:
     """The actions `role` may take now, in the order a screen shows them.
-    Cancelling appears once, as "cancel"."""
+    Cancelling appears once, as "cancel".
+
+    Payment extension permissions depend on payment state (arrangement,
+    extension count and initiation reports) that this pure status table does
+    not hold, so the service passes `can_extend_payment` /
+    `can_request_extension` computed alongside `payment.allowed_reports`
+    and the matching service functions re-check them under the order lock."""
     names = []
     for action in ACTIONS.values():
         if action.role != role or status not in action.from_statuses:
@@ -182,6 +190,10 @@ def allowed_actions(status: str, role: str, fulfilment: str) -> list[str]:
         if action.fulfilment is not None and action.fulfilment != fulfilment:
             continue
         names.append("cancel" if action.name in CANCEL_BY_ROLE.values() else action.name)
+    if can_extend_payment and role == SELLER:
+        names.append("approve_payment_extension")
+    if can_request_extension and role == BUYER:
+        names.append("request_payment_extension")
     return names
 
 

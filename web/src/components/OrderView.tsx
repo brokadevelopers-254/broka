@@ -125,6 +125,12 @@ function ItemRow({ item, currency, storeSlug }: { item: OrderItem; currency: str
 }
 
 function deadline(order: Order): string | null {
+  const d = order.payment?.deadline
+  if (d?.state === 'counting_down') return `${d.label}${d.remaining_text ? `: ${d.remaining_text}` : ''}.`
+  if (d?.state === 'deadline_passed') return `${d.label} - stock is still reserved during the grace period.`
+  if (d?.state === 'external_payment_pending') {
+    return 'Escrow initiation reported - awaiting external confirmation (not verified by BROKA). The payment timer has stopped.'
+  }
   if (!order.expires_at) return null
   const when = formatWhen(order.expires_at)
   if (order.expiry_stage === 'seller_response') return `The store has until ${when} to reply, or the request lapses.`

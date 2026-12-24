@@ -15,8 +15,11 @@ Two routers, mounted in main.py:
     POST   /orders/{id}/preparing | ready | dispatch | delivered      the store
     POST   /orders/{id}/received | problem                            the buyer
     POST   /orders/{id}/cancel                                        either, by the rules
+    POST   /orders/chat-cards                                       batched compact cards for visible chat bubbles (party only)
     POST   /orders/{id}/payment-arrangement                           the buyer
     POST   /orders/{id}/payment-reports                               either: what they SAY happened
+    POST   /orders/{id}/payment-extension-request                     the buyer asks for more payment time
+    POST   /orders/{id}/payment-extension                             the store approves one extension
 
   /stores  (stores_router) - the store owner's views, and a buyer's questions
     GET    /stores/{id}/orders                     the store's orders (owner)
@@ -122,6 +125,12 @@ class ConfirmIn(BaseModel):
 
 class NoteIn(BaseModel):
     note: Optional[str] = Field(default=None, max_length=300)
+
+
+class ChatCardsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # The order_request bubbles visible in one thread (newest page), max 50.
+    ids: List[str] = Field(min_length=1, max_length=50)
 
 
 class ReadyIn(BaseModel):
@@ -304,6 +313,20 @@ async def order_timeline(
                                                buyer_id=buyer_id, include_cards=cards)
 
 
+@orders_router.post("/chat-cards")
+async def chat_cards_batch(
+    body: ChatCardsIn,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Compact live order cards for several chat bubbles in ONE request,
+    replacing one GET /orders/{id} per card. Only orders the caller is a
+    party to (buyer, or owner of the store) are returned; each card carries
+    the viewer's own role and allowed_actions."""
+    cards = await service.chat_cards_by_ids(db, ids=body.ids, caller_id=current_user["id"])
+    return {"cards": cards}
+
+
 @orders_router.get("/{order_id}")
 async def get_order(
     order_id: str,
@@ -453,6 +476,39 @@ async def report_payment(order_id: str, body: PaymentReportIn, background: Backg
     await store_order_action_limiter.check_and_record(f"user:{current_user['id']}")
     order, role, push_ids = await service.report_payment(
         db, order_id, current_user["id"], body.kind, body.reference, body.note)
+    if push_ids:
+        background.add_task(notify.deliver, push_ids)
+    await _push_card_refresh(background, order)
+    return await service.view(db, order, role)
+
+
+@orders_router.post("/{order_id}/payment-extension-request")
+async def request_payment_extension(
+    order_id: str, background: BackgroundTasks, body: Optional[NoteIn] = None,
+    current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    """The buyer asks for more payment time from the order's conversation
+    (independent escrow only; never extends the deadline by itself)."""
+    await store_order_action_limiter.check_and_record(f"user:{current_user['id']}")
+    order, role, push_ids = await service.request_payment_extension(
+        db, order_id=order_id, user_id=current_user["id"],
+        note=(body.note if body is not None else None))
+    if push_ids:
+        background.add_task(notify.deliver, push_ids)
+    await _push_card_refresh(background, order)
+    return await service.view(db, order, role)
+
+
+@orders_router.post("/{order_id}/payment-extension")
+async def approve_payment_extension(
+    order_id: str, background: BackgroundTasks,
+    current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    """The store approves one configured payment-deadline extension on an
+    independent escrow order."""
+    await store_order_action_limiter.check_and_record(f"user:{current_user['id']}")
+    order, role, push_ids = await service.approve_payment_extension(
+        db, order_id=order_id, user_id=current_user["id"])
     if push_ids:
         background.add_task(notify.deliver, push_ids)
     await _push_card_refresh(background, order)

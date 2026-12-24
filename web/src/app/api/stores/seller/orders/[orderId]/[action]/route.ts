@@ -65,6 +65,8 @@ const ACTIONS: Record<string, { path: string; shape: Shape }> = {
       note: text(b.note, 300) || undefined,
     }),
   },
+  // Seller approves one escrow payment-deadline extension. Body takes nothing.
+  'payment-extension': { path: 'payment-extension', shape: () => ({}) },
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ orderId: string; action: string }> }) {

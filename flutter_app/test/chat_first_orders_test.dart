@@ -481,10 +481,14 @@ void main() {
           accepted = true;
           return orderJson(status: 'confirmed', allowed: const ['start_preparing']);
         }
-        if (p == '/orders/o1') {
-          return accepted
-              ? orderJson(status: 'confirmed', allowed: const ['start_preparing'])
-              : orderJson();
+        if (p == '/orders/chat-cards') {
+          return {
+            'cards': {
+              'o1': accepted
+                  ? orderJson(status: 'confirmed', allowed: const ['start_preparing'])
+                  : orderJson(),
+            }
+          };
         }
         if (p.contains('read-status') || p.contains('thread-info')) return <String, dynamic>{};
         return null;
@@ -502,6 +506,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(accepted, isTrue);
       final acceptCalls = fakeRequests.where((r) => r.uri.path == '/orders/o1/accept');
+      expect(fakeRequests.where((r) => r.method == 'GET' && r.uri.path == '/orders/o1'), isEmpty);
       expect((acceptCalls.single.json as Map)['confirm_immediately'], isTrue);
       await tester.pumpWidget(const SizedBox());
       setFakeRoute(null);

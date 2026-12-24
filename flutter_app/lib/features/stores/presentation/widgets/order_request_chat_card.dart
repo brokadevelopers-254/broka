@@ -126,15 +126,67 @@ class _OrderRequestChatCardState extends State<OrderRequestChatCard> {
     });
   }
 
-  String? get _holdLine {
-    final o = widget.order;
-    if (o == null || o.status != StoreOrderStatus.confirmed || o.expiryStage != 'buyer_payment' || o.expiresAt == null) {
-      return null;
+  /// Payment-deadline banner driven ONLY by backend `payment.deadline`
+  /// (`state`, `label`, `remainingText`). Never computes a local timer, and
+  /// never renders a countdown for direct payment or reported initiation.
+  List<Widget> _deadlineWidgets(StoreOrder o) {
+    final d = o.payment.deadline;
+    final out = <Widget>[];
+    if (d.state == 'counting_down') {
+      out.add(Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          '${d.label}${d.remainingText != null ? ' · ${d.remainingText}' : ''}',
+          key: const Key('order-card-payment-deadline'),
+          style: const TextStyle(color: BrokaColors.neonCyan, fontSize: 12, fontWeight: FontWeight.w800),
+        ),
+      ));
+    } else if (d.state == 'deadline_passed') {
+      out.add(Container(
+        key: const Key('order-card-deadline-passed'),
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF59E0B).withOpacity(0.14),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(d.label, style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 12, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 3),
+          Text(
+            'Stock is still reserved during the grace period'
+            '${d.remainingText != null ? ' (${d.remainingText})' : ''}'
+            '${d.resolutionUntil != null ? ', until ${formatOrderWhen(d.resolutionUntil)}' : ''}. '
+            'The store can extend the payment window.',
+            style: const TextStyle(color: BrokaColors.textMid, fontSize: 11.5, height: 1.35),
+          ),
+        ]),
+      ));
+    } else if (d.state == 'external_payment_pending') {
+      out.add(Container(
+        key: const Key('order-card-external-pending'),
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: BrokaColors.neonPurple.withOpacity(0.14),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          '${d.label.isNotEmpty ? d.label : 'Escrow initiation reported - awaiting external confirmation'}\n'
+          'Not verified by BROKA · payment timer stopped, stock stays reserved.',
+          style: const TextStyle(color: BrokaColors.textHigh, fontSize: 11.5, height: 1.35),
+        ),
+      ));
     }
-    final secs = o.expiresAt!.difference(DateTime.now()).inSeconds;
-    if (secs <= 0) return 'Payment hold ended — refreshing…';
-    final mins = (secs / 60).ceil();
-    return 'Stock held · $mins min left to pay';
+    if (d.state != 'not_applicable' && (d.extensionCount > 0 || d.state == 'deadline_passed')) {
+      out.add(Padding(
+        padding: const EdgeInsets.only(top: 5),
+        child: Text('Extensions used: ${d.extensionCount}/${d.maxExtensions}',
+            key: const Key('order-card-extension-count'),
+            style: const TextStyle(color: BrokaColors.textMid, fontSize: 11)),
+      ));
+    }
+    return out;
   }
 
   Future<void> _pay() async {
@@ -192,7 +244,6 @@ class _OrderRequestChatCardState extends State<OrderRequestChatCard> {
       ]);
 
   Widget _loaded(StoreOrder o) {
-    final hold = _holdLine;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       Row(children: [
         Expanded(
@@ -235,11 +286,7 @@ class _OrderRequestChatCardState extends State<OrderRequestChatCard> {
           child: Text('Reason: ${o.declineReason}${o.isSeller ? '' : ' — reply below for another option.'}',
               style: const TextStyle(color: Color(0xFFFDA4AF), fontSize: 12)),
         ),
-      if (hold != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(hold, key: const Key('order-card-hold'), style: const TextStyle(color: BrokaColors.neonCyan, fontSize: 12, fontWeight: FontWeight.w800)),
-        ),
+      ..._deadlineWidgets(o),
       const SizedBox(height: 10),
       if (o.isSeller) ..._sellerControls(o) else ..._buyerControls(o),
       if (widget.errorText != null)
@@ -307,7 +354,15 @@ class _OrderRequestChatCardState extends State<OrderRequestChatCard> {
         ]),
       ];
     }
+    final d = o.payment.deadline;
     return [
+      if (d.extensionRequestedAt != null && o.status == StoreOrderStatus.confirmed)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 6),
+          child: Text('Buyer requested more time',
+              key: Key('order-card-extension-requested'),
+              style: TextStyle(color: Color(0xFFFBBF24), fontSize: 11.5, fontWeight: FontWeight.w700)),
+        ),
       Wrap(spacing: 8, runSpacing: 8, children: [
         if (o.can(StoreOrderAction.startPreparing))
           FilledButton(
@@ -330,6 +385,14 @@ class _OrderRequestChatCardState extends State<OrderRequestChatCard> {
           FilledButton(
             onPressed: _busy ? null : () => _run('mark_delivered'),
             child: const Text('Report delivered'),
+          ),
+        if (o.can(StoreOrderAction.approvePaymentExtension))
+          FilledButton(
+            key: const Key('order-card-extend-payment'),
+            onPressed: _busy ? null : () => _run('approve_payment_extension'),
+            child: Text(d.extensionDurationLabel.isNotEmpty
+                ? 'Extend by ${d.extensionDurationLabel}'
+                : 'Extend payment time'),
           ),
       ]),
     ];
@@ -385,6 +448,12 @@ class _OrderRequestChatCardState extends State<OrderRequestChatCard> {
           OutlinedButton(
             onPressed: _busy ? null : () => _run('payment-reports', {'kind': 'buyer_reported_payment_sent'}),
             child: const Text("I've paid the store"),
+          ),
+        if (o.can(StoreOrderAction.requestPaymentExtension))
+          OutlinedButton(
+            key: const Key('order-card-request-extension'),
+            onPressed: _busy ? null : () => _run('request_payment_extension'),
+            child: const Text('Request more time'),
           ),
       ]));
     }

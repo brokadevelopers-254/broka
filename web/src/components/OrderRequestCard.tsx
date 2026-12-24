@@ -10,6 +10,8 @@
 // - Buyer: waiting note while the request is unanswered; once accepted,
 //   Pay with the chosen independent escrow provider on its official site
 //   (or pay the store directly), then confirm receipt when it arrives.
+// - Payment-deadline banner, remaining time and extension duration labels
+//   all come from `card.payment.deadline` (backend), never a local timer.
 // BROKA never takes, holds or verifies money here; payment happens on the
 // provider's own site (or directly with the store).
 
@@ -17,7 +19,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
 import { REQUIRED_NOTICE, type EscrowProvider, readDirectory } from '@/lib/escrow-providers'
-import { formatMinor, type Order } from '@/lib/orders'
+import { formatMinor, formatWhen, type Order } from '@/lib/orders'
 
 import { Icon } from './Icon'
 import styles from './messaging.module.css'
@@ -30,29 +32,58 @@ const REASONS: Array<{ code: string; label: string }> = [
 
 export type OrderCardAction = (action: string, body?: Record<string, unknown>) => Promise<void>
 
-/** Module-level cache so several cards in one thread share one directory read. */
-let providersPromise: Promise<EscrowProvider[]> | null = null
+type DirectoryResult = { providers: EscrowProvider[]; ok: boolean }
+type ProvidersStatus = 'loading' | 'ready' | 'empty' | 'error'
 
-function loadProviders(): Promise<EscrowProvider[]> {
+/** Module-level cache so several cards in one thread share one directory read. */
+let providersPromise: Promise<DirectoryResult> | null = null
+
+/** Test hook (and manual retry): clears the shared directory cache. */
+export function resetOrderCardProvidersCache() {
+  providersPromise = null
+}
+
+function loadProviders(): Promise<DirectoryResult> {
   if (!providersPromise) {
     providersPromise = fetch('/api/stores/escrow-providers')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => readDirectory(data)?.providers ?? [])
-      .catch(() => {
-        providersPromise = null
-        return []
+      .then(async (r): Promise<DirectoryResult> => {
+        if (!r.ok) return { providers: [], ok: false }
+        const dir = readDirectory(await r.json())
+        return dir ? { providers: dir.providers, ok: true } : { providers: [], ok: false }
+      })
+      .catch((): DirectoryResult => ({ providers: [], ok: false }))
+      .then((res) => {
+        // A failed read is never cached as "directory is empty": a remount retries.
+        if (!res.ok) providersPromise = null
+        return res
       })
   }
   return providersPromise
 }
 
-function holdLabel(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const mins = Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 60_000))
-  if (mins <= 1) return 'under 1 min left'
-  if (mins < 60) return `${mins} min left`
-  const h = Math.floor(mins / 60)
-  return `${h}h ${mins % 60}m left`
+function pickDefaultProvider(list: EscrowProvider[]): string {
+  if (list.some((p) => p.id === 'kenyaescrow')) return 'kenyaescrow'
+  return list[0]?.id ?? ''
+}
+
+/** Selection derived straight from the backend's saved arrangement so a
+ *  late-arriving card (or a refreshed arrangement after polling/socket) is
+ *  reflected on the very first render, with no flash of a stale default. */
+function deriveSelection(
+  card: Order | undefined,
+  defaultPid: string,
+): { arrangement: 'independent_escrow' | 'direct_to_seller'; providerId: string } {
+  const saved = card?.payment.arrangement
+  if (saved === 'direct_to_seller') return { arrangement: 'direct_to_seller', providerId: defaultPid }
+  if (saved === 'independent_escrow') {
+    const savedPid = card?.payment.provider?.id
+    return {
+      arrangement: 'independent_escrow',
+      providerId: savedPid ?? (defaultPid || ''),
+    }
+  }
+  // Not chosen yet: recommend escrow only when the directory can actually serve it.
+  return { arrangement: defaultPid ? 'independent_escrow' : 'direct_to_seller', providerId: defaultPid }
 }
 
 export function OrderRequestCard({
@@ -76,39 +107,50 @@ export function OrderRequestCard({
   const [feeText, setFeeText] = useState('')
   const [declining, setDeclining] = useState(false)
   const [note, setNote] = useState('')
-  const [pickedProvider, setPickedProvider] = useState('')
-  const [pickedArrangement, setPickedArrangement] = useState<'independent_escrow' | 'direct_to_seller'>(
-    card?.payment.arrangement === 'direct_to_seller' ? 'direct_to_seller' : 'independent_escrow',
-  )
-  const [fetchedProviders, setFetchedProviders] = useState<EscrowProvider[]>([])
+  const [fetched, setFetched] = useState<DirectoryResult | null>(null)
 
   const canChooseBuyer = Boolean(card && card.role === 'buyer' && card.payment.can_choose)
   useEffect(() => {
-    if (!canChooseBuyer || givenProviders) return
+    if (!canChooseBuyer || givenProviders !== undefined) return
     let live = true
-    void loadProviders().then((list) => {
-      if (live) setFetchedProviders(list)
+    void loadProviders().then((res) => {
+      if (live) setFetched(res)
     })
     return () => {
       live = false
     }
   }, [canChooseBuyer, givenProviders])
 
-  if (!card) {
-    return (
-      <div className={styles.orderCard} data-testid="order-request-card" aria-busy="true">
-        <p className={styles.orderCardFallback}>{fallbackText}</p>
-        <p className={styles.orderCardHint}>Loading live order details…</p>
-      </div>
-    )
-  }
+  const list = givenProviders !== undefined ? givenProviders : (fetched?.providers ?? [])
+  const providersStatus: ProvidersStatus =
+    givenProviders !== undefined
+      ? givenProviders.length > 0
+        ? 'ready'
+        : 'empty'
+      : !canChooseBuyer
+        ? 'empty'
+        : fetched === null
+          ? 'loading'
+          : fetched.ok
+            ? fetched.providers.length > 0
+              ? 'ready'
+              : 'empty'
+            : 'error'
+  const defaultPid = pickDefaultProvider(list)
 
-  const providers = givenProviders ?? (fetchedProviders.length ? fetchedProviders : undefined)
-  const actions = new Set(card.allowed_actions)
-  const provider = card.payment.provider
-  const list = providers ?? []
-  const defaultPid = list.some((p) => p.id === 'kenyaescrow') ? 'kenyaescrow' : (list[0]?.id ?? '')
-  const effectivePid = pickedProvider || defaultPid
+  const syncKey = card
+    ? `${card.id}|${card.payment.arrangement ?? ''}|${card.payment.provider?.id ?? ''}|${defaultPid}`
+    : 'none'
+  const [selection, setSelection] = useState<{
+    key: string
+    arrangement: 'independent_escrow' | 'direct_to_seller'
+    providerId: string
+  } | null>(null)
+  const current =
+    selection && selection.key === syncKey ? selection : { key: syncKey, ...deriveSelection(card, defaultPid) }
+  const pickedArrangement = current.arrangement
+  const pickedProvider = current.providerId
+  const setPicked = (next: Partial<typeof current>) => setSelection({ ...current, ...next, key: syncKey })
 
   const run = async (action: string, body?: Record<string, unknown>) => {
     if (busy) return
@@ -125,14 +167,55 @@ export function OrderRequestCard({
     }
   }
 
+  if (!card) {
+    return (
+      <div className={styles.orderCard} data-testid="order-request-card" aria-busy="true">
+        <p className={styles.orderCardFallback}>{fallbackText}</p>
+        <p className={styles.orderCardHint}>Loading live order details…</p>
+      </div>
+    )
+  }
+
+  const actions = new Set(card.allowed_actions)
+  const provider = card.payment.provider
+  const escrowUsable = providersStatus === 'ready' && list.length > 0
+  const effectivePid = escrowUsable
+    ? list.some((p) => p.id === pickedProvider)
+      ? pickedProvider
+      : defaultPid
+    : ''
+  const savedEffectivePid = list.some((p) => p.id === provider?.id) ? provider?.id : effectivePid || provider?.id
+  const d = card.payment.deadline
+
+  const dirty =
+    (pickedArrangement === 'direct_to_seller' && card.payment.arrangement !== 'direct_to_seller') ||
+    (pickedArrangement === 'independent_escrow' &&
+      (card.payment.arrangement !== 'independent_escrow' ||
+        (effectivePid !== '' && effectivePid !== savedEffectivePid)))
+
+  const canSaveChoice = !busy && (pickedArrangement === 'direct_to_seller' || (escrowUsable && effectivePid !== ''))
+
+  const saveArrangement = () => {
+    if (!canSaveChoice) return
+    const sendEscrow = pickedArrangement === 'independent_escrow' && escrowUsable && effectivePid !== ''
+    void run('payment-arrangement', {
+      arrangement: sendEscrow ? 'independent_escrow' : 'direct_to_seller',
+      ...(sendEscrow ? { provider_id: effectivePid } : {}),
+    })
+  }
+
   const accept = () => {
     const parsed = feeOpen && feeText.trim() ? Number(feeText) : NaN
     const feeMinor = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : undefined
     void run('accept', { confirm_immediately: true, ...(feeMinor !== undefined ? { delivery_fee_minor: feeMinor } : {}) })
   }
 
-  const stage = card.expiry_stage === 'buyer_payment' && card.status === 'confirmed' ? 'buyer_payment' : card.expiry_stage
   const totalLabel = formatMinor(card.totals.display_total_minor, card.currency)
+  const showDeadlineState =
+    d && (d.state === 'counting_down' || d.state === 'deadline_passed' || d.state === 'external_payment_pending' || d.state === 'escrow_release_reported')
+  const externalPending =
+    d?.state === 'external_payment_pending' ||
+    (card.payment.arrangement === 'independent_escrow' && card.payment.summary.awaiting_external_confirmation && d?.state !== 'counting_down' && d?.state !== 'deadline_passed')
 
   return (
     <div
@@ -195,9 +278,40 @@ export function OrderRequestCard({
       )}
       {card.seller_note && <p className={styles.orderCardNotice}>Store note: {card.seller_note}</p>}
 
-      {stage === 'buyer_payment' && card.expires_at && (
-        <p className={styles.orderCardHold} data-testid="order-hold-countdown">
-          <Icon name="clock" size={14} aria-hidden="true" /> Stock held · {holdLabel(card.expires_at)} to pay
+      {/* ── Payment deadline / grace / external-confirmation banner (backend state only) ── */}
+      {d?.state === 'counting_down' && (
+        <p className={styles.orderCardHold} data-testid="order-payment-deadline">
+          <Icon name="clock" size={14} aria-hidden="true" /> {d.label}
+          {d.remaining_text ? ` · ${d.remaining_text}` : ''}
+          {d.active_target_at ? ` (pay by ${formatWhen(d.active_target_at)})` : ''}
+        </p>
+      )}
+      {d?.state === 'deadline_passed' && (
+        <div className={styles.orderCardHold} data-testid="order-deadline-passed" role="status">
+          <p style={{ margin: 0 }}>
+            <strong>{d.label}</strong>
+          </p>
+          <p style={{ margin: 0 }}>
+            Stock is still reserved during the grace period
+            {d.remaining_text ? ` (${d.remaining_text})` : ''}
+            {d.resolution_until ? ` until ${formatWhen(d.resolution_until)}` : ''}. The store can extend the payment window.
+          </p>
+        </div>
+      )}
+      {(d?.state === 'external_payment_pending' || (!d && externalPending)) && (
+        <p className={styles.orderCardNotice} data-testid="order-external-payment-pending" role="status">
+          Escrow initiation reported — awaiting external confirmation (not verified by BROKA). Your stock stays reserved
+          and the payment countdown has stopped.
+        </p>
+      )}
+      {showDeadlineState && d && (d.extension_count > 0 || d.state === 'deadline_passed') && (
+        <p className={styles.orderCardHint} data-testid="order-extension-count">
+          Extensions used: {d.extension_count} of {d.max_extensions}
+        </p>
+      )}
+      {d?.extension_requested_at && d.state !== 'not_applicable' && (
+        <p className={styles.orderCardHint} data-testid="order-extension-requested">
+          Buyer requested more payment time.
         </p>
       )}
 
@@ -292,6 +406,17 @@ export function OrderRequestCard({
               Report delivered
             </button>
           )}
+          {actions.has('approve_payment_extension') && (
+            <button
+              type="button"
+              className={styles.orderCardPrimary}
+              data-testid="order-extend-payment"
+              onClick={() => void run('approve_payment_extension', {})}
+              disabled={busy}
+            >
+              {busy ? 'Working…' : `Extend by ${d?.extension_duration_label ?? '24 hours'}`}
+            </button>
+          )}
         </div>
       )}
 
@@ -319,17 +444,33 @@ export function OrderRequestCard({
                 <select
                   aria-label="Payment method"
                   value={pickedArrangement}
-                  onChange={(e) => setPickedArrangement(e.target.value === 'direct_to_seller' ? 'direct_to_seller' : 'independent_escrow')}
+                  onChange={(e) =>
+                    setPicked({ arrangement: e.target.value === 'direct_to_seller' ? 'direct_to_seller' : 'independent_escrow' })
+                  }
                   disabled={busy}
                 >
-                  <option value="independent_escrow">Escrow (recommended)</option>
+                  <option value="independent_escrow" disabled={!escrowUsable}>
+                    {escrowUsable ? 'Escrow (recommended)' : 'Escrow — temporarily unavailable'}
+                  </option>
                   <option value="direct_to_seller">Pay the store directly</option>
                 </select>
               </label>
-              {pickedArrangement === 'independent_escrow' && list.length > 0 && (
+              {providersStatus === 'loading' && (
+                <p className={styles.orderCardHint} data-testid="order-escrow-loading">
+                  Checking escrow providers…
+                </p>
+              )}
+              {(providersStatus === 'empty' || providersStatus === 'error') && (
+                <p className={styles.orderCardHint} data-testid="order-escrow-unavailable" role="status">
+                  {providersStatus === 'error'
+                    ? 'The escrow provider list could not be loaded right now. Independent escrow is temporarily unavailable; you can pay the store directly.'
+                    : 'Independent escrow is temporarily unavailable right now. You can pay the store directly.'}
+                </p>
+              )}
+              {pickedArrangement === 'independent_escrow' && escrowUsable && (
                 <label>
                   <span className="visually-hidden">Escrow provider</span>
-                  <select aria-label="Escrow provider" value={effectivePid} onChange={(e) => setPickedProvider(e.target.value)} disabled={busy}>
+                  <select aria-label="Escrow provider" value={effectivePid} onChange={(e) => setPicked({ providerId: e.target.value })} disabled={busy}>
                     {list.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({p.domain})
@@ -338,26 +479,15 @@ export function OrderRequestCard({
                   </select>
                 </label>
               )}
-              {(pickedArrangement !== card.payment.arrangement ||
-                (pickedArrangement === 'independent_escrow' && effectivePid && effectivePid !== provider?.id)) && (
-                <button
-                  type="button"
-                  className={styles.orderCardSecondary}
-                  onClick={() =>
-                    void run('payment-arrangement', {
-                      arrangement: pickedArrangement,
-                      ...(pickedArrangement === 'independent_escrow' && effectivePid ? { provider_id: effectivePid } : {}),
-                    })
-                  }
-                  disabled={busy}
-                >
+              {dirty && (
+                <button type="button" className={styles.orderCardSecondary} onClick={saveArrangement} disabled={!canSaveChoice}>
                   Save payment choice
                 </button>
               )}
             </div>
           )}
 
-          {provider?.url && provider.url.startsWith('https://') ? (
+          {provider?.url && provider.url.startsWith('https://') && card.payment.arrangement !== 'direct_to_seller' ? (
             <>
               <a href={provider.url} target="_blank" rel="noopener noreferrer" className={styles.orderCardPayLink}>
                 Pay with {provider.name ?? 'provider'} <Icon name="arrow" size={14} aria-hidden="true" />
@@ -391,6 +521,17 @@ export function OrderRequestCard({
                 disabled={busy}
               >
                 I&apos;ve paid the store
+              </button>
+            )}
+            {actions.has('request_payment_extension') && (
+              <button
+                type="button"
+                className={styles.orderCardSecondary}
+                data-testid="order-request-extension"
+                onClick={() => void run('request_payment_extension', {})}
+                disabled={busy}
+              >
+                Request more time
               </button>
             )}
           </div>

@@ -898,6 +898,43 @@ class StoresRepository {
       _guard(() async => StoreOrder.fromJson(
           await _client.get('/orders/$orderId') as Map<String, dynamic>));
 
+  /// Live order cards for several chat bubbles in ONE request (POST
+  /// /orders/chat-cards), replacing one GET /orders/{id} per card. Orders
+  /// the caller is not a party to are simply absent from the map.
+  Future<Result<Map<String, StoreOrder>>> getOrderChatCards(List<String> ids) =>
+      _guard(() async {
+        final clean = ids
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toSet()
+            .take(50)
+            .toList();
+        if (clean.isEmpty) return <String, StoreOrder>{};
+        final data = await _client.post('/orders/chat-cards', {'ids': clean});
+        final raw = (data as Map?)?['cards'];
+        final out = <String, StoreOrder>{};
+        if (raw is Map) {
+          for (final entry in raw.entries) {
+            final v = entry.value;
+            if (v is Map) {
+              out['${entry.key}'] = StoreOrder.fromJson(v.cast<String, dynamic>());
+            }
+          }
+        }
+        return out;
+      });
+
+  /// Store owner approves one configured payment-deadline extension.
+  Future<Result<StoreOrder>> approvePaymentExtension(String orderId) =>
+      _orderAction(orderId, StoreOrderAction.approvePaymentExtension);
+
+  /// Buyer asks the store for more payment time (never extends it alone).
+  Future<Result<StoreOrder>> requestPaymentExtension(String orderId,
+          {String? note}) =>
+      _orderAction(orderId, StoreOrderAction.requestPaymentExtension, {
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      });
+
   /// Marks this order's updates read in the caller's own feed. Best-effort.
   Future<Result<int>> markOrderUpdatesRead(String orderId) => _guard(() async {
         final data = await _client

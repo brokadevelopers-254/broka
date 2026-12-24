@@ -502,6 +502,19 @@ describe("a buyer's actions on an order", () => {
     expect(bodies[2]).toEqual({})
   })
 
+  it('forwards a buyer payment-extension request but never exposes the seller approval route to buyers', async () => {
+    const stub = stubFetch({ [api('/orders/o1/payment-extension-request')]: json({ id: 'o1' }) })
+    const ok = await act('payment-extension-request', { note: 'Please give me a day', arrangement: 'independent_escrow' })
+    expect(ok.status).toBe(200)
+    expect(stub.to(api('/orders/o1/payment-extension-request'))[0]!.body).toEqual({ note: 'Please give me a day' })
+    expect(stub.calls.filter((c) => c.url === api('/orders/o1/payment-extension'))).toHaveLength(0)
+
+    const { fn } = stubFetch({})
+    const refused = await act('payment-extension', {})
+    expect(refused.status).toBe(404)
+    expect(fn).not.toHaveBeenCalled()
+  })
+
   it('passes a payment report as the buyer wrote it, nothing more', async () => {
     const { to } = stubFetch({ [api('/orders/o1/payment-reports')]: json({ id: 'o1' }) })
     await act('payment-reports', { kind: 'buyer_reported_payment_sent', reference: 'TX123', note: '', verified: true })

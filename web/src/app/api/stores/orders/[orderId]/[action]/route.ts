@@ -28,6 +28,12 @@ const ACTIONS: Record<string, { path: string; shape: Shape }> = {
     path: 'payment-reports',
     shape: (b) => ({ kind: text(b.kind, 40), reference: text(b.reference, 64) || undefined, note: text(b.note, 300) || undefined }),
   },
+  // Buyer asks for more payment time. The seller's approval endpoint is
+  // deliberately NOT on the buyer proxy - the API also enforces it (403).
+  'payment-extension-request': {
+    path: 'payment-extension-request',
+    shape: (b) => ({ note: text(b.note, 300) || undefined }),
+  },
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ orderId: string; action: string }> }) {

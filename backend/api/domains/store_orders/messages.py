@@ -34,6 +34,10 @@ PROBLEM_REPORTED = "problem_reported"
 EXPIRED = "expired"
 PAYMENT_ARRANGEMENT_SELECTED = "payment_arrangement_selected"
 PAYMENT_REPORTED = "payment_reported"
+# Payment-initiation deadline lifecycle (independent_escrow only):
+PAYMENT_DEADLINE_PASSED = "payment_deadline_passed"
+PAYMENT_EXTENDED = "payment_extended"
+PAYMENT_EXTENSION_REQUESTED = "payment_extension_requested"
 
 # What each event is called in an order's history.
 EVENT_LABELS = {
@@ -54,6 +58,9 @@ EVENT_LABELS = {
     EXPIRED: "Order expired",
     PAYMENT_ARRANGEMENT_SELECTED: "Payment arrangement chosen",
     PAYMENT_REPORTED: "Payment reported",
+    PAYMENT_DEADLINE_PASSED: "Escrow payment window passed - grace period started",
+    PAYMENT_EXTENDED: "Store extended the escrow payment deadline",
+    PAYMENT_EXTENSION_REQUESTED: "Buyer asked for more payment time",
 }
 
 
@@ -259,6 +266,13 @@ def web_push_note(kind: str, recipient_role: str, *, reference: str,
                                "The buyer reported a problem. Open the order to see it."),
             PAYMENT_REPORTED: (f"Payment update on {reference}",
                                "Reported by the buyer. BROKA does not see or verify payments."),
+            PAYMENT_DEADLINE_PASSED: (
+                f"Order {reference} payment window passed",
+                f"Stock is still reserved for a grace period. Extend the deadline or message the buyer.",
+            ),
+            PAYMENT_EXTENDED: (f"Payment window extended on {reference}", "You granted the buyer more time to pay."),
+            PAYMENT_EXTENSION_REQUESTED: (f"More payment time requested on {reference}",
+                                          "The buyer asked for more time to start the escrow payment."),
         }
     else:
         notes = {
@@ -278,6 +292,12 @@ def web_push_note(kind: str, recipient_role: str, *, reference: str,
                         f"Order {reference}: confirm you received it, or report a problem."),
             EXPIRED: ("Your order request expired", f"Order {reference} with {store} has expired."),
             PAYMENT_REPORTED: (f"{store}: payment update", f"Order {reference}. BROKA does not see or verify payments."),
+            PAYMENT_DEADLINE_PASSED: (
+                f"Payment window passed on {reference}",
+                f"Order {reference} is still reserved during the grace period. You can still start escrow or ask {store} for time.",
+            ),
+            PAYMENT_EXTENDED: (f"{store} gave you more payment time",
+                               f"Your payment window for order {reference} was extended. Open it to pay."),
         }
     return notes.get(kind, (f"Update on order {reference}", f"{store}. Open the order to see it."))
 
@@ -353,7 +373,7 @@ def notes_for(
         stage = detail.get("stage")
         buyer_body = (f"{store_name} didn't reply in time to order {reference}."
                       if stage == "seller_response" else
-                      (f"The payment window for order {reference} ran out, so {store_name}'s stock reservation ended."
+                      (f"Order {reference} was not paid or extended by the end of the grace period, so {store_name}'s stock reservation ended."
                        if stage == "buyer_payment" else
                        f"Order {reference} wasn't confirmed in time, so the store's offer lapsed."))
         return [
@@ -377,4 +397,30 @@ def notes_for(
                          "check your own records before you hand anything over.", True)]
         return [Note(lc.BUYER, f"{store_name}: {spec.label.lower()}",
                      f"Order {reference}. Reported by the store; BROKA does not see or verify payments.", True)]
+    if kind == PAYMENT_DEADLINE_PASSED:
+        # The initial escrow window passed but the order was NOT cancelled:
+        # stock stays held through the resolution window so both sides can
+        # talk, extend (seller) or start/report escrow.
+        until = detail.get("resolution_until_label") or "the grace period"
+        return [
+            Note(lc.BUYER, f"Payment window passed on {reference}",
+                 f"Stock is still reserved until {until}. Start escrow, or ask {store_name} to extend your deadline.", True),
+            Note(lc.SELLER, f"Order {reference} payment window passed",
+                 f"The buyer hasn't started escrow yet. Stock stays held until {until} - you can extend the deadline from the card.", True),
+        ]
+    if kind == PAYMENT_EXTENDED:
+        prev_label = detail.get("previous_deadline_label") or "the previous deadline"
+        new_label = detail.get("deadline_label") or "a new time"
+        count = int(detail.get("extension_count") or 1)
+        return [
+            Note(lc.BUYER, f"{store_name} extended your payment deadline",
+                 f"Order {reference}: payment window moved from {prev_label} to {new_label} "
+                 f"(extension {count}). The countdown continues.", True),
+            Note(lc.SELLER, f"Payment deadline extended on {reference}",
+                 f"Order {reference}: payment deadline extended to {new_label} (extension {count}).", False),
+        ]
+    if kind == PAYMENT_EXTENSION_REQUESTED:
+        return [Note(lc.SELLER, f"{buyer} asked for more payment time on {reference}",
+                     f"Order {reference}: the buyer asked for more time to start escrow. "
+                     "Open the card to grant an extension or reply in chat.", True)]
     return []

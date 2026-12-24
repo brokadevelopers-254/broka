@@ -153,22 +153,42 @@ export function WebCheckout({
   const accountPhone = session.status === 'signed_in' ? (session.user.phone ?? '') : ''
   const phone = draft.phone ?? accountPhone
 
-  const [arrangement, setArrangement] = useState<'independent_escrow' | 'direct_to_seller'>('independent_escrow')
-  const [providerId, setProviderId] = useState(() =>
-    !providers.length || providers.some((p) => p.id === 'kenyaescrow') ? 'kenyaescrow' : providers[0]!.id,
-  )
-  const chosenProvider = providers.find((p) => p.id === providerId)
+  // Never default to escrow without a real provider list to choose from: if
+  // the directory is empty or failed to load, default to paying the store
+  // directly and never send an invented provider id.
+  const escrowAvailable = providers.length > 0
+  const defaultPid = providers.some((p) => p.id === 'kenyaescrow') ? 'kenyaescrow' : (providers[0]?.id ?? '')
+  const [picked, setPicked] = useState<{
+    manual: boolean
+    arrangement: 'independent_escrow' | 'direct_to_seller'
+    providerId: string
+  }>({ manual: false, arrangement: 'independent_escrow', providerId: defaultPid })
 
-  const body = useMemo(() => ({
-    items: lines.map((l) => ({ listing_id: l.id, quantity: l.qty })),
-    fulfilment: draft.method,
-    delivery_address: draft.method === 'delivery' ? draft.address.trim() : undefined,
-    contact_phone: phone.trim() || undefined,
-    note: draft.note.trim() || undefined,
-    payment_arrangement: arrangement,
-    ...(arrangement === 'independent_escrow' && providerId ? { payment_provider_id: providerId } : {}),
-    ...attribution(storeId),
-  }), [lines, draft, phone, storeId, arrangement, providerId])
+  // Effective choice is derived on render: direct when escrow is unavailable,
+  // escrow default when providers arrive and the buyer hasn't chosen manually.
+  const arrangement: 'independent_escrow' | 'direct_to_seller' =
+    !escrowAvailable && picked.arrangement === 'independent_escrow'
+      ? 'direct_to_seller'
+      : !picked.manual && escrowAvailable
+        ? 'independent_escrow'
+        : picked.arrangement
+  const validPid = providers.some((p) => p.id === picked.providerId) ? picked.providerId : defaultPid
+  const chosenProvider = arrangement === 'independent_escrow' ? providers.find((p) => p.id === validPid) : undefined
+  const sendEscrow = arrangement === 'independent_escrow' && chosenProvider !== undefined
+
+  const body = useMemo(
+    () => ({
+      items: lines.map((l) => ({ listing_id: l.id, quantity: l.qty })),
+      fulfilment: draft.method,
+      delivery_address: draft.method === 'delivery' ? draft.address.trim() : undefined,
+      contact_phone: phone.trim() || undefined,
+      note: draft.note.trim() || undefined,
+      payment_arrangement: sendEscrow ? 'independent_escrow' : 'direct_to_seller',
+      ...(sendEscrow && chosenProvider ? { payment_provider_id: chosenProvider.id } : {}),
+      ...attribution(storeId),
+    }),
+    [lines, draft, phone, storeId, sendEscrow, chosenProvider],
+  )
 
   if (!accepting) {
     return (
@@ -295,13 +315,17 @@ export function WebCheckout({
       <fieldset className={styles.field} style={{ border: 0, padding: 0, margin: 0 }} data-testid="payment-choice">
         <legend className={styles.fieldLabel}>How do you prefer to pay once the store accepts?</legend>
         <div className={styles.choices}>
-          <label className={`${styles.choice} ${arrangement === 'independent_escrow' ? styles.choiceActive : ''}`}>
+          <label className={`${styles.choice} ${sendEscrow ? styles.choiceActive : ''}`}>
             <input
               type="radio"
               name="payment_arrangement"
               value="independent_escrow"
-              checked={arrangement === 'independent_escrow'}
-              onChange={() => setArrangement('independent_escrow')}
+              checked={sendEscrow}
+              disabled={!escrowAvailable}
+              onChange={() => {
+                if (!escrowAvailable) return
+                setPicked({ manual: true, arrangement: 'independent_escrow', providerId: validPid })
+              }}
             />
             <span>
               <strong>Escrow (recommended)</strong>
@@ -309,13 +333,15 @@ export function WebCheckout({
               <small className={styles.hint}>Pay on an independent escrow service&apos;s official site after {storeName} accepts.</small>
             </span>
           </label>
-          <label className={`${styles.choice} ${arrangement === 'direct_to_seller' ? styles.choiceActive : ''}`}>
+          <label className={`${styles.choice} ${!sendEscrow ? styles.choiceActive : ''}`}>
             <input
               type="radio"
               name="payment_arrangement"
               value="direct_to_seller"
-              checked={arrangement === 'direct_to_seller'}
-              onChange={() => setArrangement('direct_to_seller')}
+              checked={!sendEscrow}
+              onChange={() => {
+                setPicked({ manual: true, arrangement: 'direct_to_seller', providerId: validPid })
+              }}
             />
             <span>
               <strong>Pay the store directly</strong>
@@ -324,10 +350,15 @@ export function WebCheckout({
             </span>
           </label>
         </div>
-        {arrangement === 'independent_escrow' && providers.length > 0 && (
+        {!escrowAvailable && (
+          <p className={styles.hint} data-testid="checkout-escrow-unavailable" role="status" style={{ marginTop: 8 }}>
+            Independent escrow is temporarily unavailable right now. You can still place this order by paying the store directly.
+          </p>
+        )}
+        {sendEscrow && providers.length > 0 && (
           <div className={styles.field} style={{ marginTop: 10 }}>
             <label htmlFor="checkout-provider">Preferred escrow service</label>
-            <select id="checkout-provider" className={styles.input} value={providerId} onChange={(e) => setProviderId(e.target.value)}>
+            <select id="checkout-provider" className={styles.input} value={validPid} onChange={(e) => setPicked((prev) => ({ ...prev, providerId: e.target.value }))}>
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.domain})
@@ -341,8 +372,8 @@ export function WebCheckout({
       <ol className={styles.muted} style={{ paddingLeft: 18, display: 'grid', gap: 4 }}>
         <li>Your order arrives in your chat with {storeName} as a summary card. You get a push alert and a text when they answer.</li>
         <li>
-          {storeName} taps <strong>Accept</strong> (stock reserved for 60 minutes to pay) or <strong>Decline</strong> with a reason. Nothing is paid before
-          they accept.
+          {storeName} taps <strong>Accept</strong> (escrow orders then get a 24-hour payment window by default, and the store can grant extra
+          24-hour extensions before a grace period ends) or <strong>Decline</strong> with a reason. Nothing is paid before they accept.
         </li>
         <li>
           Once accepted, pay through the independent escrow service on its official site - or pay the store directly. BROKA does not take or hold the

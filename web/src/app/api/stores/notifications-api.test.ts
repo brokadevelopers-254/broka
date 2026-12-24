@@ -182,6 +182,14 @@ describe("a store's actions on its orders, from the website", () => {
     expect(to(api('/orders/o1/received'))).toHaveLength(0)
   })
 
+  it('forwards a seller payment-deadline extension approval with an empty body, and keeps buyer-only routes closed', async () => {
+    const { to } = stubFetch({ [api('/orders/o1/payment-extension')]: json(order) })
+    const res = await act('payment-extension', { payment_deadline_at: '2099-01-01T00:00:00Z', status: 'expired' })
+    expect(res.status).toBe(200)
+    expect(to(api('/orders/o1/payment-extension'))[0]!.body).toEqual({})
+    expect((await act('payment-extension-request', {})).status).toBe(404)
+  })
+
   it("refuses anything that isn't one of the store's actions, without calling the API", async () => {
     const { fn } = stubFetch({})
     for (const action of ['received', 'confirm', 'expire', 'constructor', '__proto__', 'payment-arrangement']) {

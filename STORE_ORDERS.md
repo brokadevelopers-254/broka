@@ -5,8 +5,9 @@ the app's cart, on any phone, tablet or computer. By default (chat-first,
 2026-12-24) checkout collects the items, handover details and preferred payment
 (Escrow recommended; **no money is taken before Accept**) and posts a summary
 into the buyer's existing chat with the store. A live **order card** inside
-that conversation gives the store **Accept** (one tap, stock reserved, 60-minute
-payment hold, buyer Pay button unlocked) or **Decline** (with a preset reason),
+that conversation gives the store **Accept** (one tap, stock reserved, a
+configurable **24-hour** independent-escrow payment window by default, buyer Pay
+button unlocked) or **Decline** (with a preset reason),
 and the buyer Pay and Confirm-received buttons once accepted. The store prepares
 and hands over; the buyer confirms they received it. The earlier two-step
 confirmation and propose/reject endpoints remain available and unchanged.
@@ -421,7 +422,9 @@ page keeps the app handoff (the production default).
 | `POST /orders` | buyer |
 | `GET /orders`, `GET /orders/{id}` | buyer (own) or the store's owner |
 | `POST /orders/{id}/accept`, `/propose`, `/decline`, `/preparing`, `/ready`, `/dispatch`, `/delivered` | store owner |
-| `POST /orders/{id}/confirm`, `/reject-proposal`, `/received`, `/problem`, `/payment-arrangement` | buyer |
+| `POST /orders/{id}/confirm`, `/reject-proposal`, `/received`, `/problem`, `/payment-arrangement`, `/payment-extension-request` | buyer |
+| `POST /orders/chat-cards` (batched `{"ids": [...]}` up to 50, party-only cards) | the order's buyer or the store's owner |
+| `POST /orders/{id}/payment-extension` (seller approves one escrow deadline extension) | store owner |
 | `POST /orders/{id}/cancel`, `/payment-reports` | either, by their own rules |
 | `GET /orders/notifications`, `/notifications/unread-count`, `POST /orders/notifications/read` | the recipient |
 | `GET /stores/{id}/orders?group=`, `GET /stores/{id}/orders/summary` | store owner |
@@ -456,7 +459,10 @@ Notification codes: `WEB_PUSH_OFF`, `SESSION_REQUIRED`, `SESSION_ENDED`,
 |---|---|
 | `STORE_ORDERS_ENABLED` | unset: on outside production, off in production. `sync: false` in `render.yaml`, so the Render→Railway sync doesn't copy it. |
 | `STORE_ORDER_SELLER_RESPONSE_HOURS` | 4 (hours a store has to answer a new request) |
-| `STORE_ORDER_PAYMENT_HOLD_MINUTES` | 60 (minutes stock stays held for an unpaid instant-accepted escrow order) |
+| `STORE_ORDER_PAYMENT_HOLD_MINUTES` | 1440 (24 hours: initial independent-escrow payment window after Accept/Confirm; bounds 1..43200) |
+| `STORE_ORDER_PAYMENT_EXTENSION_MINUTES` | 1440 (24 hours added per seller-approved payment extension; bounds 1..43200) |
+| `STORE_ORDER_PAYMENT_MAX_EXTENSIONS` | 2 (maximum seller-approved payment extensions per order; bounds 0..10) |
+| `STORE_ORDER_PAYMENT_RESOLUTION_MINUTES` | 1440 (24-hour grace window after a missed payment deadline before final expiry releases stock; bounds 1..10080) |
 | `STORE_ORDER_RESERVATION_HOURS` | 48 |
 | `STORE_ORDER_MAX_OPEN_PER_STORE` | 5 |
 
@@ -664,13 +670,17 @@ notifications are the thread's own, unchanged.
 4. **Accept or Decline in chat**: the card's **Accept** sends
    `POST /orders/{id}/accept {confirm_immediately: true, delivery_fee_minor?}`.
    With `confirm_immediately: true` the server confirms immediately
-   (`buyer_confirmed_at` set, status `confirmed`, event detail `instant: true`)
-   and sets `expires_at = now + STORE_ORDER_PAYMENT_HOLD_MINUTES` (default 60
-   minutes). Stock was already reserved for open orders (see `stock.py`), and
-   expiry only takes back the hold for unpaid `independent_escrow` orders with
-   no payment reports (`_unpaid_escrow_hold`); moving to preparing, ready or
-   dispatched clears `expires_at`. Legacy `accept` without
-   `confirm_immediately` still lands in `awaiting_buyer_confirmation` (48h).
+   (`buyer_confirmed_at` set, status `confirmed`, event detail `instant: true`,
+   `expires_at = NULL`). Stock is reserved at request creation (see `stock.py`).
+   Only `independent_escrow` orders start a payment-initiation clock
+   (`payment_deadline_at = now + STORE_ORDER_PAYMENT_HOLD_MINUTES`, default 24h):
+   when Accept leaves the arrangement unset, choosing `independent_escrow`
+   afterwards starts it, switching to `direct_to_seller` clears it (audited in
+   `payment_arrangement_selected` detail as `cleared_escrow_deadline`), and
+   re-picking an escrow provider while a clock is live never resets it.
+   Legacy `accept` without `confirm_immediately` still lands in
+   `awaiting_buyer_confirmation` (4h response window / reservation settings),
+   and buyer `confirm` starts the same escrow window.
 5. **Decline with reason**: `POST /orders/{id}/decline` accepts optional
    `reason_code` in `out_of_stock`, `delivery_unavailable`, `other` (saved in
    `store_orders.decline_reason_code`, added in schema revision 28). When the
@@ -691,6 +701,64 @@ notifications are the thread's own, unchanged.
 `GET /orders/timeline` keeps its labels-only response by default (and still
 exposes no names, addresses or phone numbers there); chat endpoints ask for
 `/orders/timeline?...&cards=true` to get the live `cards` map alongside `items`.
+App chat windows load their visible order bubbles in ONE call to
+`POST /orders/chat-cards` (`{"ids": [...]}`, 1-50 ids, deduplicated, party-only,
+constant batched queries per `(store, buyer, role)` group) instead of N+1
+`GET /orders/{id}` fetches.
+
+### Payment-deadline lifecycle (schema revision 29)
+
+All deadlines and durations come from the backend; clients render
+`payment.deadline` (`label`, `remaining_text`, `state`, timestamps, extension
+counts) verbatim and never invent a timer locally.
+
+- **States** (`payment.deadline.state`): `counting_down` (initial or extended
+  escrow window), `deadline_passed` (`in_resolution: true`, counting down the
+  grace window until `resolution_until`), `external_payment_pending` (buyer
+  reported `buyer_reported_escrow_initiated` — timer stopped, stock kept,
+  labelled as reported and `summary.verified` remains `false`),
+  `escrow_release_reported`, `not_started` (confirmed but no escrow window yet),
+  `not_applicable` (direct payment or non-escrow / closed order).
+- **Missed initial deadline**: the 5-minute expiry sweep (and lazy
+  `expire_if_due` on read/action) marks `payment_deadline_passed_at` and sets
+  `payment_resolution_until = deadline + STORE_ORDER_PAYMENT_RESOLUTION_MINUTES`
+  (default 24h). The order stays `confirmed` and stock stays reserved; both
+  buyer and seller get `payment_deadline_passed` push/in-app feed updates.
+- **Seller extension**: `POST /orders/{id}/payment-extension` (seller only —
+  buyer gets 403) works while `counting_down` or `deadline_passed`. It adds
+  `STORE_ORDER_PAYMENT_EXTENSION_MINUTES` to `max(now, previous_deadline)`,
+  clears grace fields and `payment_extension_requested_at`, increments
+  `payment_extension_count`, writes a `payment_extended` event with `actor_id`,
+  `previous_deadline_at` and `deadline_at`, notifies both parties and cancels
+  stale pending payment-nudge SMS rows. Past `STORE_ORDER_PAYMENT_MAX_EXTENSIONS`
+  (default 2) it answers `409 PAYMENT_EXTENSION_LIMIT`. Extensions are refused
+  on direct payment (`400`), after a payment report (`409`) or on closed orders
+  (`409`).
+- **Buyer request**: `POST /orders/{id}/payment-extension-request` (buyer only)
+  never changes the deadline itself; it records `payment_extension_requested_at`,
+  emits `payment_extension_requested` and notifies the seller to approve.
+- **Expiry vs extension races**: extensions, payment reports, arrangement
+  switches and expiry all take the order row lock (`SELECT ... FOR UPDATE` on
+  PostgreSQL) and re-check state under the lock. Final expiry releases each
+  item's `reserved_quantity` once via `_release_all` and writes one `expired`
+  event. Duplicate workers cannot double-release stock.
+- **Buyer reports escrow started**: `buyer_reported_escrow_initiated` stops and
+  clears the timer permanently, cancels pending payment-nudge SMS rows, keeps
+  stock reserved, and the expiry worker never cancels on the payment clock for
+  that order. `direct_to_seller` never runs an escrow timer.
+- **Legacy orders**: pre-migration `confirmed` rows with `payment_deadline_at IS
+  NULL` stay readable (`not_started`) and are never auto-expired by a guessed
+  deadline; rows from early PR #87 carrying a past `expires_at` on `confirmed`
+  adopt that timestamp as a missed initial deadline and receive the resolution
+  grace period instead of instant cancellation.
+
+### Schema revision 29
+
+`SCHEMA_VERSION = 29` (`store_order_payment_deadlines`), idempotent migrations
+in `database.py`, all additive `TIMESTAMP` / integer columns on `store_orders`:
+`payment_deadline_at` (indexed), `payment_deadline_passed_at`,
+`payment_resolution_until` (indexed), `payment_extension_count INTEGER NOT NULL
+DEFAULT 0`, `payment_extension_requested_at`, `escrow_initiated_reported_at`.
 
 ### Unattended order badges and inbox
 

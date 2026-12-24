@@ -866,6 +866,19 @@ void main() {
 
     testWidgets('one cart checkout collects delivery and preferred payment, then opens the chat', (tester) async {
       final client = MockClient((req) async {
+        if (req.url.path.endsWith('/escrow-providers')) {
+          return _json({
+            'providers': [
+              {
+                'id': 'kenyaescrow',
+                'name': 'Kenya Escrow',
+                'website_url': 'https://kenyaescrow.com/',
+                'canonical_domain': 'kenyaescrow.com',
+              }
+            ]
+          });
+        }
+        expect(req.method, 'POST');
         expect(req.headers['x-idempotency-key'], isNotNull);
         final body = jsonDecode(req.body) as Map<String, dynamic>;
         expect(body['payment_arrangement'], 'independent_escrow');
@@ -894,7 +907,8 @@ void main() {
       // Default preferred payment is escrow (recommended).
       expect(find.text('Escrow (recommended)'), findsOneWidget);
       await tester.enterText(find.byKey(const Key('checkout-address')), 'Kilimani, Nairobi');
-      await tester.ensureVisible(find.byKey(const Key('checkout-submit')));
+      await tester.dragUntilVisible(find.byKey(const Key('checkout-submit')),
+          find.byKey(const Key('checkout-sheet')), const Offset(0, -120));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('checkout-submit')));
       await tester.pumpAndSettle();

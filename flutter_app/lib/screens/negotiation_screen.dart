@@ -2171,7 +2171,8 @@ class _NegotiationScreenState extends State<NegotiationScreen>
   }
 
   /// Reads live order state for the order_request summary bubbles (newest
-  /// 20) in a few parallel calls and updates their cards in place.
+  /// 20) in ONE batched POST /orders/chat-cards call and updates them in
+  /// place (no per-card GET N+1).
   Future<void> _loadOrderCards({bool refreshAll = false}) async {
     final ids = <String>{};
     for (final m in _messages) {
@@ -2182,16 +2183,13 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     if (ids.isEmpty || !mounted) return;
     final todo = ids.toList().reversed.take(20).where((id) => refreshAll || !_orderCards.containsKey(id)).toList();
     if (todo.isEmpty) return;
-    final results = await Future.wait([for (final id in todo) _storesRepo.getOrder(id)]);
+    final r = await _storesRepo.getOrderChatCards(todo);
     if (!mounted) return;
-    var changed = false;
-    for (final r in results) {
-      if (r case Success<StoreOrder>(:final data)) {
-        _orderCards[data.id] = data;
-        changed = true;
+    if (r case Success<Map<String, StoreOrder>>(:final data)) {
+      if (data.isNotEmpty) {
+        setState(() => _orderCards.addAll(data));
       }
     }
-    if (changed) setState(() {});
   }
 
   Future<void> _runOrderCardAction(String orderId, String action, Map<String, dynamic> body) async {
@@ -2214,6 +2212,12 @@ class _NegotiationScreenState extends State<NegotiationScreen>
       'confirm' => await _storesRepo.confirmOrder(orderId, (body['revision'] as num?)?.toInt() ?? (_orderCards[orderId]?.revision ?? 0)),
       'confirm_received' => await _storesRepo.confirmOrderReceived(orderId),
       'payment-reports' => await _storesRepo.reportOrderPayment(orderId, kind: body['kind'] as String? ?? ''),
+      'approve_payment_extension' => await _storesRepo.approvePaymentExtension(orderId),
+      'request_payment_extension' =>
+        await _storesRepo.requestPaymentExtension(orderId, note: body['note'] as String?),
+      'payment-arrangement' => await _storesRepo.chooseOrderPayment(orderId,
+          arrangement: body['arrangement'] as String? ?? '',
+          providerId: body['provider_id'] as String?),
       _ => Failure('That action is not available here.'),
     };
     if (!mounted) return;
@@ -2238,10 +2242,10 @@ class _NegotiationScreenState extends State<NegotiationScreen>
   }
 
   Future<void> _refreshSingleOrderCard(String orderId) async {
-    final r = await _storesRepo.getOrder(orderId);
+    final r = await _storesRepo.getOrderChatCards([orderId]);
     if (!mounted) return;
-    if (r case Success<StoreOrder>(:final data)) {
-      setState(() => _orderCards[orderId] = data);
+    if (r case Success<Map<String, StoreOrder>>(:final data)) {
+      if (data.isNotEmpty) setState(() => _orderCards.addAll(data));
     }
   }
 
