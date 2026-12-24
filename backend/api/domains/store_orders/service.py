@@ -984,22 +984,15 @@ async def act(db: AsyncSession, order_id: str, user_id: str, action: str,
     order = await _lock(db, order_id)
     role = await _role(db, order, user_id)
     now = datetime.utcnow()
-    clock_push: list[str] = []
     if order.status in lc.EXPIRABLE and order.expires_at is not None and order.expires_at <= now:
         # Seller-response / buyer-confirmation clock: unchanged hard expiry.
         await _expire_locked(db, order, now)
         raise order_error(409, "ORDER_EXPIRED", "This order expired before that could be done.")
-    if order.status == lc.CONFIRMED:
-        # Advance the payment clock under the order lock first. Entering
-        # resolution lets the action ride along (e.g. seller extends right
-        # after the window passed); only an exhausted resolution period
-        # finalizes expiry here.
-        changed, final_expired, clock_ids = await _advance_payment_clock_locked(db, order, now)
-        clock_push.extend(clock_ids)
-        if final_expired:
-            await _commit(db)
-            raise order_error(409, "ORDER_EXPIRED",
-                              "The payment window and grace period ended before that could be done.")
+    # Advance the payment clock under the order lock first. Entering
+    # resolution lets the action ride along (e.g. seller extends right
+    # after the window passed); an exhausted resolution period commits
+    # final expiry and rejects here with 409 ORDER_EXPIRED.
+    clock_push = await _advance_payment_clock_or_expire(db, order, now)
     name = lc.CANCEL_BY_ROLE.get(role, action) if action == "cancel" else action
     try:
         lc.check(name, status=order.status, role=role, fulfilment=order.fulfilment)
@@ -1171,6 +1164,40 @@ async def _advance_payment_clock_locked(db: AsyncSession, order: StoreOrder,
         },
     )
     return True, False, ids
+
+
+async def _advance_payment_clock_or_expire(db: AsyncSession, order: StoreOrder,
+                                           now: datetime) -> list[str]:
+    """Advance one LOCKED order's payment clock and enforce final expiry
+    before any payment-specific mutation runs. Shared by `act` and all four
+    payment operations (choose_payment, report_payment, extension request,
+    extension approval) so none can revive or modify an order past its final
+    resolution deadline when the background worker has not run yet.
+
+    When final expiry is due:
+      - `_advance_payment_clock_locked` has already run `_expire_in_tx` in this
+        session (status -> `expired`, stock released ONCE via the items'
+        `reserved_quantity` flags, clock fields cleared, one `expired` event,
+        feed notifications and durable outbox rows queued);
+      - we COMMIT before raising HTTPException so the 409 response (or session
+        close/rollback) can never undo the expiry or stock release;
+      - push delivery runs AFTER commit, outside the transaction, with the
+        normal pending-push sweep still able to retry it.
+    Returns push ids accumulated on the non-expired path for the caller to
+    return after its own commit."""
+    if order.status == lc.EXPIRED:
+        raise order_error(409, "ORDER_EXPIRED", "This order has already expired.")
+    if order.status != lc.CONFIRMED:
+        return []
+    _, final_expired, clock_push = await _advance_payment_clock_locked(db, order, now)
+    if final_expired:
+        await _commit(db)
+        from api.domains.store_orders import notify
+        if clock_push:
+            await notify.deliver(clock_push)
+        raise order_error(409, "ORDER_EXPIRED",
+                          "The payment window and grace period ended before that could be done.")
+    return clock_push
 
 
 async def _expire_in_tx(db: AsyncSession, order: StoreOrder, now: datetime, *,
@@ -1464,18 +1491,19 @@ async def choose_payment(db: AsyncSession, order_id: str, user_id: str, arrangem
     require_enabled()
     if arrangement not in lc.ARRANGEMENTS:
         raise order_error(400, "PAYMENT_ARRANGEMENT_INVALID", "Choose direct payment or an escrow provider.")
-    provider = await _provider(db, provider_id) if arrangement == lc.INDEPENDENT_ESCROW else None
     order = await _lock(db, order_id)
     role = await _role(db, order, user_id)
     if role != lc.BUYER:
         raise order_error(403, "PAYMENT_ARRANGEMENT_FORBIDDEN", "Only the buyer chooses how to pay.")
+    now = datetime.utcnow()
+    clock_push = await _advance_payment_clock_or_expire(db, order, now)
+    provider = await _provider(db, provider_id) if arrangement == lc.INDEPENDENT_ESCROW else None
     if order.status not in lc.ARRANGEMENT_SELECTABLE:
         raise order_error(409, "PAYMENT_ARRANGEMENT_CLOSED", "This order has ended; there is nothing to pay.")
     payment, reports = await _payment_rows(db, order.id)
     if reports:
         raise order_error(409, "PAYMENT_ARRANGEMENT_LOCKED",
                           "A payment has already been reported on this order, so how it is paid can't change.")
-    now = datetime.utcnow()
     if payment is None:
         payment = StoreOrderPayment(id=_uuid(), order_id=order.id, selected_at=now)
         db.add(payment)
@@ -1518,7 +1546,7 @@ async def choose_payment(db: AsyncSession, order_id: str, user_id: str, arrangem
                    if cleared_deadline else {})},
     )
     await _commit(db)
-    return order, role, ids
+    return order, role, list(dict.fromkeys([*clock_push, *ids]))
 
 
 @_conflict_safe
@@ -1534,6 +1562,8 @@ async def report_payment(db: AsyncSession, order_id: str, user_id: str, kind: st
     note_text = clean_text(note, 300)
     order = await _lock(db, order_id)
     role = await _role(db, order, user_id)
+    now = datetime.utcnow()
+    clock_push = await _advance_payment_clock_or_expire(db, order, now)
     payment, reports = await _payment_rows(db, order.id)
     try:
         spec = lc.check_report(kind, role=role, status=order.status,
@@ -1542,7 +1572,6 @@ async def report_payment(db: AsyncSession, order_id: str, user_id: str, kind: st
         raise _transition_error(exc)
     if any(r.kind == kind for r in reports):
         raise order_error(409, "PAYMENT_ALREADY_REPORTED", "That has already been reported on this order.")
-    now = datetime.utcnow()
     if payment is None:
         # Only a store confirming a direct payment gets here without an
         # arrangement (lifecycle.check_report): it is one, so say so.
@@ -1585,7 +1614,7 @@ async def report_payment(db: AsyncSession, order_id: str, user_id: str, kind: st
         detail={"report_kind": spec.kind, "label": spec.label, "verified": False},
     )
     await _commit(db)
-    return order, role, ids
+    return order, role, list(dict.fromkeys([*clock_push, *ids]))
 
 
 @_conflict_safe
@@ -1600,6 +1629,7 @@ async def request_payment_extension(db: AsyncSession, *, order_id: str, user_id:
     if role != lc.BUYER:
         raise order_error(403, "PAYMENT_EXTENSION_FORBIDDEN", "Only the buyer asks for more payment time.")
     now = datetime.utcnow()
+    clock_push = await _advance_payment_clock_or_expire(db, order, now)
     payment, reports = await _payment_rows(db, order.id)
     if order.status != lc.CONFIRMED:
         raise order_error(409, "PAYMENT_EXTENSION_CLOSED",
@@ -1626,7 +1656,7 @@ async def request_payment_extension(db: AsyncSession, *, order_id: str, user_id:
                 **({"note": text_note} if text_note else {})},
     )
     await _commit(db)
-    return order, role, ids
+    return order, role, list(dict.fromkeys([*clock_push, *ids]))
 
 
 @_conflict_safe
@@ -1645,12 +1675,7 @@ async def approve_payment_extension(db: AsyncSession, *, order_id: str, user_id:
         raise order_error(403, "PAYMENT_EXTENSION_FORBIDDEN",
                           "Only the store can approve more payment time.")
     now = datetime.utcnow()
-    if order.status == lc.CONFIRMED:
-        changed, final_expired, clock_push = await _advance_payment_clock_locked(db, order, now)
-        if final_expired:
-            await _commit(db)
-            raise order_error(409, "ORDER_EXPIRED",
-                              "The payment window and grace period already ended, so the order expired.")
+    clock_push = await _advance_payment_clock_or_expire(db, order, now)
     payment, reports = await _payment_rows(db, order.id)
     if order.status != lc.CONFIRMED:
         raise order_error(409, "PAYMENT_EXTENSION_CLOSED",

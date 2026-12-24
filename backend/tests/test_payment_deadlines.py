@@ -1093,3 +1093,218 @@ class TestIdempotencyFingerprintAndConcurrency:
 async def _session_dialect() -> str:
     async with db_module.AsyncSessionLocal() as db:
         return db.get_bind().dialect.name
+
+
+# ── 18: delayed expiry worker — payment endpoints must finalize expiry ────
+
+
+_PAYMENT_OPS = (
+    "switch_direct",
+    "switch_provider",
+    "report_initiation",
+    "request_extension",
+    "approve_extension",
+)
+
+
+def _op_request(client, op: str, oid: str, buyer_token: str, seller_token: str):
+    if op == "switch_direct":
+        return client.post(f"/orders/{oid}/payment-arrangement",
+                           json={"arrangement": lc.DIRECT_TO_SELLER},
+                           headers=_auth(buyer_token))
+    if op == "switch_provider":
+        return client.post(f"/orders/{oid}/payment-arrangement",
+                           json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "kelele"},
+                           headers=_auth(buyer_token))
+    if op == "report_initiation":
+        return client.post(f"/orders/{oid}/payment-reports",
+                           json={"kind": lc.BUYER_REPORTED_ESCROW_INITIATED, "reference": "EXT-123"},
+                           headers=_auth(buyer_token))
+    if op == "request_extension":
+        return client.post(f"/orders/{oid}/payment-extension-request",
+                           json={"note": "Please give me another day"},
+                           headers=_auth(buyer_token))
+    if op == "approve_extension":
+        return client.post(f"/orders/{oid}/payment-extension",
+                           json={}, headers=_auth(seller_token))
+    raise AssertionError(op)
+
+
+async def _set_past_final_resolution(oid: str, *, in_past: bool = True) -> None:
+    now = datetime.utcnow()
+    async with db_module.AsyncSessionLocal() as db:
+        await db.execute(update(StoreOrder).where(StoreOrder.id == oid).values(
+            payment_deadline_at=now - timedelta(hours=3),
+            payment_deadline_passed_at=now - timedelta(hours=3),
+            payment_resolution_until=(now - timedelta(hours=1)) if in_past else (now + timedelta(hours=20)),
+        ))
+        await db.commit()
+
+
+async def _assert_final_expiry_once(oid: str, lid: str, *, qty: int = 3) -> None:
+    async with db_module.AsyncSessionLocal() as db:
+        order = (await db.execute(select(StoreOrder).where(StoreOrder.id == oid))).scalar_one()
+        assert order.status == lc.EXPIRED
+        assert order.closed_at is not None
+        assert order.expires_at is None
+        assert order.payment_deadline_at is None
+        assert order.payment_deadline_passed_at is None
+        assert order.payment_resolution_until is None
+        assert order.payment_extension_requested_at is None
+        assert order.escrow_initiated_reported_at is None
+        assert int(order.payment_extension_count or 0) == 0
+
+        listing = (await db.execute(select(Listing).where(Listing.id == lid))).scalar_one()
+        assert int(listing.stock_reserved or 0) == 0
+        items = (await db.execute(select(StoreOrderItem).where(StoreOrderItem.order_id == oid))).scalars().all()
+        assert all(int(i.reserved_quantity or 0) == 0 and i.stock_state == "released" for i in items)
+
+        events = (await db.execute(select(StoreOrderEvent).where(StoreOrderEvent.order_id == oid))).scalars().all()
+        assert sum(1 for e in events if e.kind == msg.EXPIRED) == 1
+        # Rejected operation never wrote its own audit event.
+        forbidden_kinds = {
+            msg.PAYMENT_ARRANGEMENT_SELECTED, msg.PAYMENT_REPORTED,
+            msg.PAYMENT_EXTENSION_REQUESTED, msg.PAYMENT_EXTENDED,
+        }
+        assert not [e for e in events if e.kind in forbidden_kinds]
+
+        reports = (await db.execute(select(StoreOrderPaymentReport).where(
+            StoreOrderPaymentReport.order_id == oid))).scalars().all()
+        assert reports == []
+        payment = (await db.execute(select(StoreOrderPayment).where(
+            StoreOrderPayment.order_id == oid))).scalar_one()
+        assert payment.arrangement == lc.INDEPENDENT_ESCROW
+        assert payment.provider_id == "kenyaescrow"
+
+        # Expiry notifications persisted & queued in the same committed transaction.
+        notes = (await db.execute(select(StoreOrderNotification).where(
+            StoreOrderNotification.order_id == oid, StoreOrderNotification.kind == msg.EXPIRED,
+        ))).scalars().all()
+        assert {lc.BUYER, lc.SELLER} <= {n.recipient_role for n in notes}
+
+
+class TestDelayedExpiryWorkerGuard:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("op", _PAYMENT_OPS)
+    async def test_past_resolution_rejected_and_expiry_committed_once(self, client, op):
+        _, seller_token, store_id = await _seller(client)
+        lid = await _listing(client, seller_token, store_id, quantity=10)
+        _, buyer_token = await _buyer(client)
+        body = await _accepted(client, seller_token, buyer_token, store_id, lid, quantity=3)
+        oid = body["id"]
+        assert await _stock(lid) == (3, 3)
+
+        # Simulate a delayed worker: both clocks are in the past directly in
+        # the DB, and expire_due() has NEVER been run.
+        await _set_past_final_resolution(oid, in_past=True)
+        pre = await _order_row(oid)
+        assert pre.status == lc.CONFIRMED  # worker still has not touched it
+        assert await _stock(lid) == (3, 3)
+
+        r = await _op_request(client, op, oid, buyer_token, seller_token)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == "ORDER_EXPIRED"
+
+        # 409 committed the expiry transition rather than rolling it back.
+        await _assert_final_expiry_once(oid, lid)
+
+        # Repeating the SAME request (or any other payment op) cannot release
+        # stock again, write another event, or record a report/extension.
+        repeat = await _op_request(client, op, oid, buyer_token, seller_token)
+        assert repeat.status_code == 409 and repeat.json()["detail"]["code"] == "ORDER_EXPIRED"
+        other = "switch_direct" if op != "switch_direct" else "request_extension"
+        cross = await _op_request(client, other, oid, buyer_token, seller_token)
+        assert cross.status_code == 409 and cross.json()["detail"]["code"] == "ORDER_EXPIRED"
+        await _assert_final_expiry_once(oid, lid)
+
+        # Once the delayed worker eventually runs, it is a no-op.
+        async with db_module.AsyncSessionLocal() as db:
+            await service.expire_due(db)
+        await _assert_final_expiry_once(oid, lid)
+        assert await _stock(lid) == (0, 0)
+
+
+class TestResolutionBoundaryPreserved:
+    @pytest.mark.asyncio
+    async def test_actions_during_resolution_still_follow_permitted_rules(self, client):
+        _, seller_token, store_id = await _seller(client)
+        lid = await _listing(client, seller_token, store_id, quantity=30)
+
+        # 1. Switch to direct during grace -> allowed, keeps stock, clears clock.
+        _, b1 = await _buyer(client)
+        o1 = (await _accepted(client, seller_token, b1, store_id, lid, quantity=3))["id"]
+        await _set_past_final_resolution(o1, in_past=False)
+        r1 = await client.post(f"/orders/{o1}/payment-arrangement",
+                               json={"arrangement": lc.DIRECT_TO_SELLER}, headers=_auth(b1))
+        assert r1.status_code == 200, r1.text
+        assert r1.json()["status"] == "confirmed"
+        assert r1.json()["payment"]["arrangement"] == lc.DIRECT_TO_SELLER
+        assert r1.json()["payment"]["deadline"]["state"] == "not_applicable"
+        assert (await _stock(lid))[1] == 3
+
+        # 2. Switch to another listed escrow provider during grace -> allowed.
+        _, b2 = await _buyer(client)
+        o2 = (await _accepted(client, seller_token, b2, store_id, lid, quantity=3))["id"]
+        await _set_past_final_resolution(o2, in_past=False)
+        r2 = await client.post(f"/orders/{o2}/payment-arrangement",
+                               json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "kelele"},
+                               headers=_auth(b2))
+        assert r2.status_code == 200, r2.text
+        assert r2.json()["status"] == "confirmed"
+        assert r2.json()["payment"]["provider"]["id"] == "kelele"
+        assert (await _order_row(o2)).status == lc.CONFIRMED
+
+        # 3. Report escrow initiation during grace -> allowed, timer stops
+        #    permanently, stock kept, never marked verified, never auto-expired.
+        _, b3 = await _buyer(client)
+        o3 = (await _accepted(client, seller_token, b3, store_id, lid, quantity=2))["id"]
+        await _set_past_final_resolution(o3, in_past=False)
+        r3 = await client.post(f"/orders/{o3}/payment-reports",
+                               json={"kind": lc.BUYER_REPORTED_ESCROW_INITIATED}, headers=_auth(b3))
+        assert r3.status_code == 201, r3.text
+        assert r3.json()["status"] == "confirmed"
+        assert r3.json()["payment"]["summary"]["verified"] is False
+        assert r3.json()["payment"]["deadline"]["state"] == "external_payment_pending"
+        row3 = await _order_row(o3)
+        assert row3.escrow_initiated_reported_at is not None
+        assert row3.payment_resolution_until is None and row3.payment_deadline_at is None
+        async with db_module.AsyncSessionLocal() as db:
+            await service.expire_due(db)
+        assert (await _order_row(o3)).status == lc.CONFIRMED
+
+        # 4. Buyer extension request during grace -> recorded, does NOT extend
+        #    deadline itself; seller approval during grace -> extends normally.
+        _, b4 = await _buyer(client)
+        o4 = (await _accepted(client, seller_token, b4, store_id, lid, quantity=2))["id"]
+        await _set_past_final_resolution(o4, in_past=False)
+        row4_before_dl = (await _order_row(o4)).payment_deadline_at
+        r4 = await client.post(f"/orders/{o4}/payment-extension-request",
+                               json={"note": "M-Pesa pending"}, headers=_auth(b4))
+        assert r4.status_code == 200, r4.text
+        assert r4.json()["status"] == "confirmed"
+        assert r4.json()["payment"]["deadline"]["extension_requested_at"] is not None
+        assert r4.json()["payment"]["deadline"]["extension_count"] == 0
+        assert (await _order_row(o4)).payment_deadline_at == row4_before_dl
+        ext4 = await client.post(f"/orders/{o4}/payment-extension", json={}, headers=_auth(seller_token))
+        assert ext4.status_code == 200, ext4.text
+        assert ext4.json()["payment"]["deadline"]["extension_count"] == 1
+        assert _naive(ext4.json()["payment"]["deadline"]["deadline_at"]) > datetime.utcnow() + timedelta(hours=20)
+
+        # 5. Missed initial deadline with resolution_until still NULL (sweep
+        #    never ran): action lazily opens resolution and is permitted.
+        _, b5 = await _buyer(client)
+        o5 = (await _accepted(client, seller_token, b5, store_id, lid, quantity=2))["id"]
+        past = datetime.utcnow() - timedelta(hours=1)
+        async with db_module.AsyncSessionLocal() as db:
+            await db.execute(update(StoreOrder).where(StoreOrder.id == o5).values(
+                payment_deadline_at=past, payment_resolution_until=None,
+                payment_deadline_passed_at=None,
+            ))
+            await db.commit()
+        r5 = await client.post(f"/orders/{o5}/payment-arrangement",
+                               json={"arrangement": lc.DIRECT_TO_SELLER}, headers=_auth(b5))
+        assert r5.status_code == 200, r5.text
+        assert r5.json()["status"] == "confirmed"
+        row5 = await _order_row(o5)
+        assert row5.payment_deadline_at is None and row5.payment_resolution_until is None
+        assert (await _stock(lid))[0] >= 10  # none of the 5 orders released stock

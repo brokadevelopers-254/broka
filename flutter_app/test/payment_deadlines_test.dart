@@ -439,8 +439,29 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    FilledButton rawSubmit(WidgetTester tester) =>
+        tester.widget<FilledButton>(find.byKey(const Key('checkout-submit')));
+
+    Future<void> expectSubmitDisabled(WidgetTester tester) async {
+      await tester.dragUntilVisible(
+          find.byKey(const Key('checkout-submit')),
+          find.byKey(const Key('checkout-sheet')),
+          const Offset(0, -140));
+      await tester.pumpAndSettle();
+      expect(rawSubmit(tester).onPressed, isNull);
+      await tester.tap(find.byKey(const Key('checkout-submit')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapDirect(WidgetTester tester) async {
+      await tester.ensureVisible(find.byKey(const Key('checkout-pay-direct')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('checkout-pay-direct')));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets(
-        'empty provider directory disables escrow and submits direct_to_seller without provider id',
+        'empty provider directory disables escrow and submits direct_to_seller only after explicit tap',
         (tester) async {
       final repo = _CheckoutRepo(futureProviders: Future.value(const []));
       await openAndSubmit(tester, repo);
@@ -449,16 +470,25 @@ void main() {
       final tile = tester.widget<RadioListTile<String>>(
           find.byKey(const Key('checkout-pay-escrow')));
       expect(tile.onChanged, isNull);
+      await tester.enterText(
+          find.byKey(const Key('checkout-address')), 'Juja Gate, near the stage');
+      await expectSubmitDisabled(tester);
+      expect(repo.lastCreate, isNull);
+      await tapDirect(tester);
       await submitSheet(tester);
       expect(repo.lastCreate,
           {'arrangement': 'direct_to_seller', 'provider_id': null});
     });
 
     testWidgets(
-        'failing provider fetch also falls back to direct payment and never kenyaescrow',
+        'failing provider fetch communicates unavailability and submits direct only after explicit choice',
         (tester) async {
       final repo = _CheckoutRepo(throwProviders: true);
       await openAndSubmit(tester, repo);
+      await tester.enterText(
+          find.byKey(const Key('checkout-address')), 'Juja Gate, near the stage');
+      await expectSubmitDisabled(tester);
+      await tapDirect(tester);
       await submitSheet(tester);
       expect(repo.lastCreate,
           {'arrangement': 'direct_to_seller', 'provider_id': null});
@@ -470,9 +500,17 @@ void main() {
       final completer = Completer<List<EscrowProviderOption>>();
       final repo = _CheckoutRepo(futureProviders: completer.future);
       await openAndSubmit(tester, repo);
-      // Loading in flight: direct still selected and submittable.
+      // Loading in flight: submit is disabled (no accidental direct fallback).
+      await tester.enterText(
+          find.byKey(const Key('checkout-address')), 'Juja Gate, near the stage');
+      await expectSubmitDisabled(tester);
+      expect(repo.lastCreate, isNull);
+      expect(find.text('Checking payment options…'), findsOneWidget);
       await tester.tap(find.byKey(const Key('checkout-pay-direct')));
       await tester.pump();
+      // Even an explicit direct choice cannot submit while providers load.
+      await expectSubmitDisabled(tester);
+      expect(repo.lastCreate, isNull);
       completer.complete(const [
         EscrowProviderOption(
             id: 'kenyaescrow',
@@ -484,6 +522,67 @@ void main() {
       await submitSheet(tester);
       expect(repo.lastCreate,
           {'arrangement': 'direct_to_seller', 'provider_id': null});
+    });
+  });
+
+  group('checkout submit during slow provider load', () {
+    testWidgets(
+        'submitting before provider loading finishes cannot create an accidental direct order',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(
+          {'auth_token': 'tok', 'user_id': 'buyer-1'});
+      await ApiService.loadSavedSession();
+      StoreCart.of('s-slow').add(const CartItem(
+          listingId: 'l-slow',
+          name: 'Router',
+          price: 3500,
+          category: 'Electronics',
+          maxQuantity: 5));
+      addTearDown(() {
+        StoreCart.of('s-slow').clear();
+      });
+      final completer = Completer<List<EscrowProviderOption>>();
+      final repo = _CheckoutRepo(futureProviders: completer.future);
+      await tester.pumpWidget(MaterialApp(
+        home: StoreCartScreen(
+          storeId: 's-slow',
+          storeName: 'Clanix',
+          animateBackground: false,
+          repository: repo,
+          onOpenChat: (ctx, s, n) {},
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('cart-checkout')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const Key('checkout-address')), 'Juja Gate, near the stage');
+      await tester.dragUntilVisible(
+          find.byKey(const Key('checkout-submit')),
+          find.byKey(const Key('checkout-sheet')),
+          const Offset(0, -140));
+      await tester.pumpAndSettle();
+
+      FilledButton rawSubmit() => tester.widget<FilledButton>(find.byKey(const Key('checkout-submit')));
+      expect(rawSubmit().onPressed, isNull);
+      await tester.tap(find.byKey(const Key('checkout-submit')));
+      await tester.pumpAndSettle();
+      expect(repo.lastCreate, isNull);
+
+      completer.complete(const [
+        EscrowProviderOption(
+            id: 'kenyaescrow',
+            name: 'Kenya Escrow',
+            websiteUrl: 'https://kenyaescrow.com/',
+            domain: 'kenyaescrow.com'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('checkout-providers-loading')), findsNothing);
+      expect(rawSubmit().onPressed, isNotNull);
+      await tester.tap(find.byKey(const Key('checkout-submit')));
+      await tester.pumpAndSettle();
+      expect(repo.lastCreate,
+          {'arrangement': 'independent_escrow', 'provider_id': 'kenyaescrow'});
     });
   });
 
@@ -546,8 +645,9 @@ void main() {
             },
           );
         }
-        if (p.contains('read-status') || p.contains('thread-info'))
+        if (p.contains('read-status') || p.contains('thread-info')) {
           return <String, dynamic>{};
+        }
         return null;
       });
       clearFakeRequests();

@@ -618,19 +618,40 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
     super.dispose();
   }
 
+  bool get _optionsLoading => paymentsShown && _providersLoading;
+
+  // When independent escrow is unavailable, paying the store directly must
+  // still be a deliberate tap — never a silent fallback.
+  bool get _directNeedsTap => paymentsShown &&
+      !_providersLoading &&
+      _providers.isEmpty &&
+      !_userPickedArrangement;
+
+  bool get _canSubmit =>
+      !_busy && !_optionsLoading && !_directNeedsTap;
+
   Future<void> _submit() async {
-    if (_busy) return;
+    if (_busy || _optionsLoading) return;
     if (_method == 'delivery' && _addressCtrl.text.trim().length < 5) {
       setState(() => _error = 'Add a delivery address - an area and a landmark is enough.');
+      return;
+    }
+    final safeEscrow = _arrangement == 'independent_escrow' &&
+        !_providersLoading &&
+        _providers.any((p) => p.id == _providerId);
+    if (paymentsShown && _arrangement == 'independent_escrow' && !safeEscrow) {
+      // Never silently fall back to direct payment from a stale escrow choice.
+      setState(() => _error = 'Choose a listed escrow service above, or switch to Pay the store directly.');
+      return;
+    }
+    if (_directNeedsTap) {
+      setState(() => _error = 'Tap "Pay the store directly" to confirm paying the store yourself.');
       return;
     }
     setState(() {
       _busy = true;
       _error = null;
     });
-    final safeEscrow = _arrangement == 'independent_escrow' &&
-        !_providersLoading &&
-        _providers.any((p) => p.id == _providerId);
     final r = await widget.repository.createStoreOrder(
       storeId: widget.storeId,
       items: [
@@ -751,7 +772,7 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
                 // already selected, so listen for the tap itself: tapping
                 // direct during provider load must lock that choice.
                 Listener(
-                  onPointerDown: (_) => _userPickedArrangement = true,
+                  onPointerDown: (_) => setState(() => _userPickedArrangement = true),
                   child: RadioListTile<String>(
                     key: const Key('checkout-pay-direct'),
                     value: 'direct_to_seller',
@@ -770,17 +791,21 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
               if (_providersLoading)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 6),
-                  child: Text('Checking escrow providers…',
-                      style:
-                          TextStyle(color: BrokaColors.textMid, fontSize: 12)),
+                  child: Text(
+                    'Checking escrow providers… Order sending unlocks once this finishes (or you can choose direct payment).',
+                    key: Key('checkout-providers-loading'),
+                    style: TextStyle(color: BrokaColors.textMid, fontSize: 12),
+                  ),
                 )
               else if (_providers.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
                   child: Text(
-                    'Independent escrow is temporarily unavailable right now. You can pay the store directly.',
-                    key: Key('checkout-escrow-unavailable'),
-                    style: TextStyle(color: BrokaColors.textMid, fontSize: 12),
+                    _userPickedArrangement
+                        ? 'Independent escrow is temporarily unavailable right now. You are paying the store directly.'
+                        : 'Independent escrow is temporarily unavailable right now. Tap "Pay the store directly" to continue without escrow.',
+                    key: const Key('checkout-escrow-unavailable'),
+                    style: const TextStyle(color: BrokaColors.textMid, fontSize: 12),
                   ),
                 ),
               if (_arrangement == 'independent_escrow' &&
@@ -809,12 +834,15 @@ class _OrderCheckoutSheetState extends State<_OrderCheckoutSheet> {
               width: double.infinity,
               child: FilledButton(
                 key: const Key('checkout-submit'),
-                onPressed: _busy ? null : _submit,
+                onPressed: _canSubmit ? _submit : null,
                 style: FilledButton.styleFrom(
                   backgroundColor: BrokaColors.neonPurple,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
-                child: Text(_busy ? 'Sending…' : 'Send order request',
+                child: Text(
+                    _busy
+                        ? 'Sending…'
+                        : (_optionsLoading ? 'Checking payment options…' : 'Send order request'),
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
               ),
             ),

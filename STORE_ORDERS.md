@@ -737,6 +737,24 @@ counts) verbatim and never invent a timer locally.
 - **Buyer request**: `POST /orders/{id}/payment-extension-request` (buyer only)
   never changes the deadline itself; it records `payment_extension_requested_at`,
   emits `payment_extension_requested` and notifies the seller to approve.
+- **Every payment operation enforces expiry under the lock**: general order
+  actions (`act`), arrangement switches (`choose_payment`), payment reports
+  (`report_payment`), buyer extension requests (`request_payment_extension`)
+  and seller extension approvals (`approve_payment_extension`) all run
+  `_advance_payment_clock_or_expire` after taking the row lock (`_lock`). If
+  `payment_resolution_until` has already passed (even when the background
+  sweep has not run yet), the final expiry transition is COMMITTED first
+  (stock released once via `reserved_quantity` flags, clock fields cleared,
+  one `expired` event, feed + durable outbox notifications queued, push
+  delivered after commit) and the request is rejected with HTTP `409`
+  `ORDER_EXPIRED` — so a rejected payment call never rolls back the expiry
+  and can never revive or modify an expired order. Repeating the call answers
+  the same `409` without touching stock.
+- **App checkout never auto-falls back to direct during directory load**:
+  Flutter checkout disables order submission while escrow providers are
+  loading, shows clear loading/unavailable messaging, and when escrow is
+  unavailable requires an explicit tap on Pay the store directly before
+  submitting. Backend provider validation remains the final authority.
 - **Expiry vs extension races**: extensions, payment reports, arrangement
   switches and expiry all take the order row lock (`SELECT ... FOR UPDATE` on
   PostgreSQL) and re-check state under the lock. Final expiry releases each
