@@ -426,3 +426,25 @@ describe('ConversationHeader deal tools', () => {
     expect(screen.getByText('Store on BROKA')).toBeTruthy()
   })
 })
+
+describe('mobile chat background', () => {
+  // The chat canvas shows BrandBackground's constellation poster through the
+  // message list; an opaque panel/thread fill paints over it (regression from
+  // the 100dvh layout change). Header and composer stay solid so scrolling
+  // bubbles never bleed through them.
+  it('lets the constellation background show through the phone message area', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const css = readFileSync(resolve(process.cwd(), 'src/components/messaging.module.css'), 'utf8')
+    const mobile = css.slice(css.lastIndexOf('@media (max-width: 860px)'))
+    const ruleBody = (selector: string) => {
+      const m = mobile.match(new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`))
+      expect(m, `${selector} rule in mobile media query`).toBeTruthy()
+      return m![1]!
+    }
+    expect(ruleBody('.chatPanel')).not.toMatch(/background\s*:\s*#080b16/i)
+    expect(ruleBody('.thread')).not.toMatch(/background\s*:\s*#080b16/i)
+    expect(ruleBody('.chatTop')).toMatch(/background\s*:\s*#/)
+    expect(ruleBody('.composer')).toMatch(/background\s*:\s*#/)
+  })
+})

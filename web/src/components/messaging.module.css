@@ -1274,13 +1274,17 @@ a.orderRowLink:hover {
     display: none;
   }
 
+  /* Transparent panel and thread so BrandBackground's still constellation
+     poster shows through the message list, as it did before the 100dvh layout.
+     Only the header and composer keep solid fills (below) to stop scrolling
+     bubbles bleeding through chrome. */
   .chatPanel {
     height: 100%;
     max-height: 100dvh;
     overflow: hidden;
     border: 0;
     border-radius: 0;
-    background: #080b16;
+    background: transparent;
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -1289,15 +1293,14 @@ a.orderRowLink:hover {
   /* A true chat screen: header, scrolling message list and composer are three
      stacked parts of one exact-viewport-height column. The composer is in
      normal flow (never position:sticky overlaying messages), so the last
-     order update or bubble can never be cut off under it. Solid background
-     also mutes the constellation dots behind the text. `flex: 1` on .thread
+     order update or bubble can never be cut off under it. `flex: 1` on .thread
      only works because .chatPanel above has a definite height. */
   .thread {
     flex: 1;
     height: auto;
     min-height: 0;
     overflow: hidden;
-    background: #080b16;
+    background: transparent;
   }
 
   .chatTop {
