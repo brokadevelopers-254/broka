@@ -1997,6 +1997,8 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `store_orders_test.dart` — Store orders in the app (backend api/domains/store_orders/): the models, the requests the seller tools send, My Store's Orders tab, the ord…
 - `store_redesign_test.dart` — Premium storefront redesign: the responsive catalogue, the calmer hero, and the upgraded product card.
 - `store_setup_test.dart` — Online Stores phase 2 on the phone: setting a store up, sharing it, and the owner's dashboard.
+- `store_shop_checkout_ui_test.dart` — Shop card web parity and checkout clarity (2026-12-24).
+- `store_zeno_switch_test.dart` — Switching from a store's direct chat to Zeno's room and back - the same Direct/Zeno switch other negotiation threads have (2026-12-24).
 - `storefront_engage_test.dart` — The storefront's second act: talking to the shop and following it, and the catalogue card's save heart and stock line.
 - `storefront_navigation_test.dart`
 - `storefront_test.dart` — Online Stores phase 3 in the app: the storefront screen, and store links opening it.
