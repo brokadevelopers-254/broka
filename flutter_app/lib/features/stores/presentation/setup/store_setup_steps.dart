@@ -1405,6 +1405,48 @@ class _EmailStepState extends State<EmailStep> {
         'It is private by default - leave it empty to hide it.',
         icon: Icons.public_rounded,
       ),
+      const SizedBox(height: 24),
+      _SyncedField(
+        fieldKey: const Key('whatsapp-phone-field'),
+        value: c.whatsappPhone,
+        onChanged: (v) {
+          c.setWhatsappPhone(v);
+          widget.onError(null);
+        },
+        label: 'WhatsApp number (optional)',
+        hint: 'e.g. 0712 345 678 or +254 700 123 456',
+        icon: Icons.chat_bubble_outline_rounded,
+        keyboardType: TextInputType.phone,
+        maxLength: 25,
+      ),
+      if (c.whatsappPhoneProblem != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6, left: 2),
+          child: Text(
+            c.whatsappPhoneProblem!,
+            key: const Key('whatsapp-phone-error'),
+            style: const TextStyle(color: BrokaColors.danger, fontSize: 12.5),
+          ),
+        ),
+      if (c.normalizedPublicPhone != null && c.whatsappPhone.trim().isEmpty) ...[
+        const SizedBox(height: 8),
+        ActionChip(
+          key: const Key('whatsapp-use-public-phone'),
+          avatar: const Icon(Icons.add_link_rounded, size: 16, color: BrokaColors.success),
+          label: const Text('Use my public phone number'),
+          labelStyle: const TextStyle(color: BrokaColors.textHigh),
+          backgroundColor: BrokaColors.bgCard,
+          side: const BorderSide(color: BrokaColors.border),
+          onPressed: c.usePublicPhoneAsWhatsapp,
+        ),
+      ],
+      const SizedBox(height: 10),
+      const _Hint(
+        'Optional. Adds a WhatsApp chat button on your web store and chat page so '
+        'buyers can message you directly on WhatsApp. Local numbers like 0712… get '
+        '+254 added automatically. Leave empty to hide it.',
+        icon: Icons.chat_outlined,
+      ),
     ]);
   }
 
@@ -1581,6 +1623,9 @@ class ReviewStep extends StatelessWidget {
           StoreSetupStep.email),
       _row('Public phone',
           c.normalizedPublicPhone ?? 'Hidden (not shown to buyers)',
+          StoreSetupStep.email),
+      _row('WhatsApp',
+          c.normalizedWhatsappPhone ?? 'Hidden (no WhatsApp button)',
           StoreSetupStep.email),
     ]);
   }

@@ -130,6 +130,44 @@ class StoreSetupController extends ChangeNotifier {
     return null;
   }
 
+  /// Normalizes an optional WhatsApp number as the backend's
+  /// `_normalize_whatsapp_phone` does, returning E.164 `+...` digits so a
+  /// wa.me link reaches WhatsApp: Kenyan local `0712…` (10 digits) and
+  /// `712…` (9 digits) get `+254`, and `00` international prefixes become
+  /// `+`. Empty returns null (no WhatsApp button); invalid also returns
+  /// null - use [whatsappPhoneProblemOf] to tell them apart.
+  static String? normalizeWhatsappPhone(String? raw) {
+    var value = (raw ?? '').trim();
+    if (value.isEmpty) return null;
+    var plus = value.startsWith('+');
+    var body = plus ? value.substring(1) : value;
+    if (body.startsWith('00')) {
+      plus = true;
+      body = body.substring(2);
+    }
+    final digits = body.replaceAll(_phoneFormatting, '');
+    if (!RegExp(r'^\d+$').hasMatch(digits)) return null;
+    var national = digits;
+    if (!plus && national.length == 10 && national.startsWith('0')) {
+      national = '254${national.substring(1)}';
+    } else if (!plus && national.length == 9 && (national.startsWith('7') || national.startsWith('1'))) {
+      national = '254$national';
+    }
+    if (national.length < minPublicPhoneDigits || national.length > maxPublicPhoneDigits) {
+      return null;
+    }
+    return '+$national';
+  }
+
+  static String? whatsappPhoneProblemOf(String? raw) {
+    final value = (raw ?? '').trim();
+    if (value.isEmpty) return null;
+    if (normalizeWhatsappPhone(value) == null) {
+      return 'Enter a WhatsApp phone number with 9 to 15 digits, e.g. +254 700 123 456.';
+    }
+    return null;
+  }
+
   StoreSetupController({
     StoresRepository? repository,
     ImageUploadService? uploader,
@@ -183,6 +221,7 @@ class StoreSetupController extends ChangeNotifier {
     emailVerified = s.businessEmailVerified;
     _savedEmail = s.businessEmail;
     publicPhone = s.publicPhone ?? '';
+    whatsappPhone = s.whatsappPhone ?? '';
     loading = false;
     _listenToUploads();
   }
@@ -262,6 +301,11 @@ class StoreSetupController extends ChangeNotifier {
   /// The opt-in public store phone as typed. Empty hides it from the web
   /// storefront; it is never the owner's personal account number.
   String publicPhone = '';
+
+  /// The opt-in WhatsApp number as typed. Empty keeps WhatsApp hidden -
+  /// separate from publicPhone so setting a call number never auto-publishes
+  /// a WhatsApp chat link.
+  String whatsappPhone = '';
 
   /// Development servers return the emailed code; shown so testing
   /// doesn't need a real inbox. Always null in production.
@@ -381,6 +425,7 @@ class StoreSetupController extends ChangeNotifier {
       ];
       email = d['email'] as String? ?? '';
       publicPhone = d['public_phone'] as String? ?? '';
+      whatsappPhone = d['whatsapp_phone'] as String? ?? '';
       // A verification is only good for a while, so it isn't kept - except
       // for the owner's own verified account email, which needs none.
       final o = owner;
@@ -440,6 +485,7 @@ class StoreSetupController extends ChangeNotifier {
         'photos': [for (final p in photos) p.toJson()],
         'email': email,
         'public_phone': publicPhone,
+        'whatsapp_phone': whatsappPhone,
       }));
     } catch (_) {}
   }
@@ -799,6 +845,21 @@ class StoreSetupController extends ChangeNotifier {
     _changed();
   }
 
+  String? get whatsappPhoneProblem => whatsappPhoneProblemOf(whatsappPhone);
+  String? get normalizedWhatsappPhone => normalizeWhatsappPhone(whatsappPhone);
+
+  void setWhatsappPhone(String v) {
+    whatsappPhone = v;
+    _changed();
+  }
+
+  /// One-tap fill when the owner also wants WhatsApp on the number buyers
+  /// can already call - explicit, never automatic.
+  void usePublicPhoneAsWhatsapp() {
+    final n = normalizedPublicPhone;
+    if (n != null) setWhatsappPhone(n);
+  }
+
   /// Emails a code to the address. Returns an error message, or null.
   Future<String?> sendEmailCode() async {
     if (!emailLooksValid) return 'Enter a valid email address.';
@@ -906,7 +967,9 @@ class StoreSetupController extends ChangeNotifier {
         }
         // Optional like the backend: empty hides it, a malformed number is
         // refused here rather than as a 422 after the owner thought it saved.
-        return publicPhoneProblem;
+        final phoneProblem = publicPhoneProblem;
+        if (phoneProblem != null) return phoneProblem;
+        return whatsappPhoneProblem;
       case StoreSetupStep.review:
         for (final s in steps) {
           if (s == StoreSetupStep.review) continue;
@@ -967,6 +1030,10 @@ class StoreSetupController extends ChangeNotifier {
   Map<String, dynamic> _publicPhonePayload() =>
       {'public_phone': normalizedPublicPhone};
 
+  /// Same clear rule for WhatsApp: null clears a number the owner removed.
+  Map<String, dynamic> _whatsappPhonePayload() =>
+      {'whatsapp_phone': normalizedWhatsappPhone};
+
   String? _clean(String v) => v.trim().isEmpty ? null : v.trim();
 
   /// Opens the store. The error, if any, says which step to go back to.
@@ -999,6 +1066,8 @@ class StoreSetupController extends ChangeNotifier {
         if (email.trim().isNotEmpty) ..._emailPayload(),
         // Empty on create is omitted: the store starts private by default.
         if (normalizedPublicPhone != null) 'public_phone': normalizedPublicPhone,
+        // Omitted on create when blank, like public_phone: WhatsApp is opt-in.
+        if (normalizedWhatsappPhone != null) 'whatsapp_phone': normalizedWhatsappPhone,
       };
       final result = await _repo.createStore(payload);
       switch (result) {
@@ -1104,6 +1173,7 @@ class StoreSetupController extends ChangeNotifier {
         StoreSetupStep.email => {
             ..._emailPayload(),
             ..._publicPhonePayload(),
+            ..._whatsappPhonePayload(),
           },
         _ => const {},
       };

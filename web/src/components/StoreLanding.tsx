@@ -22,6 +22,7 @@ import { plural } from '@/lib/format'
 import { asset, storeDetailsPath, storeMessagesPath, storeShopPath } from '@/lib/links'
 import { buyerStars, replyTimeLabel, reviewCountLabel, reviewDate } from '@/lib/ratings'
 import { ESCROW_EXPLAINER } from '@/lib/safety'
+import { whatsappGreeting, whatsappUrl } from '@/lib/whatsapp'
 import type { StoreCategory, StoreReviews } from '@/lib/types'
 import { buildStoreHeroSlides } from '@/lib/store-hero'
 import type { StoreView } from '@/lib/storefront'
@@ -137,6 +138,7 @@ export function StoreLanding({
   // the app, and stays with the store's story further down.
   const webMessages = store.is_active && Boolean(owner) && store.orders_enabled === true
   const appMessages = store.is_active && Boolean(owner) && store.orders_enabled !== true
+  const whatsapp = store.is_active ? whatsappUrl(store.whatsapp_phone, whatsappGreeting(store.name)) : null
   const departmentsHref = tiles.length > 0 ? '#collections-title' : shopPath
   const primaryHref = products.length > 0
     ? shopPath
@@ -221,6 +223,17 @@ export function StoreLanding({
                     <Icon name="chat" size={18} /> Message this store
                   </Link>
                 ) : null}
+                {whatsapp && (
+                  <a
+                    href={whatsapp}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.whatsappAction}
+                    data-testid="landing-whatsapp"
+                  >
+                    <Icon name="whatsapp" size={18} /> WhatsApp
+                  </a>
+                )}
                 <Link href={storeDetailsPath(store.slug)} className={styles.secondaryAction}>
                   <Icon name="info" size={18} /> Store details
                 </Link>

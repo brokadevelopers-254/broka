@@ -65,6 +65,7 @@ Map<String, dynamic> _storeJson({
   String? email,
   bool emailVerified = false,
   String? publicPhone,
+  String? whatsappPhone,
   List<String> categories = const ['Electronics'],
 }) =>
     {
@@ -81,6 +82,7 @@ Map<String, dynamic> _storeJson({
       'business_email': email,
       'business_email_verified': emailVerified,
       'phone': publicPhone,
+      'whatsapp_phone': whatsappPhone,
       'logo': null,
       'cover': null,
       'photo_images': [],
@@ -368,6 +370,13 @@ void main() {
       final legacy = Store.fromJson(_storeJson()..['public_phone'] = '0712345678');
       expect(legacy.publicPhone, '0712345678');
       expect(Store.fromJson(_storeJson()..['phone'] = '  ').publicPhone, isNull);
+    });
+
+    test('parses the opt-in WhatsApp number and never falls back to phone', () {
+      expect(Store.fromJson(_storeJson(whatsappPhone: '+254712345678')).whatsappPhone,
+          '+254712345678');
+      expect(Store.fromJson(_storeJson(publicPhone: '+254700123456')).whatsappPhone, isNull);
+      expect(Store.fromJson(_storeJson(whatsappPhone: '  ')).whatsappPhone, isNull);
     });
 
     test('a store selling in several categories keeps them in order', () {
@@ -880,6 +889,88 @@ void main() {
       c.dispose();
     });
 
+    test('WhatsApp phone validation and normalization match the backend rule', () {
+      expect(StoreSetupController.normalizeWhatsappPhone(''), isNull);
+      expect(StoreSetupController.normalizeWhatsappPhone('   '), isNull);
+      expect(StoreSetupController.normalizeWhatsappPhone('0712 345 678'), '+254712345678');
+      expect(StoreSetupController.normalizeWhatsappPhone('712-345-678'), '+254712345678');
+      expect(StoreSetupController.normalizeWhatsappPhone('+254 700 123-456'), '+254700123456');
+      expect(StoreSetupController.normalizeWhatsappPhone('+255 754 123 456'), '+255754123456');
+      for (final bad in ['abc', '123', '+254 700 12', '0700-1234-567890123456', '++254712345678']) {
+        expect(StoreSetupController.whatsappPhoneProblemOf(bad), contains('9 to 15 digits'),
+            reason: bad);
+      }
+      expect(StoreSetupController.whatsappPhoneProblemOf(''), isNull);
+      expect(StoreSetupController.whatsappPhoneProblemOf('0712 345 678'), isNull);
+    });
+
+    test('WhatsApp stays off unless set, is sent normalized on create, and clears with null', () async {
+      final backend = FakeBackend({
+        'GET /auth/me': (_) => _json(_owner()),
+        'GET /stores/name-available': (r) => _json({'name': r.url.queryParameters['name'],
+            'available': true}),
+        'POST /stores': (_) => _json(_storeJson(slug: 'clanix-electronics',
+            whatsappPhone: '+254712345678'), 201),
+        'PATCH /stores/s1': (r) => _json({..._storeJson(), ...jsonDecode(r.body) as Map}),
+      });
+      final c = StoreSetupController(repository: backend.repo, linkCheckDelay: Duration.zero);
+      await c.load();
+      await pumpEventQueue();
+      c
+        ..setSubcounty('Starehe')
+        ..setPublicPhone('+254 700 123 456')
+        ..photos = [const DraftImage(id: 'p1')];
+      // Public call phone alone never turns WhatsApp on.
+      expect(c.validate(StoreSetupStep.email), isNull);
+      expect(c.normalizedWhatsappPhone, isNull);
+
+      // One-tap chip fills it explicitly from the public phone.
+      c.usePublicPhoneAsWhatsapp();
+      expect(c.whatsappPhone, '+254700123456');
+
+      // An invalid WhatsApp number blocks the contact step before any request.
+      c.setWhatsappPhone('12');
+      expect(c.validate(StoreSetupStep.email), contains('WhatsApp phone number'));
+      c.setWhatsappPhone('0712 345 678');
+      expect(c.validate(StoreSetupStep.email), isNull);
+
+      final (store, problem) = await c.launch();
+      expect(problem, isNull);
+      expect(store, isNotNull);
+      expect(backend.bodiesFor('POST', '/stores').single['whatsapp_phone'], '+254712345678');
+      c.dispose();
+
+      // Edit from a store with WhatsApp: prefilled, and clearing sends null.
+      final c2 = StoreSetupController.edit(
+          Store.fromJson(_storeJson(whatsappPhone: '+254712345678')),
+          repository: backend.repo);
+      expect(c2.whatsappPhone, '+254712345678');
+      c2.setWhatsappPhone('');
+      final (edited, editProblem) = await c2.saveSection(StoreSetupStep.email);
+      expect(editProblem, isNull);
+      final patch = backend.bodiesFor('PATCH', '/stores/s1').single;
+      expect(patch.containsKey('whatsapp_phone'), isTrue);
+      expect(patch['whatsapp_phone'], isNull);
+      expect(edited!.whatsappPhone, isNull);
+      c2.dispose();
+    });
+
+    test('WhatsApp phone survives the setup draft on the phone', () async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = FakeBackend({'GET /auth/me': (_) => _json(_owner())});
+      final c = StoreSetupController(repository: backend.repo, linkCheckDelay: Duration.zero);
+      await c.load();
+      c.setWhatsappPhone('0712 345 678');
+      await c.saveDraft();
+
+      final c2 = StoreSetupController(repository: backend.repo, linkCheckDelay: Duration.zero);
+      await c2.load();
+      expect(c2.whatsappPhone, '0712 345 678');
+      expect(c2.normalizedWhatsappPhone, '+254712345678');
+      c.dispose();
+      c2.dispose();
+    });
+
     test('settings save only the part being edited', () async {
       final backend = FakeBackend({
         'PATCH /stores/s1': (r) => _json({..._storeJson(), ...jsonDecode(r.body) as Map}),
@@ -1093,6 +1184,45 @@ void main() {
       expect(find.byKey(const Key('public-phone-error')), findsOneWidget);
       expect(find.textContaining('9 to 15 digits'), findsOneWidget);
       expect(c.validate(StoreSetupStep.email), contains('9 to 15 digits'));
+      c.dispose();
+    });
+
+    testWidgets('WhatsApp field is optional, validates inline and offers public phone fill',
+        (tester) async {
+      final backend = FakeBackend({
+        'GET /auth/me': (_) => _json(_owner()),
+        'GET /stores/name-available': (r) => _json({'name': r.url.queryParameters['name'],
+            'available': true}),
+      });
+      final c = StoreSetupController(repository: backend.repo, linkCheckDelay: Duration.zero);
+      await c.load();
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+          child: ListenableBuilder(listenable: c,
+              builder: (_, __) => EmailStep(c, onError: (_) {}))))));
+      expect(find.byKey(const Key('whatsapp-phone-field')), findsOneWidget);
+      expect(c.validate(StoreSetupStep.email), isNull);
+
+      await tester.enterText(find.byKey(const Key('whatsapp-phone-field')), '123');
+      await tester.pump();
+      expect(find.byKey(const Key('whatsapp-phone-error')), findsOneWidget);
+      expect(c.validate(StoreSetupStep.email), contains('WhatsApp phone number'));
+
+      // Never offers to overwrite what the seller already typed in WhatsApp.
+      c.setPublicPhone('+254 700 123 456');
+      await tester.pump();
+      expect(find.byKey(const Key('whatsapp-use-public-phone')), findsNothing);
+
+      // Once WhatsApp is blank, the one-tap fill chip appears and fills it on tap.
+      c.setWhatsappPhone('');
+      await tester.pump();
+      final chip = find.byKey(const Key('whatsapp-use-public-phone'));
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      await tester.pump();
+      expect(c.whatsappPhone, '+254700123456');
+      expect(c.normalizedWhatsappPhone, '+254700123456');
+      expect(find.byKey(const Key('whatsapp-phone-error')), findsNothing);
       c.dispose();
     });
 

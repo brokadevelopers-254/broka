@@ -723,6 +723,28 @@
   margin-top: 0;
 }
 
+.whatsappAction {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 9px 15px;
+  border: 1px solid rgb(37 211 102 / 0.42);
+  border-radius: var(--radius-pill);
+  background: rgb(37 211 102 / 0.12);
+  color: #4ade80;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.whatsappAction:hover {
+  border-color: rgb(37 211 102 / 0.72);
+  background: rgb(37 211 102 / 0.2);
+  color: #bbf7d0;
+}
+
 .infoList div {
   display: flex;
   justify-content: space-between;

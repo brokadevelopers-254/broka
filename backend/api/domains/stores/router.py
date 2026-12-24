@@ -68,6 +68,37 @@ def _normalize_public_phone(value: Optional[str]) -> Optional[str]:
     return ("+" if plus else "") + digits
 
 
+def _normalize_whatsapp_phone(value: Optional[str]) -> Optional[str]:
+    """Opt-in WhatsApp number stored in E.164 form (+2547…), so the wa.me
+    link built from it reaches WhatsApp.
+
+    A wa.me link needs an international country code: a local Kenyan
+    `0712…`/`011…` (10 digits) or `712…`/`11…` (9 digits) saved as-is would
+    open WhatsApp to a different country code (7 is Russia/Kazakhstan), so
+    local numbers get +254. Other country codes are kept via a leading +.
+    """
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    plus = raw.startswith("+")
+    body = raw[1:] if plus else raw
+    if body.startswith("00"):
+        plus = True
+        body = body[2:]
+    digits = re.sub(r"[\s\-().]", "", body)
+    if not digits.isdigit():
+        raise ValueError("Enter a WhatsApp phone number with 9 to 15 digits, e.g. +254 700 123 456")
+    if not plus and len(digits) == 10 and digits.startswith("0"):
+        digits = "254" + digits[1:]
+    elif not plus and len(digits) == 9 and digits[0] in ("7", "1"):
+        digits = "254" + digits
+    if not (9 <= len(digits) <= 15):
+        raise ValueError("Enter a WhatsApp phone number with 9 to 15 digits, e.g. +254 700 123 456")
+    return "+" + digits
+
+
 class ReviewableDealOut(BaseModel):
     """One of the caller's own deals, returned only to that caller.
 
@@ -163,6 +194,9 @@ class StoreIn(BaseModel):
     # Opt-in public business phone for the storefront Contact card. Only
     # what the owner sets here is published; legacy official_phone is not.
     public_phone: Optional[str] = None
+    # Optional WhatsApp number for a wa.me chat button; independent of
+    # public_phone so an owner can publish one, both or neither.
+    whatsapp_phone: Optional[str] = None
     # Image assets from POST /media/images: purposes store_logo,
     # store_cover and store_photo.
     logo_id: Optional[str] = None
@@ -180,6 +214,11 @@ class StoreIn(BaseModel):
     @classmethod
     def _validate_public_phone(cls, value: Optional[str]) -> Optional[str]:
         return _normalize_public_phone(value)
+
+    @field_validator("whatsapp_phone")
+    @classmethod
+    def _validate_whatsapp_phone(cls, value: Optional[str]) -> Optional[str]:
+        return _normalize_whatsapp_phone(value)
 
 
 class StorePatch(BaseModel):
@@ -214,11 +253,18 @@ class StorePatch(BaseModel):
     orders_pause_note: Optional[str] = Field(default=None, max_length=160)
     # Opt-in public business phone; null/"" clears it (omitted keeps it).
     public_phone: Optional[str] = None
+    # Opt-in WhatsApp number; null/"" clears it (omitted keeps it).
+    whatsapp_phone: Optional[str] = None
 
     @field_validator("public_phone")
     @classmethod
     def _validate_public_phone(cls, value: Optional[str]) -> Optional[str]:
         return _normalize_public_phone(value)
+
+    @field_validator("whatsapp_phone")
+    @classmethod
+    def _validate_whatsapp_phone(cls, value: Optional[str]) -> Optional[str]:
+        return _normalize_whatsapp_phone(value)
 
 
 class StoreStatusIn(BaseModel):

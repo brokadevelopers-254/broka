@@ -164,6 +164,10 @@ class Store(Base):
     # never the owner's account phone and never legacy official_phone.
     # NULL = not published; clearing it hides it again.
     public_phone      = Column(String(20), nullable=True)
+    # Opt-in WhatsApp number published as store.whatsapp_phone so buyers can
+    # open a wa.me chat. NULL = hidden; legacy official_whatsapp is never
+    # read for this, nor is the owner's account phone.
+    whatsapp_phone    = Column(String(20), nullable=True)
     # The store's business email (API name: business_email). Optional.
     # business_email_verified says the owner proved they receive mail
     # there; only a verified address is used to send anything.

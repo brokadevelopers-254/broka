@@ -215,6 +215,36 @@ export function timelineOf<M extends ThreadMessage>(
   return days
 }
 
+export type GroupedTimelineEntry<M extends ThreadMessage = ThreadMessage> =
+  | { type: 'turn'; key: string; turn: Turn<M> }
+  | { type: 'steps'; key: string; steps: OrderStep[] }
+
+/**
+ * Consecutive steps of the SAME order, with no buyer/store message between
+ * them, draw as one timeline card (the order reference once, its status steps
+ * in a list inside) instead of repeating the whole order number on a big card
+ * five times in a row. Steps of another order, or steps separated by a
+ * message, still break the group so the order of events stays honest.
+ */
+export function groupTimelineEntries<M extends ThreadMessage>(
+  entries: readonly TimelineEntry<M>[],
+): GroupedTimelineEntry<M>[] {
+  const out: GroupedTimelineEntry<M>[] = []
+  for (const entry of entries) {
+    if (entry.type === 'turn') {
+      out.push(entry)
+      continue
+    }
+    const prev = out.at(-1)
+    if (prev && prev.type === 'steps' && prev.steps[0]!.order_id === entry.step.order_id) {
+      prev.steps.push(entry.step)
+    } else {
+      out.push({ type: 'steps', key: `steps-${entry.step.id}`, steps: [entry.step] })
+    }
+  }
+  return out
+}
+
 export interface SendFailure {
   /** What the buyer reads under the message. */
   message: string

@@ -709,3 +709,84 @@ class TestPublicPhoneOptIn:
         await init_db()
         again = (await client.get(f"/stores/{physical.id}")).json()
         assert again["approx_lat"] == p2["approx_lat"]
+
+
+class TestWhatsappPhoneOptIn:
+    @pytest.mark.asyncio
+    async def test_hidden_by_default_and_never_borrows_public_or_legacy_whatsapp(self, client):
+        owner_id, headers = await _user("WA Private Owner", seller=True)
+        store = await _store(owner_id, "WA Private Shop")
+        # A public phone for calls and a legacy WhatsApp column must NOT turn on
+        # WhatsApp contact: WhatsApp is a separate, explicit opt-in.
+        r = await client.patch(f"/stores/{store.id}", headers=headers,
+                               json={"public_phone": "+254700123456"})
+        assert r.status_code == 200
+        async with AsyncSessionLocal() as db:
+            row = await db.get(Store, store.id)
+            row.official_whatsapp = "+254799999999"
+            await db.commit()
+
+        pub = (await client.get(f"/stores/slug/{store.slug}")).json()
+        assert pub["whatsapp_phone"] is None
+        assert pub["phone"] == "+254700123456"
+        assert "254799999999" not in str(pub) and "799999999" not in str(pub)
+        assert "whatsapp_phone" not in pub["owner"]
+
+        # Personal account phone is never published either.
+        async with AsyncSessionLocal() as db:
+            personal = (await db.get(User, owner_id)).phone
+        assert personal not in str(pub)
+
+    @pytest.mark.asyncio
+    async def test_create_patch_clear_normalization_and_ownership(self, client):
+        _, seller_headers = await _user("WA Seller", seller=True)
+        r = await client.post("/stores", headers=seller_headers, json={
+            "name": "WA Contact Shop", "whatsapp_phone": "0712 345 678",
+        })
+        assert r.status_code == 201, r.text
+        # Local Kenyan format becomes +254 so wa.me opens the right country.
+        assert r.json()["whatsapp_phone"] == "+254712345678"
+        store_id = r.json()["id"]
+        slug = r.json()["slug"]
+
+        assert (await client.get(f"/stores/{store_id}")).json()["whatsapp_phone"] == "+254712345678"
+        assert (await client.get(f"/stores/slug/{slug}")).json()["whatsapp_phone"] == "+254712345678"
+
+        # Also accepted without + or leading 0 for Kenyan mobile numbers, and
+        # explicit international numbers keep their own country code.
+        r_9 = await client.patch(f"/stores/{store_id}", headers=seller_headers,
+                                 json={"whatsapp_phone": "712 345 678"})
+        assert r_9.status_code == 200 and r_9.json()["whatsapp_phone"] == "+254712345678"
+        r_int = await client.patch(f"/stores/{store_id}", headers=seller_headers,
+                                   json={"whatsapp_phone": "+255 754 123-456"})
+        assert r_int.status_code == 200 and r_int.json()["whatsapp_phone"] == "+255754123456"
+
+        # Omitted keeps it; null or "" clears it.
+        keep = await client.patch(f"/stores/{store_id}", headers=seller_headers,
+                                  json={"description": "Open daily"})
+        assert keep.status_code == 200 and keep.json()["whatsapp_phone"] == "+255754123456"
+        cleared = await client.patch(f"/stores/{store_id}", headers=seller_headers,
+                                     json={"whatsapp_phone": None})
+        assert cleared.status_code == 200 and cleared.json()["whatsapp_phone"] is None
+        assert (await client.get(f"/stores/{store_id}")).json()["whatsapp_phone"] is None
+
+        again = await client.patch(f"/stores/{store_id}", headers=seller_headers,
+                                   json={"whatsapp_phone": "+254700000001"})
+        assert again.json()["whatsapp_phone"] == "+254700000001"
+        cleared2 = await client.patch(f"/stores/{store_id}", headers=seller_headers,
+                                      json={"whatsapp_phone": "   "})
+        assert cleared2.status_code == 200 and cleared2.json()["whatsapp_phone"] is None
+
+        for bad in ("abc", "123", "+254 700 12", "0700-1234-567890123456", "++254712345678"):
+            bad_r = await client.patch(f"/stores/{store_id}", headers=seller_headers,
+                                       json={"whatsapp_phone": bad})
+            assert bad_r.status_code == 422, (bad, bad_r.text)
+
+        _, stranger = await _user("WA Stranger")
+        assert (await client.patch(f"/stores/{store_id}", headers=stranger,
+                                   json={"whatsapp_phone": "0700000000"})).status_code == 403
+        assert (await client.patch(f"/stores/{store_id}",
+                                   json={"whatsapp_phone": "0700000000"})).status_code == 401
+
+        # The migration is repeatable with the column already present.
+        await init_db()

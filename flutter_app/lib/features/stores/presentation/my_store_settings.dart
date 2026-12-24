@@ -284,6 +284,13 @@ class _SettingsTabState extends State<_SettingsTab> {
             valueMissing: store.publicPhone == null,
             onTap: () => _edit(context, StoreSetupStep.email),
           ),
+          CcListRow(
+            icon: Icons.chat_bubble_outline_rounded,
+            title: 'WhatsApp number',
+            value: store.whatsappPhone ?? 'Hidden - no WhatsApp button',
+            valueMissing: store.whatsappPhone == null,
+            onTap: () => _edit(context, StoreSetupStep.email),
+          ),
         ]),
         const SizedBox(height: CcSpace.x6),
         const CcEyebrow('Your selling'),

@@ -2961,6 +2961,14 @@
 }
 
 @media (max-width: 860px) {
+  /* Lock the whole canvas to one screen: the chat thread owns the height and
+     the message list scrolls inside it, so a decorative glow or margin can
+     never make the page itself scroll and push the composer down. */
+  .storefront[data-layout='chat'] {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
   .storefront[data-layout='chat'] :global(.page) {
     padding: 0;
   }

@@ -315,6 +315,10 @@ class Store {
   /// owner's account phone is never exposed here.
   final String? publicPhone;
 
+  /// Optional WhatsApp number buyers can tap to open a WhatsApp chat
+  /// (backend `whatsapp_phone`). Separate from [publicPhone]: private by default.
+  final String? whatsappPhone;
+
   // Images. [logo]/[cover]/[photoImages] are stored images in three sizes;
   // [logoUrl]/[photos] are the plain strings older responses carry (a URL,
   // or base64 for a store the backend hasn't converted yet) - render any of
@@ -432,6 +436,7 @@ class Store {
     this.businessEmail,
     this.businessEmailVerified = false,
     this.publicPhone,
+    this.whatsappPhone,
     this.logo,
     this.cover,
     this.photoImages = const [],
@@ -478,6 +483,7 @@ class Store {
     // older/mirrored payload read the same opt-in field.
     final rawPhone = (json['phone'] ?? json['public_phone']) as String?;
     final publicPhone = rawPhone?.trim();
+    final whatsappPhone = (json['whatsapp_phone'] as String?)?.trim();
     return Store(
       id:   json['id']   as String,
       name: json['name'] as String,
@@ -499,6 +505,7 @@ class Store {
       businessEmail: json['business_email'] as String?,
       businessEmailVerified: json['business_email_verified'] as bool? ?? false,
       publicPhone: publicPhone == null || publicPhone.isEmpty ? null : publicPhone,
+      whatsappPhone: whatsappPhone == null || whatsappPhone.isEmpty ? null : whatsappPhone,
       logo:  ListingPhoto.fromJson(json['logo']),
       cover: ListingPhoto.fromJson(json['cover']),
       photoImages: ListingPhoto.listFromJson(json['photo_images']),

@@ -1,10 +1,10 @@
 /* Messaging a store (MessagingWorkspace, EnquiryThread, ConversationList).
-   Wider than 860px: two panels of one height, the conversations and the
-   open conversation, each scrolling inside itself. Up to 860px: a chat
-   screen - the conversation's header pinned at the top, the box to write
-   in pinned at the bottom, and the page itself scrolling the messages
-   between them (the page has no store header, footer or bottom bar
-   there: shop.module.css, data-layout='chat'). */
+   Wider than 860px: one or two panels of one height, the conversations and
+   the open conversation, each scrolling inside itself. Up to 860px: a chat
+   screen - the conversation's header at the top, the box to write in in
+   normal flow at the bottom, and the message list scrolling between them
+   inside one 100dvh column (the page has no store header, footer or bottom
+   bar there: shop.module.css, data-layout='chat'). */
 
 /* ── Layout ─────────────────────────────────────────────────────────────── */
 
@@ -18,7 +18,6 @@
 .workspaceSolo {
   grid-template-columns: minmax(0, 760px);
   justify-content: center;
-  height: auto;
 }
 
 .listPanel,
@@ -387,12 +386,12 @@
 }
 
 .identityText small {
-  color: rgb(148 212 228 / 0.78);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  overflow: hidden;
+  color: rgb(176 186 220 / 0.8);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .headActions {
@@ -412,15 +411,39 @@
 
 .chatTools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
   padding: 0 16px 10px;
 }
 
+.whatsappCta {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 13px;
+  border: 1px solid rgb(37 211 102 / 0.45);
+  border-radius: var(--radius-pill);
+  background: rgb(37 211 102 / 0.14);
+  color: #4ade80;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.whatsappCta:hover {
+  border-color: rgb(37 211 102 / 0.8);
+  background: rgb(37 211 102 / 0.24);
+  color: #bbf7d0;
+}
+
 @media (max-width: 860px) {
   .chatTools {
-    padding: 0 12px 9px;
+    padding: 0 12px 8px;
   }
 }
 
@@ -516,25 +539,37 @@
 }
 
 .days {
-  gap: 10px;
+  gap: 6px;
 }
 
 .turns {
   gap: 12px;
 }
 
-/* The offer of browser notifications, under the buyer's messages. */
+/* Reply expectations, review and notification offer grouped in one calm
+   card at the end of the conversation rather than loose lines on the canvas. */
+.threadSummaryCard {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: 460px;
+  margin: 18px auto 6px;
+  padding: 12px 14px 10px;
+  border: 1px solid rgb(156 172 255 / 0.16);
+  border-radius: 18px;
+  background: rgb(14 20 38 / 0.96);
+}
+
 .replyExpectation {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  max-width: 400px;
-  margin: 16px auto 0;
-  padding: 4px 10px;
-  color: rgb(164 192 212 / 0.84);
-  font-size: 11.5px;
-  line-height: 1.35;
+  margin: 0;
+  padding: 0 4px;
+  color: rgb(190 202 228 / 0.9);
+  font-size: 12px;
+  line-height: 1.4;
   text-align: center;
 }
 
@@ -546,11 +581,12 @@
 .threadReview {
   display: flex;
   justify-content: center;
-  margin: 18px 0 4px;
+  margin: 2px 0 0;
 }
 
 .threadOptIn {
-  margin: 10px 0 4px;
+  width: 100%;
+  margin: 2px 0 0;
 }
 
 .threadOptIn:empty {
@@ -561,7 +597,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 10px 0 14px;
+  margin: 6px 0 12px;
 }
 
 .dayLabel::before,
@@ -595,147 +631,194 @@
 
 /* One step of an order between the messages: a compact tone-coded status
    card that scans cleanly and opens the order. */
-.orderStep {
-  display: flex;
-  justify-content: center;
-  margin: 4px 0;
-}
-
-.orderStepLink {
-  --step-accent: #54d7e9;
-  --step-bg: rgb(14 22 44 / 0.88);
-  --step-border: rgb(84 215 233 / 0.3);
-  --step-icon-bg: rgb(84 215 233 / 0.14);
-  display: flex;
-  align-items: center;
-  gap: 11px;
+.orderGroup {
   width: min(100%, 440px);
-  padding: 10px 13px;
-  border: 1px solid var(--step-border);
+  margin: 2px auto;
+  overflow: hidden;
+  border: 1px solid rgb(120 144 220 / 0.24);
   border-radius: 16px;
-  background: var(--step-bg);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 10px 26px -18px rgb(0 0 0 / 0.9);
-  color: var(--text-mid);
-  font-size: 12.5px;
-  line-height: 1.38;
-  text-decoration: none;
-  transition:
-    transform 0.2s var(--ease-out),
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+  background: #10172b;
+  box-shadow: 0 8px 22px -18px rgb(0 0 0 / 0.9);
 }
 
-.orderStepLink[data-tone='good'] {
-  --step-accent: #3ee6b5;
-  --step-bg: linear-gradient(135deg, rgb(12 34 36 / 0.9), rgb(11 18 36 / 0.9));
-  --step-border: rgb(62 230 181 / 0.32);
-  --step-icon-bg: rgb(62 230 181 / 0.16);
-}
-
-.orderStepLink[data-tone='active'] {
-  --step-accent: #8b75ff;
-  --step-bg: linear-gradient(135deg, rgb(28 22 60 / 0.9), rgb(11 18 36 / 0.9));
-  --step-border: rgb(139 117 255 / 0.36);
-  --step-icon-bg: rgb(139 117 255 / 0.18);
-}
-
-.orderStepLink[data-tone='warn'] {
-  --step-accent: #f59e0b;
-  --step-bg: linear-gradient(135deg, rgb(44 30 12 / 0.9), rgb(14 18 34 / 0.92));
-  --step-border: rgb(245 158 11 / 0.36);
-  --step-icon-bg: rgb(245 158 11 / 0.16);
-}
-
-.orderStepLink[data-tone='bad'] {
-  --step-accent: #f43f5e;
-  --step-bg: linear-gradient(135deg, rgb(48 16 28 / 0.9), rgb(14 16 32 / 0.92));
-  --step-border: rgb(244 63 94 / 0.36);
-  --step-icon-bg: rgb(244 63 94 / 0.16);
-}
-
-a.orderStepLink:hover {
-  transform: translateY(-1px);
-  border-color: var(--step-accent);
-  box-shadow: 0 14px 32px -18px rgb(0 0 0 / 0.95);
-}
-
-.orderStepIcon {
-  display: grid;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border: 1px solid var(--step-border);
-  border-radius: 50%;
-  background: var(--step-icon-bg);
-  color: var(--step-accent);
-}
-
-.orderStepBody {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-}
-
-.orderStepTop {
+.orderGroupHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgb(120 144 220 / 0.16);
+  background: rgb(255 255 255 / 0.03);
 }
 
-.orderStepRef {
+.orderGroupTitle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  color: var(--text-low);
+}
+
+.orderGroupTitle strong {
+  color: var(--text-high);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.orderGroupLink {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--violet-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.orderGroupLink:hover {
+  text-decoration: underline;
+}
+
+.orderGroupList {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 3px 0;
+  list-style: none;
+}
+
+.orderRow {
+  position: relative;
+  margin: 0;
+}
+
+/* A quiet connector down the icons ties the statuses of one order together. */
+.orderRow:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 36px;
+  bottom: -4px;
+  left: 23px;
+  width: 2px;
+  background: rgb(120 144 220 / 0.2);
+  pointer-events: none;
+}
+
+.orderRowLink {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 12px;
+  color: var(--text-mid);
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+a.orderRowLink:hover {
+  background: rgb(255 255 255 / 0.04);
+}
+
+.orderRowLink .orderStepIcon {
+  display: grid;
+  flex: none;
+  width: 25px;
+  height: 25px;
+  margin-top: 1px;
+  place-items: center;
+  border: 1px solid rgb(120 144 220 / 0.25);
+  border-radius: 50%;
+  background: rgb(120 144 220 / 0.12);
+  color: #9eb3e8;
+}
+
+.orderRowLink .orderStepIcon[data-tone='good'],
+.orderRow .orderStepIcon[data-tone='good'] {
+  border-color: rgb(62 230 181 / 0.35);
+  background: rgb(62 230 181 / 0.14);
+  color: #3ee6b5;
+}
+
+.orderRow .orderStepIcon[data-tone='active'] {
+  border-color: rgb(139 117 255 / 0.4);
+  background: rgb(139 117 255 / 0.16);
+  color: #a897ff;
+}
+
+.orderRow .orderStepIcon[data-tone='warn'] {
+  border-color: rgb(245 158 11 / 0.38);
+  background: rgb(245 158 11 / 0.14);
+  color: #f59e0b;
+}
+
+.orderRow .orderStepIcon[data-tone='bad'] {
+  border-color: rgb(244 63 94 / 0.38);
+  background: rgb(244 63 94 / 0.14);
+  color: #fb7185;
+}
+
+.orderStepBody {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
   flex-wrap: wrap;
 }
 
-.orderStepRef strong {
+.orderStepText {
   color: var(--text-high);
   font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.orderStepMeta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.orderStepMeta time {
+  color: var(--text-low);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .orderStepTag {
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  background: var(--step-icon-bg);
-  color: var(--step-accent);
-  font-size: 10px;
+  background: rgb(120 144 220 / 0.14);
+  color: #b9c9f5;
+  font-size: 9.5px;
   font-weight: 750;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
-.orderStepTop time {
-  flex: none;
-  color: var(--text-low);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
+.orderStepTag[data-tone='good'] {
+  background: rgb(62 230 181 / 0.14);
+  color: #3ee6b5;
 }
 
-.orderStepText {
-  color: var(--text-mid);
-  font-size: 12.5px;
-  line-height: 1.35;
+.orderStepTag[data-tone='active'] {
+  background: rgb(139 117 255 / 0.18);
+  color: #b6a6ff;
 }
 
-.orderStepChevron {
-  flex: none;
-  color: var(--text-low);
-  transition: transform 0.2s var(--ease-out), color 0.2s ease;
+.orderStepTag[data-tone='warn'] {
+  background: rgb(245 158 11 / 0.15);
+  color: #fbbf24;
 }
 
-a.orderStepLink:hover .orderStepChevron {
-  color: var(--step-accent);
-  transform: translateX(2px);
+.orderStepTag[data-tone='bad'] {
+  background: rgb(244 63 94 / 0.15);
+  color: #fb7185;
 }
 
 .turn {
@@ -790,7 +873,7 @@ a.orderStepLink:hover .orderStepChevron {
   padding: 10px 14px;
   border: 1px solid rgb(128 152 255 / 0.22);
   border-radius: 18px 18px 18px 6px;
-  background: rgb(15 21 40 / 0.92);
+  background: #141d35;
   color: var(--text-high);
   font-size: 14.5px;
   line-height: 1.45;
@@ -921,7 +1004,7 @@ a.orderStepLink:hover .orderStepChevron {
 
 .unseen {
   position: absolute;
-  bottom: 132px;
+  bottom: calc(100% + 10px);
   left: 50%;
   z-index: 3;
   display: inline-flex;
@@ -1048,14 +1131,19 @@ a.orderStepLink:hover .orderStepChevron {
 
 /* ── Writing ────────────────────────────────────────────────────────────── */
 
+.composerDock {
+  position: relative;
+  flex: none;
+}
+
 .composer {
   position: relative;
   flex: none;
   display: grid;
-  gap: 7px;
-  padding: 8px 16px 12px;
-  border-top: 1px solid rgb(156 172 255 / 0.14);
-  background: #060914;
+  gap: 6px;
+  padding: 7px 16px 11px;
+  border-top: 1px solid rgb(156 172 255 / 0.16);
+  background: #080b16;
 }
 
 .composer::before {
@@ -1078,15 +1166,15 @@ a.orderStepLink:hover .orderStepChevron {
 .composerNote {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   margin: 0;
   padding: 4px 8px;
   border: 0;
-  border-radius: 10px;
-  background: rgb(16 44 40 / 0.45);
-  color: rgb(184 218 212 / 0.85);
-  font-size: 11px;
-  line-height: 1.32;
+  border-radius: 9px;
+  background: rgb(18 48 44 / 0.75);
+  color: rgb(196 228 222 / 0.9);
+  font-size: 10.5px;
+  line-height: 1.3;
 }
 
 .composerNote svg {
@@ -1178,7 +1266,8 @@ a.orderStepLink:hover .orderStepChevron {
   .workspace,
   .workspaceSolo {
     display: block;
-    height: auto;
+    height: 100dvh;
+    min-height: 0;
   }
 
   .listPanel {
@@ -1186,29 +1275,40 @@ a.orderStepLink:hover .orderStepChevron {
   }
 
   .chatPanel {
-    overflow: visible;
+    height: 100%;
+    max-height: 100dvh;
+    overflow: hidden;
     border: 0;
     border-radius: 0;
-    background: none;
+    background: #080b16;
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 
+  /* A true chat screen: header, scrolling message list and composer are three
+     stacked parts of one exact-viewport-height column. The composer is in
+     normal flow (never position:sticky overlaying messages), so the last
+     order update or bubble can never be cut off under it. Solid background
+     also mutes the constellation dots behind the text. `flex: 1` on .thread
+     only works because .chatPanel above has a definite height. */
   .thread {
-    min-height: 100dvh;
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    overflow: hidden;
+    background: #080b16;
   }
 
   .chatTop {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    background: #060914;
+    position: relative;
+    flex: none;
+    background: #080b16;
   }
 
   .chatHead {
-    min-height: 58px;
-    padding: 8px 12px;
+    min-height: 56px;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 7px;
   }
 
   .phoneOnly {
@@ -1216,12 +1316,17 @@ a.orderStepLink:hover .orderStepChevron {
   }
 
   .headLink {
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
     padding: 0;
     gap: 0;
     align-items: center;
     justify-content: center;
+  }
+
+  .backButton {
+    width: 38px;
+    height: 38px;
   }
 
   .headLinkText {
@@ -1229,7 +1334,7 @@ a.orderStepLink:hover .orderStepChevron {
   }
 
   .productContext {
-    margin: 0 12px 10px;
+    margin: 0 12px 9px;
     padding: 7px 10px 7px 7px;
   }
 
@@ -1239,20 +1344,34 @@ a.orderStepLink:hover .orderStepChevron {
   }
 
   .history {
-    overflow: visible;
-    padding: 14px 12px 10px;
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 10px 12px 14px;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .orderGroup {
+    width: 100%;
+    max-width: none;
   }
 
   .turn {
     max-width: 86%;
   }
 
+  .signIn {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 12px;
+  }
+
   .composer {
-    position: sticky;
-    bottom: 0;
-    z-index: 20;
-    padding: 7px 12px calc(10px + env(safe-area-inset-bottom));
-    background: #060914;
+    padding: 6px 12px calc(9px + env(safe-area-inset-bottom));
+    background: #080b16;
   }
 
   .send {
@@ -1267,18 +1386,8 @@ a.orderStepLink:hover .orderStepChevron {
     display: none;
   }
 
-  /* The newest message ends above the composer pinned at the bottom. */
-  .end {
-    scroll-margin-bottom: 120px;
-  }
-
   .unseen {
-    position: fixed;
-    bottom: calc(118px + env(safe-area-inset-bottom));
-  }
-
-  .signIn {
-    padding: 16px 12px;
+    bottom: calc(100% + 8px);
   }
 }
 
