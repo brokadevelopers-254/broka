@@ -104,6 +104,7 @@ from api.domains.pricing.router  import router as pricing_router
 from api.domains.premium.router  import router as premium_router
 from api.domains.payments.router import router as payments_router
 from api.domains.escrow.router     import router as escrow_router
+from api.domains.escrow.preparation_router import router as escrow_preparation_router
 from api.domains.disputes.router   import router as disputes_router
 # v5.0 dispute engine — same router file, /disputes/v2/* endpoints auto-registered
 from api.domains.reviews.router    import router as reviews_router
@@ -336,6 +337,7 @@ app.include_router(scam_reports_customer_router, prefix="/scam-reports", tags=["
 app.include_router(premium_router,    prefix="/premium",    tags=["Premium"])
 app.include_router(payments_router,   prefix="/payments",   tags=["Payments (ZetuPay)"])
 app.include_router(escrow_router,     prefix="/deal",       tags=["Escrow/Deal v3"])
+app.include_router(escrow_preparation_router, prefix="/escrow-preparations", tags=["Escrow preparation"])
 app.include_router(disputes_router,   prefix="/disputes",   tags=["Disputes v5"])
 app.include_router(reviews_router,    prefix="/reviews",    tags=["Reviews v3"])
 # NOTE: legacy negotiate.router is registered BEFORE ai_broker_router (both

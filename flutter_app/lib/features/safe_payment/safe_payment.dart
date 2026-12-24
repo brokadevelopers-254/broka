@@ -214,6 +214,9 @@ class SafePaymentRepository {
   final ApiClient _client;
   static SafePaymentInfo? _cached;
 
+  /// Drops the session cache (used by tests that swap fake server responses).
+  static void clearCache() => _cached = null;
+
   /// The server's advice; null when it can't be reached. Kept for the
   /// session once fetched - it changes with a server setting, not by the
   /// minute.

@@ -226,9 +226,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('open-kenyaescrow')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      // "Open site" opens the preparation step. The site opens only from its Continue button.
-      expect(find.byType(TransactionPreparationScreen), findsOneWidget);
-      expect(opened, isEmpty);
+      // "Open site" opens the provider's own site in the external browser directly,
+      // never the internal preparation form, and creates no record.
+      expect(find.byType(TransactionPreparationScreen), findsNothing);
+      expect(opened, [Uri.parse('https://kenyaescrow.com')]);
+      // "Prepare a deal" is the separate action that enters preparation context selection.
+      await scrollTo(tester, find.byKey(const ValueKey('prepare-kenyaescrow')));
+      await tester.tap(find.byKey(const ValueKey('prepare-kenyaescrow')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(TransactionPreparationScreen), findsNothing);
+      expect(find.text('Provider: Kenya Escrow'), findsWidgets);
+      expect(find.text('Prepare a new deal'), findsOneWidget);
+      expect(find.text('Use an existing deal'), findsOneWidget);
       await tester.pageBack();
       await tester.pump(const Duration(milliseconds: 400));
       await scrollTo(tester, find.byKey(const ValueKey('zeno-kenyaescrow')));

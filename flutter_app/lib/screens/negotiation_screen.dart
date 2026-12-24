@@ -34,6 +34,8 @@ import '../features/reviews/domain/models/review.dart';
 import '../features/safe_payment/escrow_callout.dart';
 import '../features/safe_payment/payments_shown.dart';
 import '../features/safe_payment/safe_payment.dart' show openZenoEscrowGuide;
+import '../features/safe_payment/preparation/deal_context.dart';
+import '../features/safe_payment/preparation/deal_context_entry_screen.dart';
 import '../features/calls/domain/call_record.dart' show callSummary;
 import 'package:share_plus/share_plus.dart' show Share, XFile;
 import '../services/chat_documents.dart';
@@ -3904,20 +3906,39 @@ class _NegotiationScreenState extends State<NegotiationScreen>
       return EscrowPill(
         key: const Key('escrow-pill'),
         tooltip: 'Pay with escrow',
-        onTap: () => showEscrowSheet(context,
-            title: 'Pay with escrow', body: (dismiss) => _buildPaymentPanel(dismiss: dismiss)),
+        onTap: _openConversationEscrowPreparation,
       );
     }
     if (_role == 'seller') {
       return EscrowPill(
         key: const Key('escrow-pill'),
         tooltip: 'Get paid with escrow',
-        onTap: () => showEscrowSheet(context,
-            title: 'Get paid with escrow',
-            onZeno: () => openZenoEscrowGuide(context, prompt: 'How do I get paid through escrow?')),
+        onTap: _openConversationEscrowPreparation,
       );
     }
     return null;
+  }
+
+  /// Tapping Escrow in a conversation starts with who we are talking to and
+  /// which deal (if any) this is about - not an empty form and not an
+  /// automatic assumption that the starter is the buyer. The legacy BROKA
+  /// escrow pay panel stays reachable below the deal-context choices.
+  void _openConversationEscrowPreparation() {
+    final listing = _listing;
+    if (listing == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '/escrow-from-conversation'),
+      builder: (_) => DealContextEntryScreen(
+        conversation: EscrowConversationContext(
+          counterpartyId: _counterpartyId,
+          counterpartyName: _counterpartyName,
+          listingId: listing.id,
+          listingName: listing.name,
+          threadRole: _role,
+        ),
+        legacyPaymentBuilder: paymentsShown ? () => _buildPaymentPanel(dismiss: () {}) : null,
+      ),
+    ));
   }
 
   /// The buyer's way to pay, in the escrow sheet - loud on purpose

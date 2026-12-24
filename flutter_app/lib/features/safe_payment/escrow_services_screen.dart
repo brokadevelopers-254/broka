@@ -44,6 +44,9 @@ import '../../widgets/zeno_avatar.dart';
 import '../stores/presentation/command_center/command_center.dart';
 import '../zeno_assistant/presentation/zeno_launcher.dart' show ZenoLauncherPrefs;
 import 'escrow_explainer_card.dart';
+import 'preparation/deal_context_entry_screen.dart';
+import 'preparation/escrow_external_site.dart';
+import 'preparation/preparation_context_repository.dart';
 import 'provider_comparison_screen.dart';
 import 'provider_widgets.dart';
 import 'safe_payment.dart';
@@ -54,9 +57,19 @@ const Color _escrow = BrokaColors.neonGreen;
 const Color _escrowInk = CcColors.successInk;
 
 class EscrowServicesScreen extends StatefulWidget {
-  const EscrowServicesScreen({super.key, this.repository, this.openUrl, this.onZeno});
+  const EscrowServicesScreen({
+    super.key,
+    this.repository,
+    this.openUrl,
+    this.onZeno,
+    this.preparationRepository,
+  });
 
   final SafePaymentRepository? repository;
+
+  /// Loads existing deals/orders for "Prepare a deal". Defaults to the
+  /// authenticated API-backed repository; tests inject a fake.
+  final PreparationContextRepository? preparationRepository;
 
   /// Tests pass these; the app opens the browser and Zeno.
   final Future<bool> Function(Uri)? openUrl;
@@ -163,8 +176,28 @@ class _EscrowServicesScreenState extends State<EscrowServicesScreen> {
                   for (final p in providers)
                     _ProviderCard(
                       provider: p,
-                      onOpen: () => openEscrowSite(context, p, openUrl: widget.openUrl),
+                      // "Open site" opens the provider's own website in the
+                      // external browser directly. It never enters the
+                      // preparation form or creates a preparation record.
+                      onOpen: () => launchExternalEscrowSite(
+                        context,
+                        websiteUrl: p.url,
+                        domain: p.officialDomain,
+                        providerName: p.name,
+                        openUrl: widget.openUrl,
+                      ),
+                      // Guidance about the provider, kept separate from
+                      // deal preparation and without assuming a deal.
                       onZeno: () => _zeno('Walk me through paying with ${p.name}'),
+                      onPrepare: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        settings: RouteSettings(name: '/prepare-deal-context/${p.id}'),
+                        builder: (_) => DealContextEntryScreen(
+                          target: p.target,
+                          repository: widget.preparationRepository,
+                          safePayment: widget.repository,
+                          openUrl: widget.openUrl,
+                        ),
+                      )),
                     ),
                   if (info.advice.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -436,10 +469,16 @@ class _RulesBox extends StatelessWidget {
 }
 
 class _ProviderCard extends StatefulWidget {
-  const _ProviderCard({required this.provider, required this.onOpen, required this.onZeno});
+  const _ProviderCard({
+    required this.provider,
+    required this.onOpen,
+    required this.onZeno,
+    required this.onPrepare,
+  });
   final EscrowProvider provider;
   final VoidCallback onOpen;
   final VoidCallback onZeno;
+  final VoidCallback onPrepare;
 
   @override
   State<_ProviderCard> createState() => _ProviderCardState();
@@ -593,30 +632,44 @@ class _ProviderCardState extends State<_ProviderCard> {
           const Divider(height: 1, thickness: 1, color: CcColors.hairline),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-            child: Row(children: [
-              // "Open site", not "Open <name>": a name like Kenya Escrow came
-              // out as "Open Kenya ..." at half a phone's width. The site is
-              // named under the name, above.
-              Expanded(
-                child: CcButton(
-                  key: ValueKey('open-$id'),
-                  label: 'Open site',
-                  icon: Icons.open_in_new_rounded,
-                  kind: CcButtonKind.secondary,
-                  expand: true,
-                  onPressed: widget.onOpen,
-                ),
+            child: Column(children: [
+              // Preparation is its own explicit action, never overloaded
+              // onto "Open site".
+              CcButton(
+                key: ValueKey('prepare-$id'),
+                label: 'Prepare a deal',
+                icon: Icons.description_outlined,
+                expand: true,
+                onPressed: widget.onPrepare,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: CcButton(
-                  key: ValueKey('zeno-$id'),
-                  label: 'Zeno, guide me',
-                  icon: Icons.auto_awesome_rounded,
-                  expand: true,
-                  onPressed: widget.onZeno,
+              const SizedBox(height: 10),
+              Row(children: [
+                // "Open site", not "Open <name>": a name like Kenya Escrow
+                // came out as "Open Kenya ..." at half a phone's width. The
+                // site is named under the name, above.
+                Expanded(
+                  child: CcButton(
+                    key: ValueKey('open-$id'),
+                    label: 'Open site',
+                    icon: Icons.open_in_new_rounded,
+                    kind: CcButtonKind.secondary,
+                    expand: true,
+                    compact: true,
+                    onPressed: widget.onOpen,
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: CcButton(
+                    key: ValueKey('zeno-$id'),
+                    label: 'Zeno, guide me',
+                    icon: Icons.auto_awesome_rounded,
+                    expand: true,
+                    compact: true,
+                    onPressed: widget.onZeno,
+                  ),
+                ),
+              ]),
             ]),
           ),
         ]),

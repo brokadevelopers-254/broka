@@ -1739,10 +1739,14 @@ class EscrowService:
         if deal.buyer_id != user_id and deal.seller_id != user_id:
             raise HTTPException(status_code=403, detail="Not your deal")
         payments = await self.external_escrows.list_for_deal(deal_id)
-        category = (await self.db.execute(
-            select(Listing.category).where(Listing.id == deal.listing_id)
-        )).scalar_one_or_none()
-        return self._deal_dict(deal, payments, category)
+        rows = await self._deal_display_rows([deal])
+        listing_name, store_id, category = rows["listings"].get(deal.listing_id, (None, None, None))
+        return self._deal_dict(
+            deal, payments, category,
+            listing_name=listing_name, store_id=store_id,
+            buyer_name=rows["users"].get(deal.buyer_id),
+            seller_name=rows["users"].get(deal.seller_id),
+        )
 
     async def get_my_deals(self, user_id: str) -> list[dict]:
         r = await self.db.execute(
@@ -1752,18 +1756,51 @@ class EscrowService:
         )
         deals = r.scalars().all()
         payments = await self.external_escrows.list_for_deals([d.id for d in deals])
+        rows = await self._deal_display_rows(deals)
+        return [self._deal_dict(
+            d, payments.get(d.id, []), rows["listings"].get(d.listing_id, (None, None, None))[2],
+            listing_name=rows["listings"].get(d.listing_id, (None, None, None))[0],
+            store_id=rows["listings"].get(d.listing_id, (None, None, None))[1],
+            buyer_name=rows["users"].get(d.buyer_id),
+            seller_name=rows["users"].get(d.seller_id),
+        ) for d in deals]
+
+    async def _deal_display_rows(self, deals: list) -> dict:
+        """Batch listing names/store ids and party names for deal pickers.
+
+        Read-only display fields only: a picker must say which item a deal is
+        for (two deals with the same person can otherwise look identical).
+        """
         listing_ids = list({d.listing_id for d in deals if d.listing_id})
-        categories = dict((await self.db.execute(
-            select(Listing.id, Listing.category).where(Listing.id.in_(listing_ids))
-        )).all()) if listing_ids else {}
-        return [self._deal_dict(d, payments.get(d.id, []), categories.get(d.listing_id))
-                for d in deals]
+        user_ids = list({u for d in deals for u in (d.buyer_id, d.seller_id) if u})
+        listings = {}
+        if listing_ids:
+            listings = {
+                r[0]: (r[1], r[2], r[3])
+                for r in (await self.db.execute(
+                    select(Listing.id, Listing.name, Listing.store_id, Listing.category)
+                    .where(Listing.id.in_(listing_ids))
+                )).all()
+            }
+        users = {}
+        if user_ids:
+            users = dict((await self.db.execute(
+                select(User.id, User.name).where(User.id.in_(user_ids))
+            )).all())
+        return {"listings": listings, "users": users}
 
     @staticmethod
-    def _deal_dict(deal: Deal, payments=(), category: Optional[str] = None) -> dict:
+    def _deal_dict(deal: Deal, payments=(), category: Optional[str] = None, *,
+                   listing_name: Optional[str] = None, store_id: Optional[str] = None,
+                   buyer_name: Optional[str] = None, seller_name: Optional[str] = None) -> dict:
         return {
             "id": deal.id,
             "listing_id": deal.listing_id,
+            "listing_name": listing_name,
+            "store_id": store_id,
+            "currency": "KES",
+            "buyer_name": buyer_name,
+            "seller_name": seller_name,
             "seller_id": deal.seller_id,
             "buyer_id": deal.buyer_id,
             "agreed_price": deal.agreed_price,

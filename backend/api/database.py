@@ -2431,6 +2431,7 @@ async def _init_db_impl():
                               "StoreFollow")),
         ("api.models.marketing", ("MarketingCampaign", "MarketingCreative", "MarketingCampaignEvent")),
         ("api.models.external_escrow", ("ExternalEscrow",)),
+        ("api.models.escrow_preparation", ("EscrowPreparationContext",)),
         ("api.models.media", ("MediaAsset", "MediaBlob")),
         ("api.models.chat_file", ("ChatFile",)),
         ("api.models.listing_payment", ("ListingPayment",)),
