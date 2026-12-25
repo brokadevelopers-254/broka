@@ -1,0 +1,1718 @@
+{
+  "generated_note": "Redacted integration verification evidence. Tokens/cookies never recorded in browser log; Authorization values replaced with Bearer <redacted-jwt>.",
+  "listed_providers_from_local_api": [
+    [
+      "kenyaescrow",
+      "Kenya Escrow"
+    ],
+    [
+      "kelele",
+      "Kelele"
+    ],
+    [
+      "aminitrust",
+      "AminiTrust"
+    ],
+    [
+      "tumalock",
+      "TumaLock"
+    ]
+  ],
+  "local_http_checks": {
+    "guest_intro_has_visual_guide": true,
+    "guest_product_stage_type": "product",
+    "guest_service_type": "service",
+    "guest_followup_has_vg_asset_null": [
+      true,
+      null
+    ],
+    "guest_kelele_has_vg": false,
+    "auth_intro_has_vg": true,
+    "auth_prod_tx": "product",
+    "auth_followup_has_vg": true,
+    "unauth_assistant_status": 401,
+    "auth_clean": {
+      "intro": [
+        "provider_intro",
+        "ke_homepage"
+      ],
+      "product": [
+        "transaction_details",
+        "product",
+        "ke_product_details"
+      ],
+      "followup_after_product": [
+        "transaction_details",
+        "product",
+        null
+      ],
+      "service_switch": [
+        "transaction_details",
+        "service",
+        "ke_service_details"
+      ],
+      "kelele_has_vg": false,
+      "kelele_reply_first_line": "Step 1 of 7 \u00b7 Buying with Kelele"
+    }
+  },
+  "r2_asset_checks": {
+    "https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp": {
+      "status": 200,
+      "content_type": "image/webp",
+      "bytes": 220645,
+      "webp_magic": false,
+      "saved": "/tmp/r2_assets/01-homepage-example.webp"
+    },
+    "https://media.broka.co.ke/img/escrow_guides/02-product-details-airtel-router.webp": {
+      "status": 200,
+      "content_type": "image/webp",
+      "bytes": 163744,
+      "webp_magic": false,
+      "saved": "/tmp/r2_assets/02-product-details-airtel-router.webp"
+    },
+    "https://media.broka.co.ke/img/escrow_guides/03-service-details-logo-design.webp": {
+      "status": 200,
+      "content_type": "image/webp",
+      "bytes": 127744,
+      "webp_magic": false,
+      "saved": "/tmp/r2_assets/03-service-details-logo-design.webp"
+    },
+    "https://media.broka.co.ke/img/escrow_guides/04-payment-details-masked-demo.webp": {
+      "status": 200,
+      "content_type": "image/webp",
+      "bytes": 135647,
+      "webp_magic": false,
+      "saved": "/tmp/r2_assets/04-payment-details-masked-demo.webp"
+    }
+  },
+  "local_api_exchanges": [
+    {
+      "label": "Listed providers (local server)",
+      "method": "GET",
+      "url": "http://127.0.0.1:8765/pricing/safe-payment",
+      "request_headers": {},
+      "request_body": null,
+      "status": 200,
+      "duration_ms": 13,
+      "response_body": {
+        "in_app_payments": false,
+        "message": "BROKA doesn't take payments itself yet. Pay safely with an escrow service - Zeno can walk you through it - or meet and check the item before you pay.",
+        "advice": [
+          "Can't see the item before you pay? Use an escrow service: it holds your money until you confirm you got what you paid for.",
+          "Collecting in person? Meet in a busy public place and check the item works before you pay.",
+          "Never send a deposit to 'hold' an item, whatever the reason given.",
+          "For a phone or laptop, check the IMEI or serial number and that it isn't locked to an account.",
+          "Land: do an official search on Ardhisasa or eCitizen before you pay anything, check the seller's ID matches the title, and pay through an advocate or a bank. Never pay a broker in cash.",
+          "Car: do an NTSA search on the logbook, match the chassis number on the car, and pay by bank at the transfer - or through a vehicle escrow that takes bank transfers.",
+          "M-Pesa can't move more than KES 250,000 in one payment, so a big deal goes through a bank, an advocate, or an escrow service that takes bank transfers.",
+          "Pay to the name on the seller's BROKA profile. A different name at the M-Pesa prompt is a warning sign.",
+          "Keep the conversation and the M-Pesa message: you'll need them if you report the seller."
+        ],
+        "escrow_rules": [
+          "Open the escrow service yourself from BROKA's list. Never use an escrow link, paybill or 'agent' the other person sends you - fake escrow sites are a common scam, and they look real.",
+          "Buyers: pay the escrow service, never the seller. The M-Pesa prompt or paybill should name the service, not a person.",
+          "Sellers: hand over nothing on a screenshot or an SMS. Check on the escrow service itself that the money is held - fake M-Pesa messages are easy to make.",
+          "Release the money only once you have the item and it is what you agreed. Never share a release code with anyone, the seller included.",
+          "Agree in the BROKA chat which service you'll use, and who pays its fee. It's your record if anything goes wrong."
+        ],
+        "how_escrow_works": [
+          {
+            "title": "Agree the deal",
+            "detail": "Price, what's included, delivery - and the escrow service you'll use."
+          },
+          {
+            "title": "The buyer pays the escrow service",
+            "detail": "Not the seller. The service holds the money."
+          },
+          {
+            "title": "The seller delivers",
+            "detail": "Once the service shows the money is held. The buyer checks the item."
+          },
+          {
+            "title": "The buyer releases the money",
+            "detail": "The service pays the seller. A problem? It decides a dispute."
+          }
+        ],
+        "providers": [
+          {
+            "id": "kenyaescrow",
+            "name": "Kenya Escrow",
+            "url": "https://kenyaescrow.com/",
+            "canonical_domain": "kenyaescrow.com",
+            "transaction_setup": {
+              "counterparty_fields": {
+                "full_name": "not_required",
+                "phone": "required",
+                "email": "not_required"
+              },
+              "account_registration": {
+                "buyer": false,
+                "seller": false
+              },
+              "notes": [
+                "Its create-deal form asks for the seller's M-Pesa number and yours. It has no field for the other person's name or email.",
+                "Its pages describe the buyer creating the transaction."
+              ],
+              "verified_by_broka": false
+            },
+            "note": "M-Pesa escrow \u00b7 no account needed \u00b7 fee bands published Not the same company as Escrow Kenya (escrowkenya.com).",
+            "tagline": "M-Pesa escrow \u00b7 no account needed \u00b7 fee bands published",
+            "best_for": "KSh 50 to KSh 240,000 (the amount the seller receives)",
+            "pay": "M-Pesa STK Push",
+            "fees": "Fee depends on the amount: a percentage plus a fixed charge, in 11 published bands. Use the calculator for your amount.",
+            "limits": "KSh 50 to KSh 240,000 (the amount the seller receives)",
+            "start": "Follow kenyaescrow.com's own instructions.",
+            "release": "Its site describes release as controlled by the buyer.",
+            "payout": "according to kenyaescrow.com's own rules.",
+            "dispute": "Its site advertises a dispute process that is reviewed by people. How a dispute is opened is not recorded here: check its FAQ.",
+            "company": "",
+            "status": "under_review",
+            "review_label": "Under review: not yet verified by Broka",
+            "verified": false
+          },
+          {
+            "id": "kelele",
+            "name": "Kelele",
+            "url": "https://kelele.co.ke/escrow.html",
+            "canonical_domain": "kelele.co.ke",
+            "transaction_setup": {
+              "counterparty_fields": {
+                "full_name": "optional",
+                "phone": "optional",
+                "email": "optional"
+              },
+              "account_registration": {
+                "buyer": null,
+                "seller": false
+              },
+              "notes": [
+                "Its create-escrow form asks for the seller's name, phone and email and does not mark any of them as required. The seller is notified by WhatsApp, SMS or email.",
+                "Its FAQ says the seller does not need an account to receive funds. Whether the buyer needs one to create an escrow is not stated.",
+                "BROKA has not tested a full escrow on Kelele."
+              ],
+              "verified_by_broka": false
+            },
+            "note": "Escrow service on the Kelele platform",
+            "tagline": "Escrow service on the Kelele platform",
+            "best_for": "See the provider's site for what it handles.",
+            "pay": "M-Pesa Paybill",
+            "fees": "Pricing under review \u2013 confirm before paying",
+            "limits": "Limits not published",
+            "start": "Follow kelele.co.ke's own instructions.",
+            "release": "Its terms say funds are held until both parties confirm completion; the buyer releases them to the seller.",
+            "payout": "according to kelele.co.ke's own rules.",
+            "dispute": "Its FAQ says either party can raise a dispute during the inspection period, and the funds stay on hold while its team reviews evidence from both sides.",
+            "company": "Kelele Entertainment",
+            "status": "under_review",
+            "review_label": "Under review: not yet verified by Broka",
+            "verified": false
+          },
+          {
+            "id": "aminitrust",
+            "name": "AminiTrust",
+            "url": "https://aminitrust.com/",
+            "canonical_domain": "aminitrust.com",
+            "transaction_setup": {
+              "counterparty_fields": {
+                "full_name": "unknown",
+                "phone": "optional",
+                "email": "optional"
+              },
+              "account_registration": {
+                "buyer": true,
+                "seller": true
+              },
+              "notes": [
+                "Its pages describe both the buyer and the seller using an AminiTrust account. Its help pages say the seller needs one to accept a deal and to receive the M-Pesa payout.",
+                "Either side can start a deal and invite the other by email or phone: one of the two is enough.",
+                "It publishes a web sign-in and Android and iPhone apps. BROKA has not tested whether a whole deal can be completed in a mobile browser."
+              ],
+              "verified_by_broka": false
+            },
+            "note": "M-Pesa escrow \u00b7 account needed for both sides",
+            "tagline": "M-Pesa escrow \u00b7 account needed for both sides",
+            "best_for": "See the provider's site for what it handles.",
+            "pay": "M-Pesa STK Push",
+            "fees": "Platform commission 2.5% (published).",
+            "limits": "Limits not published",
+            "start": "Follow aminitrust.com's own instructions.",
+            "release": "Its FAQ says the money is released to the seller's M-Pesa when the buyer confirms they are happy.",
+            "payout": "according to aminitrust.com's own rules.",
+            "dispute": "Its FAQ says either side can raise a dispute from inside the deal, and its team reviews the evidence from both sides and makes a decision.",
+            "company": "Amini Vertex Limited",
+            "status": "under_review",
+            "review_label": "Under review: not yet verified by Broka",
+            "verified": false
+          },
+          {
+            "id": "tumalock",
+            "name": "TumaLock",
+            "url": "https://www.tumalock.com/",
+            "canonical_domain": "tumalock.com",
+            "transaction_setup": {
+              "counterparty_fields": {
+                "full_name": "required",
+                "phone": "required",
+                "email": "required"
+              },
+              "account_registration": {
+                "buyer": true,
+                "seller": true
+              },
+              "notes": [
+                "Its terms say every user registers with their real full name, a Kenyan mobile number and an email address, and verifies the number with an SMS code before they can lock, receive or unlock funds.",
+                "Its FAQ says you invite the other person from your dashboard after registering; they get an email or in-app notification.",
+                "BROKA has not tested whether a whole transaction can be completed in a mobile browser without its app."
+              ],
+              "verified_by_broka": false
+            },
+            "note": "Escrow with phone-verified accounts and SMS alerts",
+            "tagline": "Escrow with phone-verified accounts and SMS alerts",
+            "best_for": "See the provider's site for what it handles.",
+            "pay": "M-Pesa",
+            "fees": "Pricing under review \u2013 confirm before paying",
+            "limits": "Limits not published",
+            "start": "Follow tumalock.com's own instructions.",
+            "release": "Its terms say the seller cannot access the funds until the goods are confirmed delivered; the buyer confirms receipt and unlocks the payment, and it then releases the funds to the seller.",
+            "payout": "according to tumalock.com's own rules.",
+            "dispute": "Its terms describe a structured resolution mechanism with a resolution committee, and its FAQ says its support team reviews evidence from both parties.",
+            "company": "Tumalock Escrow Limited",
+            "status": "under_review",
+            "review_label": "Under review: not yet verified by Broka",
+            "verified": false
+          }
+        ],
+        "zeno_help": "Not sure how? Zeno walks you through it, one step at a time - which service to pick, how to pay in, and when it's safe to release the money.",
+        "disclaimer": "Broka does not operate these escrow services and does not hold, receive or release your money. The services are provided independently by their respective operators. Broka does not guarantee their performance or independently control their funds. Review the provider's current fees, conditions, refund policy and dispute procedures before paying."
+      }
+    },
+    {
+      "label": "Guest: Kenya Escrow opener (public route)",
+      "method": "POST",
+      "url": "http://127.0.0.1:8765/zeno/escrow-guide/turn",
+      "request_headers": {
+        "Content-Type": "application/json"
+      },
+      "request_body": {
+        "message": "Guide me through Kenya Escrow",
+        "history": [],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "shown_asset_ids": [],
+          "deal": {
+            "item_description": "Airtel router",
+            "agreed_amount": 4800,
+            "currency": "KES",
+            "role": "buyer"
+          }
+        }
+      },
+      "status": 200,
+      "duration_ms": 259,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Introduction\n\nKenya Escrow (kenyaescrow.com) is an independent external escrow service, not part of Broka. On this homepage it advertises itself under the badge \"Kenya's #1 Escrow Service\" and the headline \"Secure Escrow Services in Kenya\". It describes escrow-based buying and selling as: it holds the buyer's M-Pesa payment until the agreed conditions are met, then releases it to the seller - claiming \"No accounts. No hidden fees. Instant release.\" It also displays 12,500+ happy users, Ksh 73M+ secured, a 4.9 star average rating, and promises \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\".\n\nEverything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back.",
+        "action": null,
+        "source": "rules",
+        "suggestions": [
+          "What exactly is Kenya Escrow?",
+          "How does escrow protect a buyer?"
+        ],
+        "visual_guide": {
+          "provider_id": "kenya_escrow",
+          "provider_name": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "provider_intro",
+          "stage_index": 0,
+          "stage_count": 3,
+          "stage_label": "Introduction",
+          "transaction_type": "product",
+          "controls": [
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_homepage",
+            "url": "https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp",
+            "title": "Kenya Escrow homepage",
+            "caption": "Reference screenshot of Kenya Escrow's public homepage.",
+            "purpose": "Homepage introduction",
+            "stage": "provider_intro",
+            "transaction_type": "all",
+            "width": 1000,
+            "height": 1500,
+            "look_for": [
+              "The Kenya Escrow name and shield logo, and the pill badge reading \"Kenya's #1 Escrow Service\".",
+              "The headline \"Kenya Escrow \u2014 Secure Escrow Services in Kenya.\" and the paragraph explaining that they hold the buyer's M-Pesa payment until agreed conditions are met, then release to the seller.",
+              "The three statistic cards: 12,500+ Happy Users, Ksh 73M+ Secured and 4.9 star Avg. Rating.",
+              "The three green-tick lines: \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\" - plus the green menu button in the top corner."
+            ],
+            "next_action": "This is only the provider's introduction page - showing it does not create a transaction. When you choose to start on the provider's own site, the next supported stage is their Details form (1 Details -> 2 Payment at the top).",
+            "warnings": [
+              "Everything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back."
+            ]
+          },
+          "deal_context_summary": {
+            "has_item": true,
+            "has_amount": true,
+            "role": "buyer",
+            "counterparty_name": null
+          }
+        }
+      }
+    },
+    {
+      "label": "Guest: product transaction",
+      "method": "POST",
+      "url": "http://127.0.0.1:8765/zeno/escrow-guide/turn",
+      "request_headers": {
+        "Content-Type": "application/json"
+      },
+      "request_body": {
+        "message": "I'm buying an Airtel router",
+        "history": [
+          {
+            "role": "user",
+            "content": "Guide me through Kenya Escrow"
+          }
+        ],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "provider_intro",
+          "shown_asset_ids": [
+            "ke_homepage"
+          ],
+          "deal": {
+            "item_description": "Airtel router",
+            "agreed_amount": 4800,
+            "currency": "KES",
+            "role": "buyer"
+          }
+        }
+      },
+      "status": 200,
+      "duration_ms": 36,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (product)\n\nFor your product - \"Airtel router\" - adapt the fields below to what you and your counterparty actually agreed, rather than copying the example's wording word for word.\n\nThis is the Details step (step 1 of 2) for a physical product. In this example \"I'm buying a...\" is set to Product, Item / Service Name is \"Airtel 4G router\", and Description is \"Airtel 4G router with Wi-Fi, including the power adapter.\" - naming the item and its accessories so what the seller must supply is unambiguous.\n\nEscrow Duration offers 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days chips plus a custom days box. Here 7 days is chosen and the page calculates \"Deadline will be 31/12/2026, 22:07 (7 days from now)\". That is only the example's choice: choose a period that fits your agreed delivery and inspection time, not automatically 7 days. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue moves you to step 2, Payment, on the provider's website.",
+        "action": null,
+        "source": "rules",
+        "suggestions": [
+          "Why does the example use seven days?",
+          "What is the difference between a product and a service?"
+        ],
+        "visual_guide": {
+          "provider_id": "kenya_escrow",
+          "provider_name": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stage_index": 1,
+          "stage_count": 3,
+          "stage_label": "Transaction details",
+          "transaction_type": "product",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_product_details",
+            "url": "https://media.broka.co.ke/img/escrow_guides/02-product-details-airtel-router.webp",
+            "title": "Transaction details \u2014 product example",
+            "caption": "Product illustration of the Details stage (Airtel 4G router example).",
+            "purpose": "Product transaction example",
+            "stage": "transaction_details",
+            "transaction_type": "product",
+            "width": 1000,
+            "height": 1500,
+            "look_for": [
+              "The stepper at the top: step 1 \"Details\" is active and step 2 is \"Payment\".",
+              "The \"I'm buying a...\" dropdown set to \"Product (Phones, Electronics...)\": it is the Product option because this example buys a physical item.",
+              "Item / Service Name filled as \"Airtel 4G router\" and Description filled as \"Airtel 4G router with Wi-Fi, including the power adapter.\" (Description is marked optional on screen, but it is what records exactly what the seller agreed to supply).",
+              "Escrow Duration chips: 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days, with \"7 days\" selected here and 7 also entered in the custom days box.",
+              "The yellow deadline line \"Deadline will be 31/12/2026, 22:07 (7 days from now)\" and the green-yellow \"Continue\" button at the bottom."
+            ],
+            "next_action": "Continue moves from step 1 (Details) to step 2 (Payment) on the provider's site. Tapping Continue in this chat with Zeno instead shows you the payment-information reference - it does not press anything on Kenya Escrow or create a transaction.",
+            "warnings": [
+              "Seven days is only what this example selected, not a fixed rule and not a recommendation for every product. Pick a duration that covers delivery plus enough time to inspect the item properly, and that matches what you and the seller agreed.",
+              "The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in."
+            ]
+          },
+          "deal_context_summary": {
+            "has_item": true,
+            "has_amount": true,
+            "role": "buyer",
+            "counterparty_name": null
+          }
+        }
+      }
+    },
+    {
+      "label": "Guest: service transaction",
+      "method": "POST",
+      "url": "http://127.0.0.1:8765/zeno/escrow-guide/turn",
+      "request_headers": {
+        "Content-Type": "application/json"
+      },
+      "request_body": {
+        "message": "I'm paying someone to design a logo",
+        "history": [],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "provider_intro",
+          "shown_asset_ids": [
+            "ke_homepage"
+          ]
+        }
+      },
+      "status": 200,
+      "duration_ms": 10,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (service)\n\nThis is the Details step (step 1 of 2) for a service, using a logo design as the example. \"I'm buying a...\" is \"Service (Freelancing, ebooks...)\", Item / Service Name is \"Logo design\", and Description reads \"One custom logo supplied in PNG and SVG formats, with two revisions.\" For a service there is no parcel to open, so the description is what pins down the deliverable (one logo), the formats (PNG and SVG) and how many revisions are included (two) - plus deadlines or other terms you agreed. Write those terms you agreed with the provider of the service, not product shipping details.\n\nHere Escrow Duration is set to 3 days (chips run from 1 hr to 7 days, plus a custom days box) and the page computes \"Deadline will be 27/12/2026 (3 days from now)\". Three days is only an example. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue goes to step 2, Payment, on the provider's site.",
+        "action": null,
+        "source": "rules",
+        "suggestions": [
+          "What should I write in the description?",
+          "Can I change the duration?"
+        ],
+        "visual_guide": {
+          "provider_id": "kenya_escrow",
+          "provider_name": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stage_index": 1,
+          "stage_count": 3,
+          "stage_label": "Transaction details",
+          "transaction_type": "service",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_service_details",
+            "url": "https://media.broka.co.ke/img/escrow_guides/03-service-details-logo-design.webp",
+            "title": "Transaction details \u2014 service example",
+            "caption": "Service illustration of the Details stage (logo design example).",
+            "purpose": "Service transaction example",
+            "stage": "transaction_details",
+            "transaction_type": "service",
+            "width": 1000,
+            "height": 1500,
+            "look_for": [
+              "Under \"Start a Secure Transaction\" is the same stepper: step 1 \"Details\" active, step 2 \"Payment\" next - this is the SAME Details stage as the product example, not an extra step.",
+              "The \"I'm buying a...\" dropdown set to \"Service (Freelancing, ebooks...)\": chosen for services rather than physical goods.",
+              "Item / Service Name is \"Logo design\" and Description is \"One custom logo supplied in PNG and SVG formats, with two revisions.\" - deliverable, file formats and revision count in one sentence.",
+              "Escrow Duration chips (1 hr, 3 hrs, 24 hrs, 2 days, 3 days, 7 days) with \"3 days\" selected here and 3 in the custom days box.",
+              "The yellow deadline line \"Deadline will be 27/12/2026 (3 days from now)\" and the \"Continue\" button."
+            ],
+            "next_action": "Continue moves from Details to step 2 (Payment) on the provider's site. In this chat, Continue shows Zeno's payment-information reference next - it never submits your description or creates a deal.",
+            "warnings": [
+              "Three days is just this service example's selection. Choose the duration around the agreed delivery and review window for the work - not automatically 3 days or 7 days.",
+              "The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in."
+            ]
+          },
+          "deal_context_summary": {
+            "has_item": false,
+            "has_amount": false,
+            "role": null,
+            "counterparty_name": null
+          }
+        }
+      }
+    },
+    {
+      "label": "Guest: follow-up after image (dedup state kept)",
+      "method": "POST",
+      "url": "http://127.0.0.1:8765/zeno/escrow-guide/turn",
+      "request_headers": {
+        "Content-Type": "application/json"
+      },
+      "request_body": {
+        "message": "What happens if the seller refuses to deliver?",
+        "history": [
+          {
+            "role": "assistant",
+            "content": "Kenya Escrow guide \u00b7 Transaction details (product)\n\nFor your product - \"Airtel router\" - adapt the fields below to what you and your counterparty actually agreed, rather than copying the example's wording word for word.\n\nThis is the Details step (step 1 of 2) for a physical product. In this example \"I'm buying a...\" is set to Product, Item / Service Name is \"Airtel 4G router\", and Description is \"Airtel 4G router with Wi-Fi, including the power adapter.\" - naming the item and its accessories so what the seller must supply is unambiguous.\n\nEscrow Duration offers 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days chips plus a custom days box. Here 7 days is chosen and the page calculates \"Deadline will be 31/12/2026, 22:07 (7 days from now)\". That is only the example's choice: choose a period that fits your agreed delivery and inspection time, not automatically 7 days. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue moves you to step 2, Payment, on the provider's website."
+          }
+        ],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "transaction_details",
+          "transaction_type": "product",
+          "shown_asset_ids": [
+            "ke_homepage",
+            "ke_product_details"
+          ]
+        }
+      },
+      "status": 200,
+      "duration_ms": 17,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (product)\n\n",
+        "action": null,
+        "source": "rules",
+        "suggestions": [
+          "Why does the example use seven days?",
+          "What is the difference between a product and a service?"
+        ],
+        "visual_guide": {
+          "provider_id": "kenya_escrow",
+          "provider_name": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stage_index": 1,
+          "stage_count": 3,
+          "stage_label": "Transaction details",
+          "transaction_type": "product",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": null,
+          "deal_context_summary": {
+            "has_item": false,
+            "has_amount": false,
+            "role": null,
+            "counterparty_name": null
+          }
+        }
+      }
+    },
+    {
+      "label": "Guest: another provider (Kelele)",
+      "method": "POST",
+      "url": "http://127.0.0.1:8765/zeno/escrow-guide/turn",
+      "request_headers": {
+        "Content-Type": "application/json"
+      },
+      "request_body": {
+        "message": "Walk me through paying with Kelele",
+        "history": [],
+        "guide_context": {
+          "provider_id": "kelele",
+          "visual_guide": false,
+          "active": false
+        }
+      },
+      "status": 200,
+      "duration_ms": 14,
+      "response_body": {
+        "reply": "Step 1 of 7 \u00b7 Buying with Kelele\n\nAgree the deal first: Before any money moves, agree with the seller in the BROKA chat: the price, exactly what's included, how it gets to you, and that you'll use Kelele. Agree who pays its fee too. Its fee: pricing under review \u2013 confirm before paying\n\nTell me when that's done, or ask me anything about it.",
+        "action": null,
+        "source": "rules",
+        "suggestions": [
+          "Done - what's next?",
+          "Repeat this step"
+        ]
+      }
+    },
+    {
+      "label": "Auth: Kenya Escrow opener with deal context",
+      "method": "POST",
+      "url": "http://127.0.0.1:8766/zeno/assistant/turn",
+      "request_headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer <redacted-jwt>"
+      },
+      "request_body": {
+        "message": "Guide me through Kenya Escrow",
+        "history": [],
+        "language": "english",
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "shown_asset_ids": [],
+          "deal": {
+            "item_description": "Airtel 4G router",
+            "agreed_amount": 4800,
+            "currency": "KES",
+            "role": "buyer"
+          }
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Introduction\n\nKenya Escrow (kenyaescrow.com) is an independent external escrow service, not part of Broka. On this homepage it advertises itself under the badge \"Kenya's #1 Escrow Service\" and the headline \"Secure Escrow Services in Kenya\". It describes escrow-based buying and selling as: it holds the buyer's M-Pesa payment until the agreed conditions are met, then releases it to the seller - claiming \"No accounts. No hidden fees. Instant release.\" It also displays 12,500+ happy users, Ksh 73M+ secured, a 4.9 star average rating, and promises \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\".\n\nEverything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back.",
+        "action": null,
+        "suggestions": [
+          "What exactly is Kenya Escrow?",
+          "How does escrow protect a buyer?"
+        ],
+        "source": "rules",
+        "visual_guide": {
+          "provider_id": "kenya_escrow",
+          "provider_name": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "provider_intro",
+          "stage_index": 0,
+          "stage_count": 3,
+          "stage_label": "Introduction",
+          "transaction_type": "product",
+          "controls": [
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_homepage",
+            "url": "https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp",
+            "title": "Kenya Escrow homepage",
+            "caption": "Reference screenshot of Kenya Escrow's public homepage.",
+            "purpose": "Homepage introduction",
+            "stage": "provider_intro",
+            "transaction_type": "all",
+            "width": 1000,
+            "height": 1500,
+            "look_for": [
+              "The Kenya Escrow name and shield logo, and the pill badge reading \"Kenya's #1 Escrow Service\".",
+              "The headline \"Kenya Escrow \u2014 Secure Escrow Services in Kenya.\" and the paragraph explaining that they hold the buyer's M-Pesa payment until agreed conditions are met, then release to the seller.",
+              "The three statistic cards: 12,500+ Happy Users, Ksh 73M+ Secured and 4.9 star Avg. Rating.",
+              "The three green-tick lines: \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\" - plus the green menu button in the top corner."
+            ],
+            "next_action": "This is only the provider's introduction page - showing it does not create a transaction. When you choose to start on the provider's own site, the next supported stage is their Details form (1 Details -> 2 Payment at the top).",
+            "warnings": [
+              "Everything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back."
+            ]
+          },
+          "deal_context_summary": {
+            "has_item": true,
+            "has_amount": true,
+            "role": "buyer",
+            "counterparty_name": null
+          }
+        }
+      }
+    },
+    {
+      "label": "Auth: product transaction",
+      "method": "POST",
+      "url": "http://127.0.0.1:8766/zeno/assistant/turn",
+      "request_headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer <redacted-jwt>"
+      },
+      "request_body": {
+        "message": "I'm buying an Airtel router",
+        "history": [
+          {
+            "role": "assistant",
+            "content": "homepage"
+          }
+        ],
+        "language": "english",
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "provider_intro",
+          "transaction_type": "product",
+          "shown_asset_ids": [
+            "ke_homepage"
+          ],
+          "deal": {
+            "item_description": "Airtel 4G router",
+            "agreed_amount": 4800,
+            "currency": "KES",
+            "role": "buyer"
+          }
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (product)\n\nFor your product - \"Airtel 4G router\" - adapt the fields below to what you and your counterparty actually agreed, rather than copying the example's wording word for word.\n\nThis is the Details step (step 1 of 2) for a physical product. In this example \"I'm buying a...\" is set to Product, Item / Service Name is \"Airtel 4G router\", and Description is \"Airtel 4G router with Wi-Fi, including the power adapter.\" - naming the item and its accessories so what the seller must supply is unambiguous.\n\nEscrow Duration offers 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days chips plus a custom days box. Here 7 days is chosen and the page calculates \"Deadline will be 31/12/2026, 22:07 (7 days from now)\". That is only the example's choice: choose a period that fits your agreed delivery and inspection time, not automatically 7 days. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue moves you to step 2, Payment, on the provider's website.",
+        "action": null,
+        "suggestions": [
+          "Why does the example use seven days?",
+          "What is the difference between a product and a service?"
+        ],
+        "source": "rules",
+        "visual_guide": {
+          "provider_id": "kenya_escrow",
+          "provider_name": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stage_index": 1,
+          "stage_count": 3,
+          "stage_label": "Transaction details",
+          "transaction_type": "product",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_product_details",
+            "url": "https://media.broka.co.ke/img/escrow_guides/02-product-details-airtel-router.webp",
+            "title": "Transaction details \u2014 product example",
+            "caption": "Product illustration of the Details stage (Airtel 4G router example).",
+            "purpose": "Product transaction example",
+            "stage": "transaction_details",
+            "transaction_type": "product",
+            "width": 1000,
+            "height": 1500,
+            "look_for": [
+              "The stepper at the top: step 1 \"Details\" is active and step 2 is \"Payment\".",
+              "The \"I'm buying a...\" dropdown set to \"Product (Phones, Electronics...)\": it is the Product option because this example buys a physical item.",
+              "Item / Service Name filled as \"Airtel 4G router\" and Description filled as \"Airtel 4G router with Wi-Fi, including the power adapter.\" (Description is marked optional on screen, but it is what records exactly what the seller agreed to supply).",
+              "Escrow Duration chips: 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days, with \"7 days\" selected here and 7 also entered in the custom days box.",
+              "The yellow deadline line \"Deadline will be 31/12/2026, 22:07 (7 days from now)\" and the green-yellow \"Continue\" button at the bottom."
+            ],
+            "next_action": "Continue moves from step 1 (Details) to step 2 (Payment) on the provider's site. Tapping Continue in this chat with Zeno instead shows you the payment-information reference - it does not press anything on Kenya Escrow or create a transaction.",
+            "warnings": [
+              "Seven days is only what this example selected, not a fixed rule and not a recommendation for every product. Pick a duration that covers delivery plus enough time to inspect the item properly, and that matches what you and the seller agreed.",
+              "The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in."
+            ]
+          },
+          "deal_context_summary": {
+            "has_item": true,
+            "has_amount": true,
+            "role": "buyer",
+            "counterparty_name": null
+          }
+        }
+      }
+    },
+    {
+      "label": "Auth: follow-up question after product image (state preserved, no repeat)",
+      "method": "POST",
+      "url": "http://127.0.0.1:8766/zeno/assistant/turn",
+      "request_headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer <redacted-jwt>"
+      },
+      "request_body": {
+        "message": "What should I write in the description?",
+        "history": [
+          {
+            "role": "assistant",
+            "content": "product details"
+          }
+        ],
+        "language": "english",
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "transaction_details",
+          "transaction_type": "product",
+          "shown_asset_ids": [
+            "ke_homepage",
+            "ke_product_details"
+          ],
+          "deal": {
+            "item_description": "Airtel 4G router",
+            "agreed_amount": 4800,
+            "currency": "KES",
+            "role": "buyer"
+          }
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (product)\n\n",
+        "action": null,
+        "suggestions": [
+          "Why does the example use seven days?",
+          "What is the difference between a product and a service?"
+        ],
+        "source": "rules",
+        "visual_guide": {
+          "provider_id": "kenya_escrow",
+          "provider_name": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stage_index": 1,
+          "stage_count": 3,
+          "stage_label": "Transaction details",
+          "transaction_type": "product",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": null,
+          "deal_context_summary": {
+            "has_item": true,
+            "has_amount": true,
+            "role": "buyer",
+            "counterparty_name": null
+          }
+        }
+      }
+    },
+    {
+      "label": "Auth: service transaction switches illustration cleanly",
+      "method": "POST",
+      "url": "http://127.0.0.1:8766/zeno/assistant/turn",
+      "request_headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer <redacted-jwt>"
+      },
+      "request_body": {
+        "message": "I'm paying someone to design a logo",
+        "history": [
+          {
+            "role": "assistant",
+            "content": "product details"
+          }
+        ],
+        "language": "english",
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "transaction_details",
+          "transaction_type": "product",
+          "shown_asset_ids": [
+            "ke_homepage",
+            "ke_product_details"
+          ],
+          "deal": {
+            "item_description": "Logo design",
+            "agreed_amount": 3000,
+            "currency": "KES",
+            "role": "buyer"
+          }
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (service)\n\nFor your service - \"Logo design\" - adapt the fields below to what you and your counterparty actually agreed, rather than copying the example's wording word for word.\n\nThis is the Details step (step 1 of 2) for a service, using a logo design as the example. \"I'm buying a...\" is \"Service (Freelancing, ebooks...)\", Item / Service Name is \"Logo design\", and Description reads \"One custom logo supplied in PNG and SVG formats, with two revisions.\" For a service there is no parcel to open, so the description is what pins down the deliverable (one logo), the formats (PNG and SVG) and how many revisions are included (two) - plus deadlines or other terms you agreed. Write those terms you agreed with the provider of the service, not product shipping details.\n\nHere Escrow Duration is set to 3 days (chips run from 1 hr to 7 days, plus a custom days box) and the page computes \"Deadline will be 27/12/2026 (3 days from now)\". Three days is only an example. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue goes to step 2, Payment, on the provider's site.",
+        "action": null,
+        "suggestions": [
+          "What should I write in the description?",
+          "Can I change the duration?"
+        ],
+        "source": "rules",
+        "visual_guide": {
+          "provider_id": "kenya_escrow",
+          "provider_name": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stage_index": 1,
+          "stage_count": 3,
+          "stage_label": "Transaction details",
+          "transaction_type": "service",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_service_details",
+            "url": "https://media.broka.co.ke/img/escrow_guides/03-service-details-logo-design.webp",
+            "title": "Transaction details \u2014 service example",
+            "caption": "Service illustration of the Details stage (logo design example).",
+            "purpose": "Service transaction example",
+            "stage": "transaction_details",
+            "transaction_type": "service",
+            "width": 1000,
+            "height": 1500,
+            "look_for": [
+              "Under \"Start a Secure Transaction\" is the same stepper: step 1 \"Details\" active, step 2 \"Payment\" next - this is the SAME Details stage as the product example, not an extra step.",
+              "The \"I'm buying a...\" dropdown set to \"Service (Freelancing, ebooks...)\": chosen for services rather than physical goods.",
+              "Item / Service Name is \"Logo design\" and Description is \"One custom logo supplied in PNG and SVG formats, with two revisions.\" - deliverable, file formats and revision count in one sentence.",
+              "Escrow Duration chips (1 hr, 3 hrs, 24 hrs, 2 days, 3 days, 7 days) with \"3 days\" selected here and 3 in the custom days box.",
+              "The yellow deadline line \"Deadline will be 27/12/2026 (3 days from now)\" and the \"Continue\" button."
+            ],
+            "next_action": "Continue moves from Details to step 2 (Payment) on the provider's site. In this chat, Continue shows Zeno's payment-information reference next - it never submits your description or creates a deal.",
+            "warnings": [
+              "Three days is just this service example's selection. Choose the duration around the agreed delivery and review window for the work - not automatically 3 days or 7 days.",
+              "The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in."
+            ]
+          },
+          "deal_context_summary": {
+            "has_item": true,
+            "has_amount": true,
+            "role": "buyer",
+            "counterparty_name": null
+          }
+        }
+      }
+    },
+    {
+      "label": "Auth: another provider (Kelele) plain walkthrough",
+      "method": "POST",
+      "url": "http://127.0.0.1:8766/zeno/assistant/turn",
+      "request_headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer <redacted-jwt>"
+      },
+      "request_body": {
+        "message": "Walk me through paying with Kelele",
+        "history": [],
+        "language": "english"
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Step 1 of 7 \u00b7 Buying with Kelele\n\nAgree the deal first: Before any money moves, agree with the seller in the BROKA chat: the price, exactly what's included, how it gets to you, and that you'll use Kelele. Agree who pays its fee too. Its fee: pricing under review \u2013 confirm before paying\n\nTell me when that's done, or ask me anything about it.",
+        "action": null,
+        "source": "rules",
+        "suggestions": [
+          "Done - what's next?",
+          "Repeat this step"
+        ]
+      }
+    },
+    {
+      "label": "Unauthenticated assistant call",
+      "method": "POST",
+      "url": "http://127.0.0.1:8765/zeno/assistant/turn",
+      "request_headers": {
+        "Content-Type": "application/json"
+      },
+      "request_body": {
+        "message": "Guide me through Kenya Escrow",
+        "history": []
+      },
+      "status": 401,
+      "duration_ms": 12,
+      "response_body": {
+        "detail": "Not authenticated"
+      }
+    }
+  ],
+  "web_browser_turn_exchanges": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:3100/api/stores/zeno/escrow",
+      "request_body": {
+        "message": "Guide me through Kenya Escrow",
+        "history": [],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "shown_asset_ids": []
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Introduction\n\nKenya Escrow (kenyaescrow.com) is an independent external escrow service, not part of Broka. On this homepage it advertises itself under the badge \"Kenya's #1 Escrow Service\" and the headline \"Secure Escrow Services in Kenya\". It describes escrow-based buying and selling as: it holds the buyer's M-Pesa payment until the agreed conditions are met, then releases it to the seller - claiming \"No accounts. No hidden fees. Instant release.\" It also displays 12,500+ happy users, Ksh 73M+ secured, a 4.9 star average rating, and promises \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\".\n\nEverything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back.",
+        "suggestions": [
+          "What exactly is Kenya Escrow?",
+          "How does escrow protect a buyer?"
+        ],
+        "link": null,
+        "visualGuide": {
+          "providerId": "kenya_escrow",
+          "providerName": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "provider_intro",
+          "stageIndex": 0,
+          "stageCount": 3,
+          "stageLabel": "Introduction",
+          "transactionType": null,
+          "controls": [
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_homepage",
+            "url": "https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp",
+            "title": "Kenya Escrow homepage",
+            "caption": "Reference screenshot of Kenya Escrow's public homepage.",
+            "purpose": "Homepage introduction",
+            "stage": "provider_intro",
+            "transactionType": "all",
+            "width": 1000,
+            "height": 1500,
+            "lookFor": [
+              "The Kenya Escrow name and shield logo, and the pill badge reading \"Kenya's #1 Escrow Service\".",
+              "The headline \"Kenya Escrow \u2014 Secure Escrow Services in Kenya.\" and the paragraph explaining that they hold the buyer's M-Pesa payment until agreed conditions are met, then release to the seller.",
+              "The three statistic cards: 12,500+ Happy Users, Ksh 73M+ Secured and 4.9 star Avg. Rating.",
+              "The three green-tick lines: \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\" - plus the green menu button in the top corner."
+            ],
+            "nextAction": "This is only the provider's introduction page - showing it does not create a transaction. When you choose to start on the provider's own site, the next supported stage is their Details form (1 Details -> 2 Payment at the top).",
+            "warnings": [
+              "Everything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back."
+            ]
+          }
+        }
+      },
+      "summary": {
+        "has_visualGuide": true,
+        "vg_provider": "kenya_escrow",
+        "vg_stage": "provider_intro",
+        "asset_id": "ke_homepage"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:3100/api/stores/zeno/escrow",
+      "request_body": {
+        "message": "I'm buying an Airtel router",
+        "history": [
+          {
+            "role": "user",
+            "content": "Guide me through Kenya Escrow"
+          },
+          {
+            "role": "assistant",
+            "content": "Kenya Escrow guide \u00b7 Introduction\n\nKenya Escrow (kenyaescrow.com) is an independent external escrow service, not part of Broka. On this homepage it advertises itself under the badge \"Kenya's #1 Escrow Service\" and the headline \"Secure Escrow Services in Kenya\". It describes escrow-based buying and selling as: it holds the buyer's M-Pesa payment until the agreed conditions are met, then releases it to the seller - claiming \"No accounts. No hidden fees. Instant release.\" It also displays 12,500+ happy users, Ksh 73M+ secured, a 4.9 star average rating, and promises \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\".\n\nEverything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back."
+          }
+        ],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "provider_intro",
+          "shown_asset_ids": [
+            "ke_homepage"
+          ]
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (product)\n\nThis is the Details step (step 1 of 2) for a physical product. In this example \"I'm buying a...\" is set to Product, Item / Service Name is \"Airtel 4G router\", and Description is \"Airtel 4G router with Wi-Fi, including the power adapter.\" - naming the item and its accessories so what the seller must supply is unambiguous.\n\nEscrow Duration offers 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days chips plus a custom days box. Here 7 days is chosen and the page calculates \"Deadline will be 31/12/2026, 22:07 (7 days from now)\". That is only the example's choice: choose a period that fits your agreed delivery and inspection time, not automatically 7 days. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue moves you to step 2, Payment, on the provider's website.",
+        "suggestions": [
+          "Why does the example use seven days?",
+          "What is the difference between a product and a service?"
+        ],
+        "link": null,
+        "visualGuide": {
+          "providerId": "kenya_escrow",
+          "providerName": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stageIndex": 1,
+          "stageCount": 3,
+          "stageLabel": "Transaction details",
+          "transactionType": "product",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_product_details",
+            "url": "https://media.broka.co.ke/img/escrow_guides/02-product-details-airtel-router.webp",
+            "title": "Transaction details \u2014 product example",
+            "caption": "Product illustration of the Details stage (Airtel 4G router example).",
+            "purpose": "Product transaction example",
+            "stage": "transaction_details",
+            "transactionType": "product",
+            "width": 1000,
+            "height": 1500,
+            "lookFor": [
+              "The stepper at the top: step 1 \"Details\" is active and step 2 is \"Payment\".",
+              "The \"I'm buying a...\" dropdown set to \"Product (Phones, Electronics...)\": it is the Product option because this example buys a physical item.",
+              "Item / Service Name filled as \"Airtel 4G router\" and Description filled as \"Airtel 4G router with Wi-Fi, including the power adapter.\" (Description is marked optional on screen, but it is what records exactly what the seller agreed to supply).",
+              "Escrow Duration chips: 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days, with \"7 days\" selected here and 7 also entered in the custom days box.",
+              "The yellow deadline line \"Deadline will be 31/12/2026, 22:07 (7 days from now)\" and the green-yellow \"Continue\" button at the bottom."
+            ],
+            "nextAction": "Continue moves from step 1 (Details) to step 2 (Payment) on the provider's site. Tapping Continue in this chat with Zeno instead shows you the payment-information reference - it does not press anything on Kenya Escrow or create a transaction.",
+            "warnings": [
+              "Seven days is only what this example selected, not a fixed rule and not a recommendation for every product. Pick a duration that covers delivery plus enough time to inspect the item properly, and that matches what you and the seller agreed.",
+              "The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in."
+            ]
+          }
+        }
+      },
+      "summary": {
+        "has_visualGuide": true,
+        "vg_provider": "kenya_escrow",
+        "vg_stage": "transaction_details",
+        "asset_id": "ke_product_details"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:3100/api/stores/zeno/escrow",
+      "request_body": {
+        "message": "Walk me through paying with Kelele",
+        "history": []
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Step 1 of 7 \u00b7 Buying with Kelele\n\nAgree the deal first: Before any money moves, agree with the seller in the BROKA chat: the price, exactly what's included, how it gets to you, and that you'll use Kelele. Agree who pays its fee too. Its fee: pricing under review \u2013 confirm before paying\n\nTell me when that's done, or ask me anything about it.",
+        "suggestions": [
+          "Done - what's next?",
+          "Repeat this step"
+        ],
+        "link": null
+      },
+      "summary": {
+        "has_visualGuide": false,
+        "vg_provider": null,
+        "vg_stage": null,
+        "asset_id": null
+      }
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:3100/api/stores/zeno/assistant",
+      "request_body": {
+        "message": "Guide me through Kenya Escrow",
+        "history": [],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "shown_asset_ids": []
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Introduction\n\nKenya Escrow (kenyaescrow.com) is an independent external escrow service, not part of Broka. On this homepage it advertises itself under the badge \"Kenya's #1 Escrow Service\" and the headline \"Secure Escrow Services in Kenya\". It describes escrow-based buying and selling as: it holds the buyer's M-Pesa payment until the agreed conditions are met, then releases it to the seller - claiming \"No accounts. No hidden fees. Instant release.\" It also displays 12,500+ happy users, Ksh 73M+ secured, a 4.9 star average rating, and promises \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\".\n\nEverything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back.",
+        "suggestions": [
+          "What exactly is Kenya Escrow?",
+          "How does escrow protect a buyer?"
+        ],
+        "link": null,
+        "visualGuide": {
+          "providerId": "kenya_escrow",
+          "providerName": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "provider_intro",
+          "stageIndex": 0,
+          "stageCount": 3,
+          "stageLabel": "Introduction",
+          "transactionType": null,
+          "controls": [
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_homepage",
+            "url": "https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp",
+            "title": "Kenya Escrow homepage",
+            "caption": "Reference screenshot of Kenya Escrow's public homepage.",
+            "purpose": "Homepage introduction",
+            "stage": "provider_intro",
+            "transactionType": "all",
+            "width": 1000,
+            "height": 1500,
+            "lookFor": [
+              "The Kenya Escrow name and shield logo, and the pill badge reading \"Kenya's #1 Escrow Service\".",
+              "The headline \"Kenya Escrow \u2014 Secure Escrow Services in Kenya.\" and the paragraph explaining that they hold the buyer's M-Pesa payment until agreed conditions are met, then release to the seller.",
+              "The three statistic cards: 12,500+ Happy Users, Ksh 73M+ Secured and 4.9 star Avg. Rating.",
+              "The three green-tick lines: \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\" - plus the green menu button in the top corner."
+            ],
+            "nextAction": "This is only the provider's introduction page - showing it does not create a transaction. When you choose to start on the provider's own site, the next supported stage is their Details form (1 Details -> 2 Payment at the top).",
+            "warnings": [
+              "Everything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back."
+            ]
+          }
+        }
+      },
+      "summary": {
+        "has_visualGuide": true,
+        "vg_provider": "kenya_escrow",
+        "vg_stage": "provider_intro",
+        "asset_id": "ke_homepage"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:3100/api/stores/zeno/assistant",
+      "request_body": {
+        "message": "I'm buying an Airtel router",
+        "history": [
+          {
+            "role": "user",
+            "content": "Guide me through Kenya Escrow"
+          },
+          {
+            "role": "assistant",
+            "content": "Kenya Escrow guide \u00b7 Introduction\n\nKenya Escrow (kenyaescrow.com) is an independent external escrow service, not part of Broka. On this homepage it advertises itself under the badge \"Kenya's #1 Escrow Service\" and the headline \"Secure Escrow Services in Kenya\". It describes escrow-based buying and selling as: it holds the buyer's M-Pesa payment until the agreed conditions are met, then releases it to the seller - claiming \"No accounts. No hidden fees. Instant release.\" It also displays 12,500+ happy users, Ksh 73M+ secured, a 4.9 star average rating, and promises \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\".\n\nEverything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back."
+          }
+        ],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "provider_intro",
+          "shown_asset_ids": [
+            "ke_homepage"
+          ]
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (product)\n\nThis is the Details step (step 1 of 2) for a physical product. In this example \"I'm buying a...\" is set to Product, Item / Service Name is \"Airtel 4G router\", and Description is \"Airtel 4G router with Wi-Fi, including the power adapter.\" - naming the item and its accessories so what the seller must supply is unambiguous.\n\nEscrow Duration offers 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days chips plus a custom days box. Here 7 days is chosen and the page calculates \"Deadline will be 31/12/2026, 22:07 (7 days from now)\". That is only the example's choice: choose a period that fits your agreed delivery and inspection time, not automatically 7 days. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue moves you to step 2, Payment, on the provider's website.",
+        "suggestions": [
+          "Why does the example use seven days?",
+          "What is the difference between a product and a service?"
+        ],
+        "link": null,
+        "visualGuide": {
+          "providerId": "kenya_escrow",
+          "providerName": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stageIndex": 1,
+          "stageCount": 3,
+          "stageLabel": "Transaction details",
+          "transactionType": "product",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_product_details",
+            "url": "https://media.broka.co.ke/img/escrow_guides/02-product-details-airtel-router.webp",
+            "title": "Transaction details \u2014 product example",
+            "caption": "Product illustration of the Details stage (Airtel 4G router example).",
+            "purpose": "Product transaction example",
+            "stage": "transaction_details",
+            "transactionType": "product",
+            "width": 1000,
+            "height": 1500,
+            "lookFor": [
+              "The stepper at the top: step 1 \"Details\" is active and step 2 is \"Payment\".",
+              "The \"I'm buying a...\" dropdown set to \"Product (Phones, Electronics...)\": it is the Product option because this example buys a physical item.",
+              "Item / Service Name filled as \"Airtel 4G router\" and Description filled as \"Airtel 4G router with Wi-Fi, including the power adapter.\" (Description is marked optional on screen, but it is what records exactly what the seller agreed to supply).",
+              "Escrow Duration chips: 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days, with \"7 days\" selected here and 7 also entered in the custom days box.",
+              "The yellow deadline line \"Deadline will be 31/12/2026, 22:07 (7 days from now)\" and the green-yellow \"Continue\" button at the bottom."
+            ],
+            "nextAction": "Continue moves from step 1 (Details) to step 2 (Payment) on the provider's site. Tapping Continue in this chat with Zeno instead shows you the payment-information reference - it does not press anything on Kenya Escrow or create a transaction.",
+            "warnings": [
+              "Seven days is only what this example selected, not a fixed rule and not a recommendation for every product. Pick a duration that covers delivery plus enough time to inspect the item properly, and that matches what you and the seller agreed.",
+              "The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in."
+            ]
+          }
+        }
+      },
+      "summary": {
+        "has_visualGuide": true,
+        "vg_provider": "kenya_escrow",
+        "vg_stage": "transaction_details",
+        "asset_id": "ke_product_details"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:3100/api/stores/zeno/assistant",
+      "request_body": {
+        "message": "I'm paying someone to design a logo",
+        "history": [
+          {
+            "role": "user",
+            "content": "Guide me through Kenya Escrow"
+          },
+          {
+            "role": "assistant",
+            "content": "Kenya Escrow guide \u00b7 Introduction\n\nKenya Escrow (kenyaescrow.com) is an independent external escrow service, not part of Broka. On this homepage it advertises itself under the badge \"Kenya's #1 Escrow Service\" and the headline \"Secure Escrow Services in Kenya\". It describes escrow-based buying and selling as: it holds the buyer's M-Pesa payment until the agreed conditions are met, then releases it to the seller - claiming \"No accounts. No hidden fees. Instant release.\" It also displays 12,500+ happy users, Ksh 73M+ secured, a 4.9 star average rating, and promises \"No signup required\", \"No M-Pesa transaction fees\" and \"Instant M-Pesa release\".\n\nEverything on this homepage - the \"Kenya's #1 Escrow Service\" badge, the 12,500+ happy users, Ksh 73M+ secured and 4.9 star figures, and the \"no hidden fees\" / \"no M-Pesa transaction fees\" promises - comes from Kenya Escrow itself. Broka has not independently verified those claims just by showing you the page, and Kenya Escrow is an external provider that Broka does not own, operate or back."
+          },
+          {
+            "role": "user",
+            "content": "I'm buying an Airtel router"
+          },
+          {
+            "role": "assistant",
+            "content": "Kenya Escrow guide \u00b7 Transaction details (product)\n\nThis is the Details step (step 1 of 2) for a physical product. In this example \"I'm buying a...\" is set to Product, Item / Service Name is \"Airtel 4G router\", and Description is \"Airtel 4G router with Wi-Fi, including the power adapter.\" - naming the item and its accessories so what the seller must supply is unambiguous.\n\nEscrow Duration offers 1 hr, 3 hrs, 24 hrs, 2 days, 3 days and 7 days chips plus a custom days box. Here 7 days is chosen and the page calculates \"Deadline will be 31/12/2026, 22:07 (7 days from now)\". That is only the example's choice: choose a period that fits your agreed delivery and inspection time, not automatically 7 days. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue moves you to step 2, Payment, on the provider's website."
+          }
+        ],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "stage": "transaction_details",
+          "transaction_type": "product",
+          "shown_asset_ids": [
+            "ke_homepage",
+            "ke_product_details"
+          ]
+        }
+      },
+      "status": 200,
+      "response_body": {
+        "reply": "Kenya Escrow guide \u00b7 Transaction details (service)\n\nThis is the Details step (step 1 of 2) for a service, using a logo design as the example. \"I'm buying a...\" is \"Service (Freelancing, ebooks...)\", Item / Service Name is \"Logo design\", and Description reads \"One custom logo supplied in PNG and SVG formats, with two revisions.\" For a service there is no parcel to open, so the description is what pins down the deliverable (one logo), the formats (PNG and SVG) and how many revisions are included (two) - plus deadlines or other terms you agreed. Write those terms you agreed with the provider of the service, not product shipping details.\n\nHere Escrow Duration is set to 3 days (chips run from 1 hr to 7 days, plus a custom days box) and the page computes \"Deadline will be 27/12/2026 (3 days from now)\". Three days is only an example. The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in.\n\nContinue goes to step 2, Payment, on the provider's site.",
+        "suggestions": [
+          "What should I write in the description?",
+          "Can I change the duration?"
+        ],
+        "link": null,
+        "visualGuide": {
+          "providerId": "kenya_escrow",
+          "providerName": "Kenya Escrow",
+          "website": "https://kenyaescrow.com",
+          "stage": "transaction_details",
+          "stageIndex": 1,
+          "stageCount": 3,
+          "stageLabel": "Transaction details",
+          "transactionType": "service",
+          "controls": [
+            {
+              "id": "back",
+              "label": "Back",
+              "message": "Back"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "message": "Continue"
+            },
+            {
+              "id": "sees_screen",
+              "label": "I can see this screen",
+              "message": "I can see this screen"
+            },
+            {
+              "id": "different_screen",
+              "label": "My screen looks different",
+              "message": "My screen looks different"
+            },
+            {
+              "id": "stuck",
+              "label": "I'm stuck",
+              "message": "I'm stuck"
+            }
+          ],
+          "asset": {
+            "id": "ke_service_details",
+            "url": "https://media.broka.co.ke/img/escrow_guides/03-service-details-logo-design.webp",
+            "title": "Transaction details \u2014 service example",
+            "caption": "Service illustration of the Details stage (logo design example).",
+            "purpose": "Service transaction example",
+            "stage": "transaction_details",
+            "transactionType": "service",
+            "width": 1000,
+            "height": 1500,
+            "lookFor": [
+              "Under \"Start a Secure Transaction\" is the same stepper: step 1 \"Details\" active, step 2 \"Payment\" next - this is the SAME Details stage as the product example, not an extra step.",
+              "The \"I'm buying a...\" dropdown set to \"Service (Freelancing, ebooks...)\": chosen for services rather than physical goods.",
+              "Item / Service Name is \"Logo design\" and Description is \"One custom logo supplied in PNG and SVG formats, with two revisions.\" - deliverable, file formats and revision count in one sentence.",
+              "Escrow Duration chips (1 hr, 3 hrs, 24 hrs, 2 days, 3 days, 7 days) with \"3 days\" selected here and 3 in the custom days box.",
+              "The yellow deadline line \"Deadline will be 27/12/2026 (3 days from now)\" and the \"Continue\" button."
+            ],
+            "nextAction": "Continue moves from Details to step 2 (Payment) on the provider's site. In this chat, Continue shows Zeno's payment-information reference next - it never submits your description or creates a deal.",
+            "warnings": [
+              "Three days is just this service example's selection. Choose the duration around the agreed delivery and review window for the work - not automatically 3 days or 7 days.",
+              "The deadline date shown on the screenshot is worked out from when the example was taken. Your real deadline is calculated by the provider from the duration you actually choose when you fill it in."
+            ]
+          }
+        }
+      },
+      "summary": {
+        "has_visualGuide": true,
+        "vg_provider": "kenya_escrow",
+        "vg_stage": "transaction_details",
+        "asset_id": "ke_service_details"
+      }
+    }
+  ],
+  "web_browser_r2_responses": [
+    {
+      "url": "https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp",
+      "status": 200,
+      "content_type": "image/webp"
+    },
+    {
+      "url": "https://media.broka.co.ke/img/escrow_guides/02-product-details-airtel-router.webp",
+      "status": 200,
+      "content_type": "image/webp"
+    },
+    {
+      "url": "https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp",
+      "status": 200,
+      "content_type": "image/webp"
+    },
+    {
+      "url": "https://media.broka.co.ke/img/escrow_guides/02-product-details-airtel-router.webp",
+      "status": 200,
+      "content_type": "image/webp"
+    },
+    {
+      "url": "https://media.broka.co.ke/img/escrow_guides/03-service-details-logo-design.webp",
+      "status": 200,
+      "content_type": "image/webp"
+    }
+  ],
+  "live_railway_readonly_probes": {
+    "url": "https://api.production.broka.co.ke",
+    "health": {
+      "status": 200,
+      "server": "railway-hikari",
+      "x_railway_edge": "sin1",
+      "body": {
+        "status": "healthy",
+        "version": "6.0.0"
+      }
+    },
+    "guest_escrow_guide_turn": {
+      "status": 200,
+      "request": {
+        "message": "Guide me through Kenya Escrow",
+        "history": [],
+        "guide_context": {
+          "provider_id": "kenya_escrow",
+          "visual_guide": true,
+          "active": true,
+          "shown_asset_ids": []
+        }
+      },
+      "response": {
+        "reply": "Step 1 of 7 \u00b7 Buying with Kenya Escrow\n\nAgree the deal first: Before any money moves, agree with the seller in the BROKA chat: the price, exactly what's included, how it gets to you, and that you'll use Kenya Escrow. Agree who pays its fee too. Its fee: fee depends on the amount: a percentage plus a fixed charge, in 11 published bands. Use the calculator for your amount.\n\nTell me when that's done, or ask me anything about it.",
+        "action": null,
+        "source": "rules",
+        "suggestions": [
+          "Done - what's next?",
+          "Repeat this step"
+        ]
+      }
+    },
+    "unauth_assistant_turn": {
+      "status": 401,
+      "response": "{\"detail\":\"Not authenticated\"}"
+    }
+  }
+}

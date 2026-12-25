@@ -264,20 +264,75 @@ def _walkthrough_turn(walk: dict) -> dict:
     return out
 
 
-async def escrow_guide_turn(db: AsyncSession, message: str, history: list[dict]) -> dict:
-    """One turn of the escrow walkthrough for someone who need not be signed
+def _guard_visual_reply(manifest: dict, out: dict, message: str, records: list[dict]) -> tuple[str, list[str]]:
+    """Applies the fraud guard with the same screenshot-only amount rules on
+    both the signed-in AI visual turn and the model-free guest visual turn."""
+    # The KSh 2,500 / 2,681 (and arithmetic difference 181) demo figures belong
+    # strictly to the payment-reference context, never to general chat or the
+    # homepage/details stages. payment_reference also turns on the fee-structure
+    # attribution guard so a published band cannot be passed off as what the
+    # screenshot proves.
+    payment_reference = bool(out.get("payment_reference")) and (
+        out["visual_guide"]["stage"] == "payment_details"
+    )
+    stage_demo = manifest.get("stage_demo_amounts", {})
+    demo_amounts = stage_demo.get("payment_details", frozenset()) if payment_reference else (
+        stage_demo.get(out["visual_guide"]["stage"], frozenset())
+        if out["visual_guide"]["stage"] != "payment_details" else frozenset()
+    )
+    reply, blocked = _guarded(
+        out["reply"], records, message, False,
+        allowed_demo_amounts=demo_amounts, payment_reference=payment_reference,
+    )
+    if blocked and "unsupported_fee_explanation" in blocked:
+        # Never leave the user with only a generic refusal when the safe
+        # manifest payment explanation is available and verified.
+        pay_asset = next(a for a in manifest["assets"] if a["id"] == "ke_payment_details")
+        header = out["reply"].split("\n\n", 1)[0]
+        reply = f"{header}\n\n{pay_asset['fallback_explanation']}"
+    return reply, blocked
+
+
+async def escrow_guide_turn(db: AsyncSession, message: str, history: list[dict],
+                            guide_context: Optional[dict] = None) -> dict:
+    """One turn of the escrow guide for someone who need not be signed
     in: the web storefront's "Let Zeno guide me" (POST /zeno/escrow-guide/turn).
 
-    The app's walkthrough and its written answers to known scams, word for
-    word (the first step of assistant_turn) - and nothing else. No model is
-    asked, because the caller may have no account: a turn here can't spend a
-    model call, read anyone's data or propose an action. What the walkthrough
-    can't place gets escrow_walkthrough.off_script: what the guide does here,
-    and the user put back where they were.
+    Without a visual guide_context it is the app's walkthrough and its written
+    answers to known scams, word for word - and nothing else. With a visual
+    guide_context (or an active visual-guide session in history) it reuses the
+    provider visual guide engine with model_service=None: the verified
+    manifest supplies the reference screenshot, checkpoints and reply, so a
+    guest gets the visual card without spending an unauthenticated model call.
+    Other providers never get Kenya Escrow's manifest or illustrations. No
+    turn on this route reads user data or proposes an action.
     """
     # The listed providers as of the last 30 seconds, as in assistant_turn.
     from api.domains.escrow_directory import repository as directory
-    await catalogue.refresh(lambda: directory.load_stored(db))
+    records = await catalogue.refresh(lambda: directory.load_stored(db))
+
+    if visual_guides.should_handle(message, history, guide_context):
+        manifest = visual_guides.manifest_for(
+            (guide_context or {}).get("provider_id") if isinstance(guide_context, dict) else None
+        ) or visual_guides.manifest_for("kenya_escrow")
+        if manifest is not None:
+            out = await visual_guides.run_turn(
+                manifest,
+                message=message,
+                history=history,
+                voice=False,
+                guide_context=guide_context,
+                model_service=None,
+            )
+            reply, blocked = _guard_visual_reply(manifest, out, message, records)
+            return {
+                "reply": reply,
+                "action": None,
+                "source": "rules",
+                "suggestions": out["suggestions"],
+                "visual_guide": out["visual_guide"],
+                **({"guarded": blocked} if blocked else {}),
+            }
 
     text = intents.normalise(message)
     walk = escrow_walkthrough.turn(text, history)
@@ -350,29 +405,7 @@ async def _visual_guide_turn(
         guide_context=guide_context,
         model_service=AIBrokerService(),
     )
-    # The KSh 2,500 / 2,681 (and arithmetic difference 181) demo figures belong
-    # strictly to the payment-reference context, never to general chat or the
-    # homepage/details stages. payment_reference also turns on the fee-structure
-    # attribution guard so a published band cannot be passed off as what the
-    # screenshot proves.
-    payment_reference = bool(out.get("payment_reference")) and (
-        out["visual_guide"]["stage"] == "payment_details"
-    )
-    stage_demo = manifest.get("stage_demo_amounts", {})
-    demo_amounts = stage_demo.get("payment_details", frozenset()) if payment_reference else (
-        stage_demo.get(out["visual_guide"]["stage"], frozenset())
-        if out["visual_guide"]["stage"] != "payment_details" else frozenset()
-    )
-    reply, blocked = _guarded(
-        out["reply"], records, message, False,
-        allowed_demo_amounts=demo_amounts, payment_reference=payment_reference,
-    )
-    if blocked and "unsupported_fee_explanation" in blocked:
-        # Never leave the user with only a generic refusal when the safe
-        # manifest payment explanation is available and verified.
-        pay_asset = next(a for a in manifest["assets"] if a["id"] == "ke_payment_details")
-        header = out["reply"].split("\n\n", 1)[0]
-        reply = f"{header}\n\n{pay_asset['fallback_explanation']}"
+    reply, blocked = _guard_visual_reply(manifest, out, message, records)
     used: dict = {"source": "model" if out["used_model"] else "rules", "visual_guide": out["visual_guide"]}
     if blocked:
         used["guarded"] = blocked

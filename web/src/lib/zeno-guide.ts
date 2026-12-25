@@ -6,10 +6,13 @@
 //   questions to the AI model with the active escrow context, applies fraud
 //   checks, and returns contextual suggestions.
 //
-// - For anonymous visitors without an account, the public fixed walkthrough
-//   (POST /api/stores/zeno/escrow -> POST /zeno/escrow-guide/turn) remains
-//   available only as an explicitly identified basic guest guide. No model is
-//   asked on that route.
+// - For anonymous visitors without an account, the public route
+//   (POST /api/stores/zeno/escrow -> POST /zeno/escrow-guide/turn) runs either
+//   the existing fixed walkthrough (no guide_context) or, when guide_context
+//   names the visual-guide provider, the existing visual-guide engine with
+//   model_service=None: real visual cards from the manifest's verified R2
+//   references, never an unauthenticated model call. Other providers keep
+//   their own walkthrough and never receive Kenya Escrow illustrations.
 //
 // This file has no server-only imports: the routes and components both use it,
 // and it can be tested directly.
@@ -32,6 +35,13 @@ export const GUIDE_OPENERS = {
 /** Starting on one service's own steps, as the app's "Zeno, guide me" does. */
 export const payingWith = (provider: string) => `Walk me through paying with ${provider}`
 export const paidThrough = (provider: string) => `How do I get paid through ${provider}?`
+
+/** What Zeno says when an escrow entry point opened without a provider: ask
+ *  which service, never assume Kenya Escrow (and never auto-send the old
+ *  text-only walkthrough opener). */
+export const PROVIDER_SELECTION_TEXT =
+  'Which escrow service would you like guidance for? Pick one below, or tell me its name. ' +
+  'I only show reference screenshots for a service whose visual guide is verified, and I never pick one for you.'
 
 /** The walkthrough's last chip. The app's Zeno opens its escrow services
  *  screen for it; here it is the way back to the list on the page. */
@@ -166,6 +176,83 @@ export function supportsKenyaEscrowVisualGuide(id?: string | null): boolean {
 export function canonicalVisualProviderId(raw: string): string {
   const k = raw.trim().toLowerCase().replace(/-/g, '_')
   return k === 'kenyaescrow' ? VISUAL_PROVIDER_ID : k
+}
+
+/** One activation shape behind every web escrow Zeno entry point (main box,
+ *  order chooser, locked provider, per-provider button, provider picker).
+ *  Provider selection is what decides provider_id and whether the visual
+ *  engine is used - a missing provider never defaults to Kenya Escrow. */
+export interface EscrowGuideActivation {
+  /** Canonical provider id ('kenya_escrow', 'kelele', ...), or null when not chosen. */
+  providerId: string | null
+  providerName: string
+  /** True only when the chosen provider has a verified visual-guide manifest. */
+  usesVisualGuide: boolean
+  /** True when no provider was supplied: Zeno must establish it first. */
+  needsProviderSelection: boolean
+  /** First message sent to Zeno once a provider is known (empty while picking). */
+  opener: string
+}
+
+export function escrowGuideActivation(opts: {
+  providerId?: string | null
+  providerName?: string | null
+  /** Prompt supplied by the host for a specific provider, used when a name isn't given. */
+  prompt?: string | null
+  role?: VisualDealInput['role']
+}): EscrowGuideActivation {
+  const rawId = (opts.providerId ?? '').trim()
+  const name = (opts.providerName ?? '').trim()
+  if (!rawId) {
+    return {
+      providerId: null,
+      providerName: '',
+      usesVisualGuide: false,
+      needsProviderSelection: true,
+      opener: '',
+    }
+  }
+  if (supportsKenyaEscrowVisualGuide(rawId)) {
+    return {
+      providerId: VISUAL_PROVIDER_ID,
+      providerName: name || 'Kenya Escrow',
+      usesVisualGuide: true,
+      needsProviderSelection: false,
+      opener: 'Guide me through Kenya Escrow',
+    }
+  }
+  const pid = canonicalVisualProviderId(rawId)
+  const label = name || rawId
+  const seller = opts.role === 'seller' || opts.role === 'selling'
+  return {
+    providerId: pid,
+    providerName: label,
+    usesVisualGuide: false,
+    needsProviderSelection: false,
+    opener: opts.prompt?.trim() || (seller ? paidThrough(label) : payingWith(label)),
+  }
+}
+
+/** Matches a free-text reply to one listed provider when the user types the
+ *  provider's name instead of tapping a chip. Null when nothing (or more than
+ *  one service) matches, so Zeno asks again rather than guessing. */
+export function matchProviderChoice<T extends { id: string; name: string }>(
+  text: string,
+  options: readonly T[],
+): T | null {
+  const norm = text.trim().toLowerCase()
+  if (!norm) return null
+  const exact = options.filter(
+    (o) => o.name.trim().toLowerCase() === norm || o.id.trim().toLowerCase() === norm,
+  )
+  if (exact.length === 1) return exact[0]!
+  const words = norm.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean)
+  if (words.length > 6) return null
+  const named = options.filter((o) => {
+    const n = o.name.trim().toLowerCase()
+    return n.length > 2 && new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(norm)
+  })
+  return named.length === 1 ? named[0]! : null
 }
 
 /** Reference images are rendered only from BROKA's R2 media host over https,
@@ -330,7 +417,8 @@ export function buildVisualGuideContext(opts: {
   const basePid = opts.providerId && supportsKenyaEscrowVisualGuide(opts.providerId)
     ? canonicalVisualProviderId(opts.providerId)
     : null
-  const pid = opts.last?.providerId || basePid
+  const lastPid = opts.last && supportsKenyaEscrowVisualGuide(opts.last.providerId) ? opts.last.providerId : null
+  const pid = lastPid || basePid
   if (!pid || !supportsKenyaEscrowVisualGuide(pid)) return null
   const stage = opts.last?.stage && VISUAL_STAGES.has(opts.last.stage) ? opts.last.stage : undefined
   const txRaw = opts.last?.transactionType ?? opts.transactionType
@@ -371,8 +459,12 @@ function clean(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, limit) : ''
 }
 
-/** The body the guest walkthrough route sends the API, or null when there is nothing to say. */
-export function guideRequest(body: Record<string, unknown>): { message: string; history: GuideEntry[] } | null {
+/** The body the public guest route sends the API, or null when there is
+ *  nothing to say. Only whitelisted guide_context for a verified visual-guide
+ *  provider is forwarded; without it the route stays on the fixed walkthrough. */
+export function guideRequest(
+  body: Record<string, unknown>,
+): { message: string; history: GuideEntry[]; guide_context?: VisualGuideContext } | null {
   const message = clean(body.message, MESSAGE_MAX)
   if (!message) return null
   const raw = Array.isArray(body.history) ? body.history.slice(-HISTORY_KEEP) : []
@@ -383,7 +475,8 @@ export function guideRequest(body: Record<string, unknown>): { message: string; 
     const content = clean(entry.content, ENTRY_MAX)
     if (content) history.push({ role: entry.role === 'user' ? 'user' : 'assistant', content })
   }
-  return { message, history }
+  const guideContext = cleanGuideContext(body.guide_context)
+  return { message, history, ...(guideContext ? { guide_context: guideContext } : {}) }
 }
 
 /** The body the authenticated AI assistant route sends POST /zeno/assistant/turn,

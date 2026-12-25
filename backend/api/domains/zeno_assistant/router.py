@@ -269,6 +269,11 @@ class EscrowGuideTurnIn(BaseModel):
     the transcript and sends it each turn, as the app does."""
     message: str = Field(max_length=1000)
     history: list[dict] = Field(default_factory=list)
+    # Optional provider visual guide state. When it names a listed visual-guide
+    # provider, the route runs the existing visual engine without a model
+    # (model_service=None) so guests get verified reference cards without
+    # unauthenticated model spend. Sanitised by clean_guide_context below.
+    guide_context: Optional[dict] = None
 
     @model_validator(mode="after")
     def _something_to_answer(self):
@@ -281,6 +286,16 @@ class EscrowGuideTurnIn(BaseModel):
     def _recent_history_only(cls, v):
         return _recent_history(v)
 
+    @field_validator("guide_context", mode="before")
+    @classmethod
+    def _bounded_guide_context(cls, v):
+        if v is None:
+            return None
+        if not isinstance(v, dict):
+            raise ValueError("guide_context must be an object")
+        from . import visual_guides
+        return visual_guides.clean_guide_context(v)
+
 
 @router.post("/escrow-guide/turn")
 async def escrow_guide_turn(
@@ -290,14 +305,16 @@ async def escrow_guide_turn(
 ):
     """Zeno walking someone through paying with an escrow service, one step
     at a time, with no account needed: the web storefront's "Let Zeno guide
-    me" (web/src/components/ZenoGuide.tsx). {reply, suggestions, link?,
-    action: null, source: "rules"} - the app's walkthrough word for word,
-    never a model's words (service.escrow_guide_turn).
+    me" (web/src/components/ZenoGuide.tsx). Returns {reply, suggestions,
+    link?, action: null, source: "rules"} for the fixed walkthrough, or
+    {reply, suggestions, visual_guide, action: null, source: "rules"} when
+    the visual guide answered via the manifest-only model-free path
+    (service.escrow_guide_turn).
 
     Public, so it is limited on the caller's address (client_ip), never on
     anything the body says."""
     await zeno_escrow_guide_limiter.check_and_record(f"ip:{client_ip(request)}")
-    return await service.escrow_guide_turn(db, body.message, body.history)
+    return await service.escrow_guide_turn(db, body.message, body.history, guide_context=body.guide_context)
 
 
 @router.get("/sessions/today")

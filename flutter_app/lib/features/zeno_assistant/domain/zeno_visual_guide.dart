@@ -176,13 +176,17 @@ class ZenoVisualGuide {
 class ZenoEscrowGuideConfig {
   const ZenoEscrowGuideConfig({
     required this.providerId,
+    this.providerName = '',
     this.dealContext,
     this.initialStage,
     this.initialTransactionType,
-    this.opener = 'Guide me through Kenya Escrow',
+    this.opener = defaultOpener,
   });
 
+  static const String defaultOpener = 'Guide me through Kenya Escrow';
+
   final String providerId;
+  final String providerName;
   final EscrowDealContext? dealContext;
   final String? initialStage;
   final String? initialTransactionType;
@@ -193,5 +197,82 @@ class ZenoEscrowGuideConfig {
     final k = raw.trim().toLowerCase().replaceAll('-', '_');
     if (k == 'kenyaescrow' || k == 'kenya_escrow') return 'kenya_escrow';
     return k;
+  }
+
+  /// True only when [providerId] names a provider that actually has a verified
+  /// manifest in the backend visual engine (Kenya Escrow in this pilot).
+  static bool supportsVisualGuideProviderId(String? raw) =>
+      canonicalProviderId(raw ?? '') == 'kenya_escrow';
+
+  /// Only true for a manifest-backed provider: non-visual providers never
+  /// attach guide_context or render Kenya Escrow's screenshots.
+  bool get usesVisualEngine => supportsVisualGuideProviderId(providerId);
+
+  /// Single activation rule behind every Flutter escrow Zeno entry point.
+  /// Returns null when no provider was chosen, telling the caller to open
+  /// provider selection instead of silently assuming Kenya Escrow.
+  static ZenoEscrowGuideConfig? activate({
+    String? providerId,
+    String? providerName,
+    String? providerDomain,
+    EscrowDealContext? dealContext,
+    String? prompt,
+  }) {
+    final rawId = (providerId ?? '').trim();
+    final name = (providerName ?? '').trim();
+    final domain = (providerDomain ?? '').trim().toLowerCase();
+    final isKe = canonicalProviderId(rawId) == 'kenya_escrow' || domain == 'kenyaescrow.com';
+    if (isKe) {
+      return ZenoEscrowGuideConfig(
+        providerId: 'kenya_escrow',
+        providerName: name.isNotEmpty ? name : 'Kenya Escrow',
+        dealContext: dealContext,
+        opener: defaultOpener,
+      );
+    }
+    if (rawId.isEmpty) return null;
+    final pid = canonicalProviderId(rawId);
+    final label = name.isNotEmpty ? name : rawId;
+    final custom = (prompt ?? '').trim();
+    return ZenoEscrowGuideConfig(
+      providerId: pid,
+      providerName: label,
+      dealContext: dealContext,
+      opener: custom.isNotEmpty ? custom : 'Walk me through paying with $label',
+    );
+  }
+}
+
+/// A listed escrow provider shown as a choice when Zeno must establish which
+/// service the user wants guidance for before launching a guide.
+class ZenoEscrowProviderOption {
+  const ZenoEscrowProviderOption({required this.id, required this.name, this.domain = ''});
+
+  final String id;
+  final String name;
+  final String domain;
+
+  String get canonicalId => ZenoEscrowGuideConfig.canonicalProviderId(id);
+
+  /// Matches a typed answer to exactly one provider (exact name/id, or one
+  /// provider named in a short phrase of at most six words). Ambiguous or
+  /// unmatched text returns null so Zeno asks again rather than guessing.
+  static ZenoEscrowProviderOption? match(String text, List<ZenoEscrowProviderOption> options) {
+    final norm = text.trim().toLowerCase();
+    if (norm.isEmpty) return null;
+    final exact = [
+      for (final o in options)
+        if (o.name.trim().toLowerCase() == norm || o.id.trim().toLowerCase() == norm) o,
+    ];
+    if (exact.length == 1) return exact.first;
+    final words = norm.replaceAll(RegExp(r'[^a-z0-9\s]'), ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+    if (words > 6) return null;
+    final named = [
+      for (final o in options)
+        if (o.name.trim().length > 2 &&
+            RegExp('\\b${RegExp.escape(o.name.trim().toLowerCase())}\\b').hasMatch(norm))
+          o,
+    ];
+    return named.length == 1 ? named.first : null;
   }
 }
