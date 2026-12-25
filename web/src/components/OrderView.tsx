@@ -544,6 +544,8 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
                   variant="inline"
                   label={`Zeno, guide me through ${payment.provider.name}`}
                   prompt={payingWith(payment.provider.name)}
+                  visualProviderId={payment.provider.id}
+                  visualDeal={{ role: 'buyer' }}
                   servicesHref="#payment-title"
                   onOpenProvider={prep.openLink}
                 />
@@ -631,6 +633,8 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
                     key={chosenProvider?.id ?? 'none'}
                     prompt={chosenProvider ? payingWith(chosenProvider.name) : GUIDE_OPENERS.buying}
                     label={chosenProvider ? `Zeno, guide me through ${chosenProvider.name}` : 'Let Zeno guide me, step by step'}
+                    visualProviderId={chosenProvider?.id}
+                    visualDeal={{ role: 'buyer' }}
                     servicesHref="#payment-title"
                     onOpenProvider={prep.openLink}
                   />

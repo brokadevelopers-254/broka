@@ -107,6 +107,7 @@ export function EscrowBox({
                   variant="inline"
                   label="Zeno, guide me"
                   prompt={payingWith(p.name)}
+                  visualProviderId={p.id}
                   servicesHref={SERVICES}
                   onOpenProvider={prep.openLink}
                 />

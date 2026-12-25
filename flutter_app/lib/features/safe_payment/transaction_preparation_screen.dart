@@ -42,6 +42,7 @@ import 'provider_widgets.dart';
 import 'preparation/deal_context.dart';
 import 'preparation/preparation_session.dart';
 import 'transaction_preparation.dart';
+import 'safe_payment.dart' show openZenoEscrowGuide;
 
 class TransactionPreparationScreen extends StatefulWidget {
   const TransactionPreparationScreen({
@@ -745,6 +746,21 @@ class _TransactionPreparationScreenState extends State<TransactionPreparationScr
             icon: Icons.open_in_new_rounded,
             expand: true,
             onPressed: _continue,
+          ),
+          const SizedBox(height: 8),
+          CcButton(
+            key: const Key('prep-zeno-guide'),
+            label: 'Ask Zeno to guide me with examples',
+            icon: Icons.auto_awesome_rounded,
+            kind: CcButtonKind.secondary,
+            compact: true,
+            expand: true,
+            onPressed: () => openZenoEscrowGuide(
+              context,
+              prompt: 'Walk me through paying with ${_target.name}',
+              target: _target,
+              dealContext: widget.session?.context,
+            ),
           ),
         ]),
       ),
