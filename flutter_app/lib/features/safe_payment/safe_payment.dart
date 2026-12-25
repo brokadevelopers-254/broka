@@ -246,29 +246,85 @@ bool supportsKenyaEscrowVisualGuide({String? id, String? domain}) {
   return normId == 'kenyaescrow' || normId == 'kenya_escrow' || d == 'kenyaescrow.com';
 }
 
+/// Opens Zeno's escrow guidance through ONE provider-driven activation rule
+/// (ZenoEscrowGuideConfig.activate), shared by every entry point:
+/// - Kenya Escrow (directory id or canonical domain) -> visual guide config,
+///   opener "Guide me through Kenya Escrow", manifest visual cards;
+/// - another provider -> that provider's own guidance room with its name and
+///   deal context preserved, never Kenya Escrow's visual context or images;
+/// - no provider selected -> Zeno opens in provider-selection mode (provider
+///   chips from the directory, plus ordinary conversation) rather than
+///   auto-sending the old text-only walkthrough or assuming Kenya Escrow.
 Future<void> openZenoEscrowGuide(
   BuildContext context, {
-  String prompt = zenoEscrowPrompt,
+  String? prompt,
+  String? providerId,
+  String? providerName,
+  String? providerDomain,
   EscrowProvider? provider,
   ProviderTarget? target,
   EscrowDealContext? dealContext,
+  List<ZenoEscrowProviderOption> providerOptions = const [],
+  bool replace = false,
 }) async {
   if (!await requireAuth(context, reason: 'so Zeno can walk you through paying with escrow')) return;
   if (!context.mounted) return;
-  final visual = provider != null
-      ? supportsKenyaEscrowVisualGuide(id: provider.id, domain: provider.officialDomain)
-      : target != null && supportsKenyaEscrowVisualGuide(id: target.id, domain: target.domain);
-  ZenoEscrowGuideConfig? config;
-  if (visual) {
-    config = ZenoEscrowGuideConfig(
-      providerId: 'kenya_escrow',
-      dealContext: dealContext,
-    );
+  final explicitId = (providerId ?? '').trim();
+  final rawId = explicitId.isNotEmpty ? explicitId : (provider?.id ?? target?.id ?? '');
+  final explicitName = (providerName ?? '').trim();
+  final resolvedName = explicitName.isNotEmpty ? explicitName : (provider?.name ?? target?.name ?? '');
+  final explicitDomain = (providerDomain ?? '').trim();
+  final resolvedDomain =
+      explicitDomain.isNotEmpty ? explicitDomain : (provider?.officialDomain ?? provider?.domain ?? target?.domain ?? '');
+
+  final config = ZenoEscrowGuideConfig.activate(
+    providerId: rawId,
+    providerName: resolvedName,
+    providerDomain: resolvedDomain,
+    dealContext: dealContext,
+    prompt: prompt,
+  );
+
+  var options = providerOptions;
+  if (config == null && options.isEmpty) {
+    final info = await SafePaymentRepository().fetch();
+    if (!context.mounted) return;
+    options = [
+      for (final p in info?.providers ?? const <EscrowProvider>[])
+        ZenoEscrowProviderOption(id: p.id, name: p.name, domain: p.officialDomain),
+    ];
   }
-  await Navigator.of(context).push(MaterialPageRoute<void>(
-    settings: RouteSettings(name: visual ? '/zeno-visual-guide' : '/zeno-escrow-guide'),
-    builder: (_) => ZenoScreen(initialQuery: prompt, visualGuide: config),
-  ));
+
+  final routeName = config == null
+      ? '/zeno-escrow-provider-select'
+      : config.usesVisualEngine
+          ? '/zeno-visual-guide'
+          : '/zeno-escrow-guide';
+  final route = MaterialPageRoute<void>(
+    settings: RouteSettings(name: routeName),
+    builder: (_) => ZenoScreen(
+      initialQuery: config?.opener,
+      visualGuide: config,
+      escrowProviderSelection: config == null,
+      escrowDealContext: dealContext,
+      escrowProviderOptions: options,
+      onEscrowProviderChosen: config == null
+          ? (choice) => openZenoEscrowGuide(
+                context,
+                providerId: choice.id,
+                providerName: choice.name,
+                providerDomain: choice.domain,
+                dealContext: dealContext,
+                replace: true,
+              )
+          : null,
+    ),
+  );
+  if (replace) {
+    await Navigator.of(context).pushReplacement(route);
+  } else {
+    await Navigator.of(context).push(route);
+  }
 }
 
 /// The escrow services, on a screen of their own.
@@ -320,7 +376,13 @@ Future<void> showSafePaymentSheet(BuildContext context,
         openUrl: openUrl,
         onZeno: () {
           Navigator.of(sheet).pop();
-          openZenoEscrowGuide(context);
+          openZenoEscrowGuide(
+            context,
+            providerOptions: [
+              for (final p in info?.providers ?? const <EscrowProvider>[])
+                ZenoEscrowProviderOption(id: p.id, name: p.name, domain: p.officialDomain),
+            ],
+          );
         },
         onAllServices: () {
           Navigator.of(sheet).pop();
@@ -381,7 +443,16 @@ class SafePaymentView extends StatelessWidget {
             const SizedBox(height: 14),
             const EscrowExplainerCard(),
             const SizedBox(height: 14),
-            ZenoGuideButton(onTap: onZeno ?? () => openZenoEscrowGuide(context)),
+            ZenoGuideButton(
+              onTap: onZeno ??
+                  () => openZenoEscrowGuide(
+                        context,
+                        providerOptions: [
+                          for (final p in providers)
+                            ZenoEscrowProviderOption(id: p.id, name: p.name, domain: p.officialDomain),
+                        ],
+                      ),
+            ),
             const SizedBox(height: 16),
             const Text('Escrow services',
                 style: TextStyle(color: BrokaColors.textHigh, fontSize: 14, fontWeight: FontWeight.w800)),

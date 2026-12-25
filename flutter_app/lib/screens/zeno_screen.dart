@@ -102,6 +102,7 @@ import '../features/buy_agent/presentation/widgets/agent_hud.dart';
 import '../features/buy_agent/presentation/widgets/agent_motion.dart';
 import '../features/premium/presentation/premium_upsell.dart';
 import '../features/safe_payment/payments_shown.dart';
+import '../features/safe_payment/preparation/deal_context.dart';
 import '../features/safe_payment/counterparty_details.dart' show TransactionRole;
 import '../features/safe_payment/transaction_preparation.dart' show PreparationServices, openProviderFromLink;
 import '../features/zeno_assistant/zeno_voice_sound.dart';
@@ -243,6 +244,26 @@ class ZenoScreen extends StatefulWidget {
   /// fabricated fields - and sent as guide_context on each guide turn.
   final ZenoEscrowGuideConfig? visualGuide;
 
+  /// True when a general escrow entry opened Zeno without a provider chosen:
+  /// Zeno asks which service first (chips + typed name) and never auto-sends
+  /// a text-only walkthrough or assumes Kenya Escrow.
+  final bool escrowProviderSelection;
+
+  /// Deal context carried into a provider chosen from [escrowProviderSelection].
+  final EscrowDealContext? escrowDealContext;
+
+  /// Listed providers offered by the provider-selection prompt.
+  final List<ZenoEscrowProviderOption> escrowProviderOptions;
+
+  /// Test override for loading listed provider choices when none were passed.
+  @visibleForTesting
+  final Future<List<ZenoEscrowProviderOption>> Function()? escrowProviderLoader;
+
+  /// Invoked when the user picks (or types) a provider in provider-selection
+  /// mode. The opener callback switches to that provider's own guide room via
+  /// openZenoEscrowGuide (pushReplacement), keeping one activation mechanism.
+  final Future<void> Function(ZenoEscrowProviderOption option)? onEscrowProviderChosen;
+
   /// Assistant only: the listing the user opened Zeno from, to ask about.
   final ZenoAboutListing? aboutListing;
 
@@ -292,6 +313,11 @@ class ZenoScreen extends StatefulWidget {
     this.mode = ZenoMode.assistant,
     this.initialQuery,
     this.visualGuide,
+    this.escrowProviderSelection = false,
+    this.escrowDealContext,
+    this.escrowProviderOptions = const [],
+    this.escrowProviderLoader,
+    this.onEscrowProviderChosen,
     this.aboutListing,
     this.initialSlots,
     this.fromListingId,
@@ -370,9 +396,22 @@ class _ZenoScreenState extends State<ZenoScreen>
   /// "is it still available?" means nothing in the other one.
   String get _storeMode => _isBuying
       ? 'buying'
-      : (widget.visualGuide != null
-          ? 'escrow_guide_${ZenoEscrowGuideConfig.canonicalProviderId(widget.visualGuide!.providerId)}'
-          : (_about != null ? 'listing' : 'assistant'));
+      : (widget.escrowProviderSelection
+          ? 'escrow_guide_provider_select'
+          : (widget.visualGuide != null
+              ? 'escrow_guide_${ZenoEscrowGuideConfig.canonicalProviderId(widget.visualGuide!.providerId)}'
+              : (_about != null ? 'listing' : 'assistant')));
+
+  /// Provider visual-guide rooms and the provider-selection room are local
+  /// structured rooms: they never share or wipe the main assistant's server
+  /// transcript, and each provider has its own key so cards never leak across.
+  bool get _isLocalEscrowRoom => widget.visualGuide != null || widget.escrowProviderSelection;
+
+  /// Non-visual provider rooms never attach guide_context or render Kenya
+  /// Escrow's cards. Ordinary assistant chats keep their existing organic
+  /// visual-guide handling, and provider-selection rooms stay neutral.
+  bool get _allowVisualCards =>
+      widget.escrowProviderSelection ? false : (widget.visualGuide?.usesVisualEngine ?? true);
 
   /// Latest visual-guide state from Zeno's replies: keeps follow-up questions
   /// and "Back"/"Continue" anchored to the same provider, stage and deal context.
@@ -381,12 +420,16 @@ class _ZenoScreenState extends State<ZenoScreen>
   /// Reference asset ids already displayed in this conversation, sent so the
   /// server can avoid repeating the exact picture on every follow-up.
   final List<String> _shownVisualAssetIds = [];
+  List<ZenoEscrowProviderOption> _escrowOptions = const [];
+  bool _optionsLoading = false;
 
   Map<String, dynamic>? get _visualGuideContext {
+    if (!_allowVisualCards) return null;
     final cfg = widget.visualGuide;
     final last = _lastVisualGuide;
     if (cfg == null && last == null) return null;
     final pid = last?.providerId ?? ZenoEscrowGuideConfig.canonicalProviderId(cfg!.providerId);
+    if (!ZenoEscrowGuideConfig.supportsVisualGuideProviderId(pid)) return null;
     final stage = last?.stage ?? cfg?.initialStage;
     final tx = last?.transactionType ?? cfg?.initialTransactionType;
     final deal = cfg?.dealContext;
@@ -601,6 +644,10 @@ class _ZenoScreenState extends State<ZenoScreen>
     };
     _initTts();
     _initVoice();
+    _escrowOptions = List.of(widget.escrowProviderOptions);
+    if (widget.escrowProviderSelection && _escrowOptions.isEmpty && widget.escrowProviderLoader != null) {
+      _loadEscrowOptions();
+    }
     _restore();
     // Only rebuild on the empty/non-empty boundary, not per keystroke.
     _msgCtrl.addListener(() {
@@ -656,9 +703,72 @@ class _ZenoScreenState extends State<ZenoScreen>
   /// Arriving with a query from Home ("Ask Zeno" on a search) is a new
   /// request, so it starts a new Buying Agent conversation rather than
   /// folding into the old one's budget and specs.
+  Future<void> _loadEscrowOptions() async {
+    final loader = widget.escrowProviderLoader;
+    if (loader == null) return;
+    setState(() => _optionsLoading = true);
+    final list = await loader();
+    if (!mounted) return;
+    setState(() {
+      _escrowOptions = List.of(list);
+      _optionsLoading = false;
+    });
+  }
+
+  Future<void> _chooseEscrowProvider(ZenoEscrowProviderOption option) async {
+    final cb = widget.onEscrowProviderChosen;
+    if (cb == null || _typing) return;
+    await cb(option);
+  }
+
+  Widget _buildEscrowProviderPicker() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: BrokaColors.bgCard.withOpacity(0.94),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: BrokaColors.neonBlue.withOpacity(0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Choose an escrow service to guide you with:',
+              style: TextStyle(color: BrokaColors.textHigh, fontSize: 13, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          if (_optionsLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else if (_escrowOptions.isEmpty)
+            const Text('The service list is unavailable right now. Type a provider name, or ask a general question.',
+                style: TextStyle(color: BrokaColors.textMid, fontSize: 12.5))
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final opt in _escrowOptions)
+                  ActionChip(
+                    key: ValueKey('zeno-provider-option-${opt.canonicalId}'),
+                    label: Text(opt.name),
+                    labelStyle: const TextStyle(color: BrokaColors.textHigh, fontSize: 12.5, fontWeight: FontWeight.w600),
+                    backgroundColor: BrokaColors.bgCard,
+                    side: BorderSide(color: BrokaColors.neonBlue.withOpacity(0.45)),
+                    onPressed: () => unawaited(_chooseEscrowProvider(opt)),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _restore() async {
     final initial = widget.initialQuery?.trim() ?? '';
-    final isVisualGuide = widget.visualGuide != null;
+    final isLocalEscrow = _isLocalEscrowRoom;
     final fresh = _isBuying && initial.isNotEmpty;
     if (fresh) {
       // "Find me something similar" from a listing: the hunt starts
@@ -667,12 +777,15 @@ class _ZenoScreenState extends State<ZenoScreen>
       final seed = widget.initialSlots;
       if (seed != null && seed.isNotEmpty) _slots = Map<String, dynamic>.of(seed);
     }
-    var saved = fresh ? null : await ZenoChatStore.load(_storeMode);
+    // The provider picker always opens fresh: a stale transcript from an
+    // earlier visit could already contain a provider's card and confuse
+    // which provider the visitor is choosing for.
+    var saved = (fresh || widget.escrowProviderSelection) ? null : await ZenoChatStore.load(_storeMode);
     // Questions about another listing are another conversation.
     if (_about != null && saved?.aboutListing != _about!.id) saved = null;
     if (!mounted) return;
     final epoch = _epoch;
-    final restoredSavedGuide = isVisualGuide && saved != null && !saved.isEmpty;
+    final restoredSavedGuide = isLocalEscrow && saved != null && !saved.isEmpty;
     setState(() {
       if (saved != null && !saved.isEmpty) {
         _applyStored(saved);
@@ -695,7 +808,7 @@ class _ZenoScreenState extends State<ZenoScreen>
     // The provider visual guide keeps its own structured local transcript
     // (server text-only turns don't carry visual_guide payloads), so it is
     // not overwritten by the general assistant's durable transcript.
-    if (!fresh && !isVisualGuide) {
+    if (!fresh && !isLocalEscrow) {
       final merged = await ZenoChatStore.restoreFromServer(
         _serverMode,
         listingId: _serverListing,
@@ -717,7 +830,7 @@ class _ZenoScreenState extends State<ZenoScreen>
     // does one asked from elsewhere ("Let Zeno guide me" on the escrow
     // screen), which used to be dropped: only the Buying Agent and a
     // listing's questions were ever sent.
-    if (initial.isNotEmpty && !restoredSavedGuide) _send(initial);
+    if (initial.isNotEmpty && !restoredSavedGuide && !widget.escrowProviderSelection) _send(initial);
     if (widget.startInVoice && !_isBuying) _openVoice();
   }
 
@@ -841,7 +954,7 @@ class _ZenoScreenState extends State<ZenoScreen>
     // this, so only an explicit reset clears the durable copy. A visual-guide
     // room is local-only and shares the 'assistant' server mode name with the
     // main assistant - never wipe that unrelated server conversation from here.
-    if (widget.visualGuide == null) {
+    if (!_isLocalEscrowRoom) {
       unawaited(ApiService.deleteAssistantConversation(
         mode: _serverMode,
         listingId: _serverListing,
@@ -908,6 +1021,16 @@ class _ZenoScreenState extends State<ZenoScreen>
       return;
     }
 
+    if (widget.escrowProviderSelection) {
+      _turns.add(const _Turn(Message(
+        role: 'broker',
+        content: 'Which escrow service would you like guidance for? Choose one below, or type its name. '
+            "I never assume Kenya Escrow, and I only show reference screenshots for a service whose visual guide is verified. "
+            'You can also ask me a general question.',
+      )));
+      return;
+    }
+
     final about = _about;
     if (about != null) {
       final ask = switch (_langKey) {
@@ -937,6 +1060,17 @@ class _ZenoScreenState extends State<ZenoScreen>
     // the user's behalf (a suggestion, Home's query, a retry of text).
     final photo = override == null ? _photo : photoOverride;
     if ((text.isEmpty && photo == null) || _typing) return;
+    // Establishing a provider: a typed provider name activates that provider
+    // through the exact same path as tapping its chip. Other messages fall
+    // through to ordinary conversational Zeno (guide_context is null here).
+    if (widget.escrowProviderSelection && photo == null && widget.onEscrowProviderChosen != null) {
+      final choice = ZenoEscrowProviderOption.match(text, _escrowOptions);
+      if (choice != null) {
+        _msgCtrl.clear();
+        await _chooseEscrowProvider(choice);
+        return;
+      }
+    }
     _msgCtrl.clear();
     if (_photo != null && override == null) setState(() => _photo = null);
     // While Zeno's session is on, it is the one conversation: a typed turn
@@ -1000,7 +1134,7 @@ class _ZenoScreenState extends State<ZenoScreen>
       imageBase64: photo != null ? base64Encode(photo) : null,
       // Durable memory: the server stores this turn before answering and
       // its reply after, so a second device or a reinstall restores both.
-      conversationMode: widget.visualGuide != null ? null : _serverMode,
+      conversationMode: _isLocalEscrowRoom ? null : _serverMode,
       clientTurnId: turnId,
       guideContext: _visualGuideContext,
     );
@@ -1010,16 +1144,19 @@ class _ZenoScreenState extends State<ZenoScreen>
         final reply = data.reply.isEmpty && data.action != null
             ? ZenoActionRunner.label(data.action!)
             : data.reply;
-        final spokenReply = data.visualGuide != null
+        // Another provider's room never stores or shows Kenya Escrow's visual
+        // card even if a stale server reply carried one.
+        final vg = _allowVisualCards ? data.visualGuide : null;
+        final spokenReply = vg != null
             ? reply.replaceFirst(RegExp(r'^Kenya Escrow guide ·[^\n]*\n+'), '').trim()
             : reply;
         _history.add({'role': 'assistant', 'content': reply});
         final turn = _Turn(Message(role: 'broker', content: reply), action: data.action,
-            suggestions: data.suggestions, link: data.link, visualGuide: data.visualGuide);
+            suggestions: data.suggestions, link: data.link, visualGuide: vg);
         setState(() {
-          if (data.visualGuide != null) {
-            _lastVisualGuide = data.visualGuide;
-            final aid = data.visualGuide!.asset?.id;
+          if (vg != null) {
+            _lastVisualGuide = vg;
+            final aid = vg.asset?.id;
             if (aid != null && (_shownVisualAssetIds.isEmpty || _shownVisualAssetIds.last != aid)) {
               _shownVisualAssetIds.add(aid);
             }
@@ -1746,7 +1883,10 @@ class _ZenoScreenState extends State<ZenoScreen>
                       ),
               Expanded(child: _buildMessages()),
               if (_typing) (_searching ? _buildSearchingIndicator() : _buildTypingIndicator()),
-              if (!_restoring && !_hasConversation) _buildSuggestions(),
+              if (!_restoring && widget.escrowProviderSelection)
+                _buildEscrowProviderPicker()
+              else if (!_restoring && !_hasConversation)
+                _buildSuggestions(),
               _buildInputBar(),
             ]),
             Positioned.fill(child: AgentConfetti(burst: _confetti)),

@@ -272,6 +272,20 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
   const payment = order.payment
   const providers = escrow.providers
   const chosenProvider = providers.find((p) => p.id === providerId)
+  // Public deal hints Zeno's guide may use (never counterparty name/phone,
+  // buyer_note or address): item names from the order and its total in KES
+  // (display_total_minor is minor units, 1 KES = 100). Preserved whether the
+  // visitor opens guidance before or after picking an escrow provider.
+  const orderItemSummary = order.items
+    .filter((i) => !i.removed)
+    .map((i) => (i.quantity > 1 ? `${i.quantity} x ${i.name}` : i.name))
+    .join(', ')
+  const visualDeal = {
+    role: (order.role === 'seller' ? 'seller' : 'buyer') as 'seller' | 'buyer',
+    ...(orderItemSummary ? { itemDescription: orderItemSummary } : {}),
+    ...(Number.isFinite(total) && total > 0 ? { agreedAmount: total / 100 } : {}),
+    ...(order.currency ? { currency: order.currency } : {}),
+  }
   // The provider this order names. The copy the order saved must itself be sound (its address on its
   // own domain) or nothing is offered. Then the list's own record of the provider is used when it is
   // still listed (it knows what the provider needs of the other party); if the list loaded without
@@ -545,7 +559,8 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
                   label={`Zeno, guide me through ${payment.provider.name}`}
                   prompt={payingWith(payment.provider.name)}
                   visualProviderId={payment.provider.id}
-                  visualDeal={{ role: 'buyer' }}
+                  visualDeal={visualDeal}
+                  providers={providers}
                   servicesHref="#payment-title"
                   onOpenProvider={prep.openLink}
                 />
@@ -634,7 +649,8 @@ export function OrderView({ orderId, escrow = UNAVAILABLE }: { orderId: string; 
                     prompt={chosenProvider ? payingWith(chosenProvider.name) : GUIDE_OPENERS.buying}
                     label={chosenProvider ? `Zeno, guide me through ${chosenProvider.name}` : 'Let Zeno guide me, step by step'}
                     visualProviderId={chosenProvider?.id}
-                    visualDeal={{ role: 'buyer' }}
+                    visualDeal={visualDeal}
+                    providers={providers}
                     servicesHref="#payment-title"
                     onOpenProvider={prep.openLink}
                   />

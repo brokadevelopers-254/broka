@@ -313,10 +313,35 @@ describe('web storefront Kenya Escrow visual guidance', () => {
     expect(screen.getByTestId('zeno-guide')).toBeTruthy()
   })
 
-  it('never sends guide_context on the basic guest guide even if a visual provider was requested', async () => {
+  it('runs a guest Kenya Escrow entry as the guest visual guide on the public route with guide_context', async () => {
     const guestBodies: Record<string, unknown>[] = []
     stubFetch({
       [SESSION]: json({ signed_in: false }),
+      [ASSISTANT]: () => {
+        throw new Error('guest visual guide must not call the AI assistant route')
+      },
+      [GUEST]: (call) => {
+        guestBodies.push(call.body as Record<string, unknown>)
+        return vgReply({ stage: 'provider_intro', stageIndex: 0, label: 'Introduction', assetId: 'ke_homepage' })
+      },
+    })
+
+    render(<ZenoGuide visualProviderId="kenyaescrow" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Let Zeno guide me, step by step' }))
+    await screen.findByTestId('zeno-visual-card')
+    expect(guestBodies).toHaveLength(1)
+    const ctx = guestBodies[0]!.guide_context as Record<string, unknown>
+    expect(ctx.provider_id).toBe('kenya_escrow')
+    expect(ctx.visual_guide).toBe(true)
+    expect((screen.getByTestId('visual-card-image') as HTMLImageElement).src).toBe(R2_HOME)
+    expect(screen.getByTestId('zeno-guide').getAttribute('data-mode')).toBe('guest')
+  })
+
+  it('never sends guide_context on the explicitly chosen basic guest checklist after a 401', async () => {
+    const guestBodies: Record<string, unknown>[] = []
+    stubFetch({
+      [SESSION]: signedInSession(),
+      [ASSISTANT]: json({ error: { code: 'SIGNED_OUT', message: 'Sign in again.' } }, 401),
       [GUEST]: (call) => {
         guestBodies.push(call.body as Record<string, unknown>)
         return json({ reply: 'Step 1 of 7 · Buying with Kenya Escrow\n\nFixed guest step.', suggestions: ['Next'] })
@@ -329,5 +354,6 @@ describe('web storefront Kenya Escrow visual guidance', () => {
     await screen.findByText(/Fixed guest step\./)
     expect(guestBodies).toHaveLength(1)
     expect('guide_context' in guestBodies[0]!).toBe(false)
+    expect(screen.queryByTestId('zeno-visual-card')).toBeNull()
   })
 })

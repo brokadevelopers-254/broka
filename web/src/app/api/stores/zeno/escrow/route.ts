@@ -1,6 +1,8 @@
-// One turn of Zeno's escrow walkthrough on the website (POST {message,
-// history}): the API's public guide, POST /zeno/escrow-guide/turn - the app's
-// walkthrough, word for word, with no model behind it (lib/zeno-guide.ts).
+// One turn of Zeno's escrow guide on the website (POST {message, history,
+// guide_context?}): the API's public guide, POST /zeno/escrow-guide/turn.
+// Without guide_context it is the app's fixed walkthrough; with a verified
+// visual guide_context it is the visual guide's manifest-only reference turn
+// (model_service=None on the API). Neither path calls an AI model.
 //
 // No session is sent: the guide is the same for everyone, so a visitor who
 // hasn't signed in is walked through it too, and nothing about the account

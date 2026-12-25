@@ -663,3 +663,97 @@ class TestGuideContextPrivacyBackend:
         for private in ("Brian Secret", "brian@example.com", "0722334455", "counter-99", "deal-xyz-99"):
             assert private not in prompts[0]
             assert private not in out["reply"]
+
+
+class TestGuestPublicVisualGuideIntegration:
+    """Web guests (POST /zeno/escrow-guide/turn) reach the existing visual
+    engine without an account and without spending a model call, and never
+    receive Kenya Escrow illustrations when another provider is chosen."""
+
+    @pytest.fixture(autouse=True)
+    def _guest_limiter_off(self, monkeypatch):
+        from api.core.config import settings
+        monkeypatch.setattr(type(settings), "redis_enabled", property(lambda self: False))
+
+    async def _post(self, client, message, *, ctx=None, history=None):
+        body = {"message": message, "history": history or []}
+        if ctx is not None:
+            body["guide_context"] = ctx
+        r = await client.post("/zeno/escrow-guide/turn", json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    @pytest.mark.asyncio
+    async def test_guest_kenya_escrow_returns_visual_guide_and_r2_url_without_model(self, client, monkeypatch):
+        async def never_called(self, *args, **kwargs):
+            raise AssertionError("public guest visual guide must never call an AI model")
+
+        monkeypatch.setattr(AIBrokerService, "_call_ai", never_called)
+        out = await self._post(client, "Guide me through Kenya Escrow", ctx=_ctx(provider="kenyaescrow"))
+        vg = out.get("visual_guide")
+        assert vg is not None
+        assert vg["provider_id"] == "kenya_escrow"
+        assert vg["stage"] == "provider_intro"
+        assert vg["asset"]["url"] == EXPECTED_URLS["ke_homepage"]
+        assert vg["controls"] and out["action"] is None
+
+    @pytest.mark.asyncio
+    async def test_guest_product_and_service_transactions_use_matching_illustrations(self, client):
+        prod = await self._post(
+            client, "I'm buying an Airtel router. What should I enter?",
+            ctx=_ctx(deal={"item_description": "Airtel router", "role": "buyer", "agreed_amount": 4800}),
+        )
+        assert prod["visual_guide"]["stage"] == "transaction_details"
+        assert prod["visual_guide"]["transaction_type"] == "product"
+        assert prod["visual_guide"]["asset"]["url"] == EXPECTED_URLS["ke_product_details"]
+
+        svc = await self._post(
+            client, "I'm paying someone to design a logo for my shop",
+            ctx=_ctx(provider="kenya_escrow", deal={"item_description": "Logo design", "role": "buyer"}),
+        )
+        assert svc["visual_guide"]["stage"] == "transaction_details"
+        assert svc["visual_guide"]["transaction_type"] == "service"
+        assert svc["visual_guide"]["asset"]["url"] == EXPECTED_URLS["ke_service_details"]
+
+    @pytest.mark.asyncio
+    async def test_guest_follow_up_after_image_preserves_guide_state_and_dedups(self, client):
+        first = await self._post(client, "Guide me through Kenya Escrow", ctx=_ctx())
+        vg1 = first["visual_guide"]
+        assert vg1["asset"]["id"] == "ke_homepage"
+        ctx2 = _ctx(stage=vg1["stage"], tx=vg1["transaction_type"], shown=["ke_homepage"])
+        follow = await self._post(
+            client, "What exactly is Kenya Escrow?", ctx=ctx2,
+            history=[{"role": "user", "content": "Guide me through Kenya Escrow"},
+                     {"role": "assistant", "content": first["reply"]}],
+        )
+        vg2 = follow.get("visual_guide")
+        assert vg2 is not None
+        assert vg2["provider_id"] == "kenya_escrow"
+        assert vg2["stage"] == "provider_intro"
+        assert vg2["asset"] is None  # same image not repeated on plain follow-up
+
+    @pytest.mark.asyncio
+    async def test_guest_without_provider_is_not_silently_shown_kenya_escrow_images(self, client):
+        out = await self._post(client, "Help me pay with escrow")
+        assert "visual_guide" not in out
+        assert "ke_homepage" not in json.dumps(out)
+        assert "01-homepage-example.webp" not in json.dumps(out)
+
+    @pytest.mark.asyncio
+    async def test_guest_other_provider_never_gets_kenya_escrow_illustrations_even_mid_session(self, client):
+        # Start in Kenya Escrow's visual guide, then switch to Kelele.
+        ke = await self._post(client, "Guide me through Kenya Escrow", ctx=_ctx())
+        assert ke["visual_guide"]["provider_id"] == "kenya_escrow"
+        switch = await self._post(
+            client, "Walk me through paying with Kelele",
+            ctx={"provider_id": "kelele", "visual_guide": False, "active": False},
+            history=[{"role": "assistant", "content": ke["reply"]}],
+        )
+        assert "visual_guide" not in switch
+        assert switch["reply"].startswith("Step 1 of 7 · Buying with Kelele")
+        assert "media.broka.co.ke/img/escrow_guides" not in json.dumps(switch)
+
+        direct = await self._post(client, "Walk me through paying with TumaLock")
+        assert "visual_guide" not in direct
+        assert "TumaLock" in direct["reply"]
+        assert "media.broka.co.ke/img/escrow_guides" not in json.dumps(direct)
