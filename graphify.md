@@ -535,18 +535,18 @@ Counts: admin 148, optional 7, public 77, token 6, user 248.
 | POST | `/verify/purchase` | user | `purchase_verification` (backend/api/routers/verify.py:156) |
 | GET | `/verify/status` | user | `check_status` (backend/api/routers/verify.py:564) |
 | GET | `/verify/tiers` | public | `list_tiers` (backend/api/routers/verify.py:150) |
-| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:327) |
-| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:388) |
-| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:361) |
+| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:344) |
+| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:405) |
+| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:378) |
 | POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:121) |
-| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:286) |
-| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:582) |
-| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:645) |
-| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:623) |
-| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:462) |
-| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:511) |
-| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:552) |
-| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:304) |
+| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:301) |
+| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:599) |
+| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:662) |
+| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:640) |
+| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:479) |
+| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:528) |
+| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:569) |
+| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:321) |
 
 ## Backend modules
 
@@ -2034,6 +2034,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `zeno_about_listing_test.dart` — Zeno, opened from a listing's "Ask Zeno" card (2026-09-29): the listing pinned under the header, questions about it, its id on every turn s…
 - `zeno_assistant_test.dart` — Zeno as the user's assistant (2026-09-27): one-on-one conversation that can also DO things - open a screen, search, hand over to the Buying…
 - `zeno_chat_test.dart` — Zeno's conversation after the 2026-09-26 pass: it survives closing the screen (and the app), it can be started over, it sends Zeno only the…
+- `zeno_escrow_integration_test.dart` — Stage 2 integration regression tests for Flutter escrow Zeno entry points: unified provider activation, general provider selection, non-Ken…
 - `zeno_insights_trial_test.dart` — Zeno's insights without a plan: three free looks, then BROKA Premium (2026-10-12).
 - `zeno_photo_test.dart` — Zeno can look at a photo (2026-10-02).
 - `zeno_screen_context_test.dart` — Zeno knows the screen in front - Home and Escrow Services, nothing else yet (2026-12-13): which page it is (ZenoRouteWatch.page, ZenoScreen…
@@ -2088,7 +2089,7 @@ Routes under `web/src/app/` (`:name` is a dynamic segment):
 | `/api/stores/session` | route | Who is signed in on this browser (GET), and signing out (DELETE). |
 | `/api/stores/session/verify` | route | Check a sign-in code (POST {phone, code}). |
 | `/api/stores/zeno/assistant` | route | Authenticated conversational Zeno assistant on the website (POST {message, history}): forwards to POST /zeno/assistant/turn using the visit… |
-| `/api/stores/zeno/escrow` | route | One turn of Zeno's escrow walkthrough on the website (POST {message, history}): the API's public guide, POST /zeno/escrow-guide/turn - the… |
+| `/api/stores/zeno/escrow` | route | One turn of Zeno's escrow guide on the website (POST {message, history, guide_context?}): the API's public guide, POST /zeno/escrow-guide/t… |
 | `/download` | page |  |
 | `/og/:file` | route | Link-preview images: https://broka.co.ke/og/<image id>.jpg |
 | `/` | page |  |
