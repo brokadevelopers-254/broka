@@ -31,9 +31,9 @@ W_DEMO_AMOUNTS = (
     "Check the provider's current pricing and the amounts displayed on your own screen before paying."
 )
 W_MASKED_NUMBERS = (
-    "07XX XXX XXX is a masked placeholder, never a real phone number. Never send money directly to a seller's "
-    "personal M-Pesa number just because a form has a field for it - follow and verify the provider's own "
-    "displayed payment instructions on its official site before taking any financial action."
+    "Masked M-Pesa numbers are not payment recipients: 07XX XXX XXX is only a placeholder, never a real phone "
+    "number. Never send money directly to a seller's personal M-Pesa number just because a form has a field for "
+    "it - follow and verify the provider's own displayed payment instructions on its official site."
 )
 
 KENYA_ESCROW_MANIFEST: dict = {
@@ -281,9 +281,10 @@ KENYA_ESCROW_MANIFEST: dict = {
                 "2. Your M-Pesa Number (07XX XXX XXX): the buyer's own M-Pesa number field, also masked here.\n"
                 "3. Price Seller Will Receive: Ksh 2,500 in this demo - what the seller is expected to get.\n"
                 "4. Price You'll Pay: Ksh 2,681, labelled \"(No M-Pesa Fees)\" - what the buyer's total payment "
-                "is shown as. The KSh 181 gap between 2,681 and 2,500 reflects the provider's own charges on "
-                "top of the seller's proceeds, but this screen alone does not give a complete fee breakdown - "
-                "check the provider's current pricing page and your own screen for the exact fee.\n"
+                "is shown as. The arithmetic difference is KSh 181 (2,681 minus 2,500), but this screenshot "
+                "alone does not show what makes up that difference and does not establish a verified fee "
+                "structure or charge. Check Kenya Escrow's current pricing page and your own screen for "
+                "confirmed charges before paying.\n"
                 "5. Review & Pay: the button to proceed to review/payment on the provider's site - this image "
                 "does NOT show a completed payment, a receipt or released funds.\n"
                 "6. Back: returns to the Details step.\n\n"
@@ -300,6 +301,8 @@ KENYA_ESCROW_MANIFEST: dict = {
         "delivery_confirmation": "Kenya Escrow's exact delivery-confirmation procedure after Review & Pay",
         "refunds_disputes": "Kenya Escrow's refund or dispute-resolution procedure and timelines",
         "funds_release": "Kenya Escrow's exact funds-release procedure, release button, or what happens automatically when the deadline expires",
+        "deadline_expiry": "What Kenya Escrow does when a transaction deadline expires (automatic release, refund, extension or grace period)",
+        "after_review_and_pay": "What Kenya Escrow does after Review & Pay is pressed (confirmation screens, receipts, notifications and next steps)",
     },
     "provider_warnings": [
         W_PROVIDER_CLAIMS,

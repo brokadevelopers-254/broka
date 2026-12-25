@@ -232,12 +232,16 @@ async def _first_name(db: AsyncSession, user_id: str) -> str:
 
 
 def _guarded(reply: str, records: list[dict], message: str, has_image: bool,
-             *, allowed_demo_amounts: frozenset[str] = frozenset()) -> tuple[str, list[str]]:
+             *, allowed_demo_amounts: frozenset[str] = frozenset(),
+             payment_reference: bool = False) -> tuple[str, list[str]]:
     """A model's [reply], made safe to show: refused if it breaks the rules
     in fraud_guidance.guard_reply, and followed by the payment-screenshot
     caution when the user sent a photo that is probably a payment (a model
     can read what a screenshot says, not whether it is true)."""
-    safe, problems = fraud_guidance.guard_reply(reply, records, allowed_demo_amounts=allowed_demo_amounts)
+    safe, problems = fraud_guidance.guard_reply(
+        reply, records, allowed_demo_amounts=allowed_demo_amounts,
+        payment_reference=payment_reference,
+    )
     if problems:
         logger.warning("[zeno_assistant] reply replaced by the fraud guard: %s", ",".join(problems))
     caution = fraud_guidance.image_caution(message, has_image)
@@ -346,14 +350,36 @@ async def _visual_guide_turn(
         guide_context=guide_context,
         model_service=AIBrokerService(),
     )
-    # The KSh 2,500 / 2,681 demo amounts belong to this provider's payment stage
-    # reference only; scope them to that stage's turn.
+    # The KSh 2,500 / 2,681 (and arithmetic difference 181) demo figures belong
+    # strictly to the payment-reference context, never to general chat or the
+    # homepage/details stages. payment_reference also turns on the fee-structure
+    # attribution guard so a published band cannot be passed off as what the
+    # screenshot proves.
+    payment_reference = bool(out.get("payment_reference")) and (
+        out["visual_guide"]["stage"] == "payment_details"
+    )
     stage_demo = manifest.get("stage_demo_amounts", {})
-    demo_amounts = stage_demo.get(out["visual_guide"]["stage"], frozenset())
-    reply, blocked = _guarded(out["reply"], records, message, False, allowed_demo_amounts=demo_amounts)
+    demo_amounts = stage_demo.get("payment_details", frozenset()) if payment_reference else (
+        stage_demo.get(out["visual_guide"]["stage"], frozenset())
+        if out["visual_guide"]["stage"] != "payment_details" else frozenset()
+    )
+    reply, blocked = _guarded(
+        out["reply"], records, message, False,
+        allowed_demo_amounts=demo_amounts, payment_reference=payment_reference,
+    )
+    if blocked and "unsupported_fee_explanation" in blocked:
+        # Never leave the user with only a generic refusal when the safe
+        # manifest payment explanation is available and verified.
+        pay_asset = next(a for a in manifest["assets"] if a["id"] == "ke_payment_details")
+        header = out["reply"].split("\n\n", 1)[0]
+        reply = f"{header}\n\n{pay_asset['fallback_explanation']}"
     used: dict = {"source": "model" if out["used_model"] else "rules", "visual_guide": out["visual_guide"]}
     if blocked:
         used["guarded"] = blocked
+    if out.get("gap_enforced"):
+        used["information_gap_enforced"] = True
+    if out.get("fee_guarded"):
+        used["fee_explanation_enforced"] = True
     return {
         "reply": reply,
         "action": None,

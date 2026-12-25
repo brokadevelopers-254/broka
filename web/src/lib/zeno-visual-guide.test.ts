@@ -193,6 +193,29 @@ describe('guide_context proxy whitelist (assistantRequest)', () => {
 })
 
 describe('visual guide continuity helpers', () => {
+  it('redacts phone numbers, emails and contact links typed into item descriptions', () => {
+    const req = assistantRequest({
+      message: 'Hi',
+      guide_context: {
+        provider_id: 'kenya_escrow',
+        deal: { item_description: 'Router, call 0712 345 678 or brian@example.com', role: 'buyer' },
+      },
+    })!
+    const item = String(req.guide_context?.deal?.item_description ?? '')
+    expect(item).toContain('Router')
+    expect(item).not.toContain('0712')
+    expect(item).not.toContain('brian@example.com')
+    expect(JSON.stringify(req)).not.toContain('345678')
+
+    const built = buildVisualGuideContext({
+      providerId: 'kenyaescrow',
+      deal: { itemDescription: 'Laptop wa.me/254722333444 seller@test.co.ke' },
+    })!
+    expect(String(built.deal?.item_description)).toContain('Laptop')
+    expect(String(built.deal?.item_description)).not.toContain('wa.me')
+    expect(String(built.deal?.item_description)).not.toContain('seller@test.co.ke')
+  })
+
   it('carries the last server stage and transaction type over initial options', () => {
     const last = parseVisualGuide(vgPayload({ stage: 'transaction_details', stageIndex: 1, tx: 'service', assetId: 'ke_service_details', stageLabel: 'Transaction details' }).visual_guide)!
     const ctx = buildVisualGuideContext({

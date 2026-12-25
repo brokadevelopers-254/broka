@@ -163,6 +163,17 @@ class _Turn {
 /// context sent with later turns, where the photo itself is not.
 String _withPhotoNote(String text) => text.isEmpty ? '📷 Photo' : '📷 $text';
 
+/// Removes phone numbers, email addresses and contact URLs that may have been
+/// typed into a free-text item description before it is sent to Zeno's guide.
+String _redactGuideItemText(String raw) {
+  var s = raw
+      .replaceAll(RegExp(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'), ' ')
+      .replaceAll(RegExp(r'(?:https?://|www\.|wa\.me/)\S+', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'(?<!\d)(?:\+?254[\s-]?|0)[17](?:[\s-]?\d){8}(?!\d)|\b\d{9,12}\b'), ' ');
+  s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return s.length <= 220 ? s : s.substring(0, 220).trim();
+}
+
 // ── Language definitions ──────────────────────────────────────────────────────
 class _Lang {
   final String key;
@@ -388,16 +399,19 @@ class _ZenoScreenState extends State<ZenoScreen>
       'shown_asset_ids': List<String>.from(_shownVisualAssetIds),
     };
     if (deal != null) {
-      out['deal'] = {
-        'item_description': deal.itemDescription,
-        if (deal.agreedAmount != null) 'agreed_amount': deal.agreedAmount,
-        'currency': deal.currency,
-        if (deal.role != null) 'role': deal.role,
-        'counterparty_name': deal.counterpartyName,
-        if (deal.counterpartyId != null) 'counterparty_id': deal.counterpartyId,
-        if (deal.dealId != null) 'deal_id': deal.dealId,
-        if (deal.listingId != null) 'listing_id': deal.listingId,
+      // Privacy-aligned with web cleanGuideContext: only public hints needed
+      // to explain the provider's screen. Never counterparty names, ids,
+      // phone numbers, emails, deal/listing reference ids or contact links.
+      final item = _redactGuideItemText(deal.itemDescription);
+      final amt = deal.agreedAmount;
+      final cur = deal.currency.trim();
+      final dealMap = <String, dynamic>{
+        if (item.isNotEmpty) 'item_description': item,
+        if (cur.isNotEmpty) 'currency': cur.length <= 8 ? cur : cur.substring(0, 8),
+        if (deal.role == 'buyer' || deal.role == 'seller') 'role': deal.role,
+        if (amt != null && amt > 0 && amt < 1e12) 'agreed_amount': amt,
       };
+      if (dealMap.isNotEmpty) out['deal'] = dealMap;
     }
     return out;
   }
@@ -644,7 +658,8 @@ class _ZenoScreenState extends State<ZenoScreen>
   /// folding into the old one's budget and specs.
   Future<void> _restore() async {
     final initial = widget.initialQuery?.trim() ?? '';
-    final fresh = (_isBuying && initial.isNotEmpty) || widget.visualGuide != null;
+    final isVisualGuide = widget.visualGuide != null;
+    final fresh = _isBuying && initial.isNotEmpty;
     if (fresh) {
       // "Find me something similar" from a listing: the hunt starts
       // knowing what similar means, and which listing it came from.
@@ -657,6 +672,7 @@ class _ZenoScreenState extends State<ZenoScreen>
     if (_about != null && saved?.aboutListing != _about!.id) saved = null;
     if (!mounted) return;
     final epoch = _epoch;
+    final restoredSavedGuide = isVisualGuide && saved != null && !saved.isEmpty;
     setState(() {
       if (saved != null && !saved.isEmpty) {
         _applyStored(saved);
@@ -676,7 +692,10 @@ class _ZenoScreenState extends State<ZenoScreen>
     _scrollDown(animate: false);
     // Then the durable copy: the server wins ties, local-only turns are
     // kept and uploaded, and a failed sync keeps this local transcript.
-    if (!fresh) {
+    // The provider visual guide keeps its own structured local transcript
+    // (server text-only turns don't carry visual_guide payloads), so it is
+    // not overwritten by the general assistant's durable transcript.
+    if (!fresh && !isVisualGuide) {
       final merged = await ZenoChatStore.restoreFromServer(
         _serverMode,
         listingId: _serverListing,
@@ -698,7 +717,7 @@ class _ZenoScreenState extends State<ZenoScreen>
     // does one asked from elsewhere ("Let Zeno guide me" on the escrow
     // screen), which used to be dropped: only the Buying Agent and a
     // listing's questions were ever sent.
-    if (initial.isNotEmpty) _send(initial);
+    if (initial.isNotEmpty && !restoredSavedGuide) _send(initial);
     if (widget.startInVoice && !_isBuying) _openVoice();
   }
 
@@ -712,6 +731,9 @@ class _ZenoScreenState extends State<ZenoScreen>
           visualGuide: ZenoVisualGuide.fromJson(t.visualGuide),
         )));
     _shownVisualAssetIds.clear();
+    for (final id in saved.shownVisualAssetIds) {
+      if (!_shownVisualAssetIds.contains(id)) _shownVisualAssetIds.add(id);
+    }
     for (final t in _turns) {
       final vg = t.visualGuide;
       if (vg != null) {
@@ -774,6 +796,7 @@ class _ZenoScreenState extends State<ZenoScreen>
         lastVerdict: _lastVerdict,
         watching: _watching,
         aboutListing: _about?.id,
+        shownVisualAssetIds: List<String>.of(_shownVisualAssetIds),
         savedAt: DateTime.now(),
       ),
     );
@@ -815,11 +838,15 @@ class _ZenoScreenState extends State<ZenoScreen>
     await ZenoChatStore.clear(_storeMode);
     // "New chat" means new everywhere: the next open must greet instead of
     // resurrecting this transcript. Logout and reinstall deliberately skip
-    // this, so only an explicit reset clears the durable copy.
-    unawaited(ApiService.deleteAssistantConversation(
-      mode: _serverMode,
-      listingId: _serverListing,
-    ));
+    // this, so only an explicit reset clears the durable copy. A visual-guide
+    // room is local-only and shares the 'assistant' server mode name with the
+    // main assistant - never wipe that unrelated server conversation from here.
+    if (widget.visualGuide == null) {
+      unawaited(ApiService.deleteAssistantConversation(
+        mode: _serverMode,
+        listingId: _serverListing,
+      ));
+    }
     if (!mounted) return;
     setState(() {
       _turns.clear();
@@ -840,6 +867,8 @@ class _ZenoScreenState extends State<ZenoScreen>
       _typing = false;
       _voiceSaid = null;
       _voiceHeard = null;
+      _lastVisualGuide = null;
+      _shownVisualAssetIds.clear();
       _addWelcome();
     });
   }
@@ -971,7 +1000,7 @@ class _ZenoScreenState extends State<ZenoScreen>
       imageBase64: photo != null ? base64Encode(photo) : null,
       // Durable memory: the server stores this turn before answering and
       // its reply after, so a second device or a reinstall restores both.
-      conversationMode: _serverMode,
+      conversationMode: widget.visualGuide != null ? null : _serverMode,
       clientTurnId: turnId,
       guideContext: _visualGuideContext,
     );

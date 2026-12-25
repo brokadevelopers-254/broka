@@ -263,11 +263,23 @@ export function parseVisualGuide(raw: unknown): VisualGuide | null {
   }
 }
 
+/** Strip phone numbers, emails and contact links that a user may have typed
+ *  into an item description, matching backend clean_guide_context and Flutter
+ *  _visualGuideContext so no contact details reach the guide prompt. */
+export function redactGuideContactDetails(value: string): string {
+  return value
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
+    .replace(/(?:https?:\/\/|www\.|wa\.me\/)\S+/gi, ' ')
+    .replace(/(?<!\d)(?:\+?254[\s-]?|0)[17](?:[\s-]?\d){8}(?!\d)|\b\d{9,12}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function dealFields(raw: unknown): Record<string, string | number> | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const d = raw as Record<string, unknown>
   const deal: Record<string, string | number> = {}
-  const item = clean(d.item_description ?? d.item, 220)
+  const item = clean(redactGuideContactDetails(typeof (d.item_description ?? d.item) === 'string' ? String(d.item_description ?? d.item) : ''), 220)
   if (item) deal.item_description = item
   const currency = clean(d.currency, 8)
   if (currency) deal.currency = currency
@@ -326,7 +338,7 @@ export function buildVisualGuideContext(opts: {
   const shownIds = (opts.shownIds ?? []).filter((id) => VISUAL_ASSET_IDS.has(id)).slice(-16)
   const deal: Record<string, string | number> = {}
   if (opts.deal) {
-    const item = clean(opts.deal.itemDescription, 220)
+    const item = clean(redactGuideContactDetails(opts.deal.itemDescription ?? ''), 220)
     if (item) deal.item_description = item
     const cur = clean(opts.deal.currency, 8)
     if (cur) deal.currency = cur

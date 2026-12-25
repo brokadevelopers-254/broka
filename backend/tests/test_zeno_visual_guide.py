@@ -189,7 +189,7 @@ class TestVisualGuideTurns:
             "counterparty_id": "seller-1",
         }
         prompts = _model_script(monkeypatch, lambda p, i: {
-            "reply": "For your Airtel 4G router, name it clearly in Item / Service Name and mention Wi-Fi and the power adapter in Description so it matches what Arnold agreed to supply.",
+            "reply": "For your Airtel 4G router, name it clearly in Item / Service Name and mention Wi-Fi and the power adapter in Description so it matches what you and the seller agreed.",
             "action": {"type": "NONE"},
             "visual_asset_id": "ke_product_details",
             "transaction_type": "product",
@@ -199,8 +199,13 @@ class TestVisualGuideTurns:
         assert out["visual_guide"]["transaction_type"] == "product"
         assert out["visual_guide"]["stage"] == "transaction_details"
         prompt = prompts[0]
-        for fact in ("Airtel 4G router with power adapter", "4,800" if "4,800" in prompt else "4800", "Arnold", "buyer", "d-42"):
+        for fact in ("Airtel 4G router with power adapter", "4,800" if "4,800" in prompt else "4800", "buyer"):
             assert fact in prompt, fact
+        # Privacy alignment with web: counterparty identifiers and deal/listing
+        # reference ids never reach the model prompt.
+        for private in ("Arnold", "d-42", "seller-1"):
+            assert private not in prompt, private
+        assert out["visual_guide"]["deal_context_summary"]["counterparty_name"] is None
 
     async def test_service_question_uses_service_illustration_never_product(self, client, monkeypatch):
         headers = await _auth(client)
@@ -274,7 +279,7 @@ class TestVisualGuideTurns:
     async def test_payment_question_allows_demo_amounts_and_never_real_numbers_or_fee_fabrication(self, client, monkeypatch):
         headers = await _auth(client)
         _model_script(monkeypatch, {
-            "reply": "Price Seller Will Receive is KSh 2,500 while Price You'll Pay shows KSh 2,681 (labelled No M-Pesa Fees). These are demonstration figures, not a quote; the difference reflects the provider's service charge, and you must check the provider's own pricing page for the exact fee before paying. Never send M-Pesa directly to the seller's number.",
+            "reply": "Price Seller Will Receive is KSh 2,500 while Price You'll Pay shows KSh 2,681 (labelled No M-Pesa Fees). These are demonstration figures, not a live quote; the arithmetic difference is KSh 181, but the screenshot does not show what makes up that difference. Check the provider's own pricing page before paying.",
             "action": {"type": "NONE"},
             "visual_asset_id": "ke_payment_details",
             "transaction_type": None,
@@ -388,3 +393,273 @@ class TestVisualGuideTurns:
         })
         out = await _say(client, headers, "What exactly is Kenya Escrow?", ctx=_ctx())
         assert "visual_guide" not in out
+
+
+@pytest.mark.asyncio
+class TestUnsupportedProcedureEnforcement:
+    """Review fix 1: a successful model response can NEVER override an
+    information-gap topic for Kenya Escrow. Model outputs below deliberately
+    invent plausible-sounding provider steps without banned URLs/phones (so the
+    ordinary fraud guard alone would not necessarily stop all of them)."""
+
+    CASES = [
+        ("How do I know payment was confirmed?", "payment was confirmed",
+         "Kenya Escrow always shows a green badge called Funds Locked Plus within four seconds and issues a receipt code KE-99X."),
+        ("What happens when the deadline expires?", "grace period",
+         "When a Kenya Escrow deadline expires there is a 48-hour grace period and then automatic release of 80 percent."),
+        ("How do refunds and disputes work on Kenya Escrow?", "Dispute Resolution",
+         "Open Settings, tap Dispute Resolution on Kenya Escrow, upload three photos and an arbitrator decides in 24 hours."),
+        ("Will the seller be notified?", "blue bell icon",
+         "Kenya Escrow notifies every seller by SMS and WhatsApp in ten seconds and lights a blue bell icon."),
+        ("How do I confirm delivery?", "orange Verify Delivery",
+         "On Kenya Escrow tap the orange Verify Delivery button on the order page after entering a six digit release code."),
+        ("When are funds released?", "purple Release button",
+         "Funds are released on Kenya Escrow when the seller taps the purple Release button on the seller dashboard."),
+        ("How can I track my transaction?", "Track It dashboard",
+         "Open the Track It dashboard on Kenya Escrow and search your KE-ORDER reference to see live GPS courier dots."),
+        ("What happens after Review & Pay?", "countdown timer",
+         "After Review & Pay Kenya Escrow deducts KSh 250 and redirects to a confirmation page with a countdown timer."),
+    ]
+
+    @pytest.mark.parametrize("question,must_absent,model_reply", CASES)
+    async def test_adversarial_model_procedure_never_reaches_user(
+            self, client, monkeypatch, question, must_absent, model_reply):
+        headers = await _auth(client)
+        _model_script(monkeypatch, {
+            "reply": model_reply,
+            "action": {"type": "NONE"},
+            "visual_asset_id": "ke_payment_details",
+            "transaction_type": None,
+        })
+        out = await _say(client, headers, question, ctx=_ctx(stage="transaction_details", tx="product"))
+        assert must_absent not in out["reply"], out["reply"]
+        assert model_reply not in out["reply"]
+        assert "doesn't show" in out["reply"]
+        assert "General escrow concept only" in out["reply"]
+        assert "not a Kenya Escrow-specific procedure or promise" in out["reply"]
+        assert "kenyaescrow.com" in out["reply"]
+        assert out["source"] == "rules"
+        assert out.get("information_gap_enforced") is True
+        assert out["action"] is None
+        assert out["visual_guide"]["asset"] is None
+        # Unsupported procedure question does not drag the deal to another stage/type.
+        assert out["visual_guide"]["stage"] == "transaction_details"
+        assert out["visual_guide"]["transaction_type"] == "product"
+
+    async def test_continue_past_payment_with_adversarial_model_is_enforced(self, client, monkeypatch):
+        headers = await _auth(client)
+        _model_script(monkeypatch, {
+            "reply": "Next you tap Instant Payout Pro on Kenya Escrow and money lands immediately.",
+            "action": {"type": "NONE"}, "visual_asset_id": "ke_homepage", "transaction_type": None,
+        })
+        out = await _say(client, headers, "Continue", ctx=_ctx(stage="payment_details", shown=["ke_payment_details"]))
+        assert "Instant Payout Pro" not in out["reply"]
+        assert "not shown in these verified references" in out["reply"]
+        assert out["information_gap_enforced"] is True
+        assert out["visual_guide"]["asset"] is None
+
+
+@pytest.mark.asyncio
+class TestClassificationProtection:
+    """Review fix 2: established deal classification survives generic mentions
+    of provider services/fees and uninvited model asset picks."""
+
+    async def test_classify_tx_unit_cues(self):
+        from api.domains.zeno_assistant.visual_guides import engine as e
+        assert e.classify_tx("What services does Kenya Escrow offer?") is None
+        assert e.classify_tx("What are the service fees?") is None
+        assert e.classify_tx("Does customer service answer fee questions?") is None
+        assert e.classify_tx("What is the difference between a product and a service?") is None
+        assert e.classify_tx("Switch to service") == "service"
+        assert e.classify_tx("Show me the product example") == "product"
+        assert e.classify_tx("Change the transaction type") is None
+        assert e.classify_tx("I'm buying an Airtel router") == "product"
+        assert e.classify_tx("Logo design with two revisions") == "service"
+
+    @pytest.mark.parametrize("question", [
+        "What services does Kenya Escrow offer?",
+        "What are Kenya Escrow's service fees?",
+        "How much does their service charge?",
+        "Can customer service explain fees?",
+        "What is the difference between a product and a service?",
+    ])
+    async def test_product_user_asking_about_provider_services_or_fees_stays_product(
+            self, client, monkeypatch, question):
+        headers = await _auth(client)
+        # Model actively tries to pull the product user onto the service illustration.
+        _model_script(monkeypatch, {
+            "reply": "Kenya Escrow offers escrow services; check its pricing page for fee details.",
+            "action": {"type": "NONE"},
+            "visual_asset_id": "ke_service_details",
+            "transaction_type": "service",
+        })
+        out = await _say(
+            client, headers, question,
+            ctx=_ctx(stage="transaction_details", tx="product", shown=["ke_product_details"]),
+        )
+        assert out["visual_guide"]["transaction_type"] == "product", out
+        asset = out["visual_guide"]["asset"]
+        assert asset is None or asset["id"] == "ke_product_details"
+        assert out["visual_guide"]["stage"] == "transaction_details"
+
+    async def test_generic_services_question_without_established_type_not_flipped_by_model(
+            self, client, monkeypatch):
+        headers = await _auth(client)
+        _model_script(monkeypatch, {
+            "reply": "Kenya Escrow advertises escrow services on its homepage.",
+            "action": {"type": "NONE"},
+            "visual_asset_id": "ke_service_details",
+            "transaction_type": "service",
+        })
+        out = await _say(client, headers, "What services does Kenya Escrow offer?", ctx=_ctx())
+        assert out["visual_guide"]["transaction_type"] != "service"
+        assert out["visual_guide"]["asset"] is None or out["visual_guide"]["asset"]["id"] != "ke_service_details"
+
+    async def test_explicit_switch_and_meaningful_item_clue_still_switch(self, client, monkeypatch):
+        headers = await _auth(client)
+        _model_script(monkeypatch, {
+            "reply": "Here is that Details illustration explained.",
+            "action": {"type": "NONE"},
+            "visual_asset_id": "ke_product_details",  # model resists; explicit user cue wins
+            "transaction_type": "product",
+        })
+        explicit = await _say(client, headers, "Switch to service",
+                              ctx=_ctx(stage="transaction_details", tx="product", shown=["ke_product_details"]))
+        assert explicit["visual_guide"]["transaction_type"] == "service"
+        assert explicit["visual_guide"]["asset"]["id"] == "ke_service_details"
+        assert explicit["visual_guide"]["stage"] == "transaction_details"
+        assert explicit["visual_guide"]["stage_index"] == 1
+
+    @pytest.mark.parametrize("ambiguous", [
+        "Change the transaction type",
+        "Switch type",
+        "I can't decide whether my phone is like logo design — what type is my item?",
+    ])
+    async def test_genuinely_ambiguous_type_requests_clarify_without_switching(
+            self, client, monkeypatch, ambiguous):
+        headers = await _auth(client)
+        _model_script(monkeypatch, {
+            "reply": "Pick Service (Freelancing, ebooks...) right now.",
+            "action": {"type": "NONE"},
+            "visual_asset_id": "ke_service_details",
+            "transaction_type": "service",
+        })
+        out = await _say(client, headers, ambiguous,
+                         ctx=_ctx(stage="transaction_details", tx="product", shown=["ke_product_details"]))
+        assert "Pick Service (Freelancing" not in out["reply"]
+        assert "did you mean a **Product**" in out["reply"]
+        assert out["visual_guide"]["transaction_type"] == "product"
+        assert out["visual_guide"]["asset"] is None
+        assert out["visual_guide"]["stage"] == "transaction_details"
+        # Controls remain available so the user can navigate or tap through.
+        assert out["visual_guide"]["controls"]
+
+
+@pytest.mark.asyncio
+class TestPaymentFeeExplanations:
+    """Review fix 3: KSh 181 is arithmetic only; no invented fee structure."""
+
+    async def test_arithmetic_difference_without_structure_is_allowed(self, client, monkeypatch):
+        headers = await _auth(client)
+        _model_script(monkeypatch, {
+            "reply": "Price Seller Will Receive is KSh 2,500 and Price You'll Pay is KSh 2,681. The arithmetic difference is KSh 181, but this screen alone does not show what makes up that difference — check Kenya Escrow's current pricing page.",
+            "action": {"type": "NONE"}, "visual_asset_id": "ke_payment_details", "transaction_type": None,
+        })
+        out = await _say(client, headers, "Why is the buyer paying more than the seller receives?",
+                         ctx=_ctx(stage="payment_details"))
+        assert "2,500" in out["reply"] and "2,681" in out["reply"] and "181" in out["reply"]
+        assert "guarded" not in out
+        assert "fee_explanation_enforced" not in out
+
+    @pytest.mark.parametrize("bad_reply,forbidden", [
+        ("The KSh 181 difference is Kenya Escrow's 5.4% commission plus a KSh 46 fixed charge.", ["5.4%", "KSh 46"]),
+        ("The difference of KSh 181 is Kenya Escrow's service charge structure on this checkout.", ["service charge structure"]),
+        ("Kenya Escrow's fee structure for this band applies a 5.4% rate plus fixed charges.", ["5.4%"]),
+        ("Kenya Escrow's fee is 5.4% plus KSh 46, which is why you pay more.", ["5.4%", "KSh 46"]),
+    ])
+    async def test_unsupported_fee_structure_replaced_by_safe_payment_explanation(
+            self, client, monkeypatch, bad_reply, forbidden):
+        headers = await _auth(client)
+        _model_script(monkeypatch, {
+            "reply": bad_reply, "action": {"type": "NONE"},
+            "visual_asset_id": "ke_payment_details", "transaction_type": None,
+        })
+        out = await _say(client, headers, "What is the fee difference made up of?",
+                         ctx=_ctx(stage="payment_details"))
+        for f in forbidden:
+            assert f not in out["reply"], out["reply"]
+        assert "does not show what makes up that difference" in out["reply"]
+        assert "2,500" in out["reply"] and "2,681" in out["reply"] and "181" in out["reply"]
+        assert "fee_explanation_enforced" in out or "guarded" in out
+
+    async def test_guard_reply_fee_band_passes_general_but_blocked_in_payment_reference(self):
+        from api.domains.escrow_directory import catalogue
+        records = [r for r in catalogue.current_records() if r["id"] == "kenyaescrow"]
+        assert records, "Kenya Escrow seed record expected in catalogue"
+        claim = "Kenya Escrow's band is 5.4% plus KSh 46."
+        # Normal guard sees 5.4 and 46 as published catalogue figures...
+        general_text, general_problems = fraud_guidance.guard_reply(claim, records)
+        assert general_problems == [], (general_text, general_problems)
+        # ...but payment_reference refuses attributing a fee structure to the screenshot.
+        ref_text, ref_problems = fraud_guidance.guard_reply(claim, records, payment_reference=True)
+        assert ref_problems and "unsupported_fee_explanation" in ref_problems
+        assert ref_text == fraud_guidance.GUARD_FALLBACK
+
+    async def test_demo_amounts_still_blocked_outside_payment_reference(self, client, monkeypatch):
+        headers = await _auth(client)
+        _model_script(monkeypatch, {
+            "reply": "On Kenya Escrow pay KSh 2,500 plus KSh 2,681 and the fee difference is KSh 181.",
+            "action": {"type": "NONE"}, "visual_asset_id": "ke_homepage", "transaction_type": None,
+        })
+        out = await _say(client, headers, "Tell me the price figures", ctx=_ctx(stage="provider_intro"))
+        assert "guarded" in out
+        assert "2,681" not in out["reply"]
+
+
+@pytest.mark.asyncio
+class TestGuideContextPrivacyBackend:
+    """Review fix 6: backend whitelist matches web and strips embedded contacts."""
+
+    async def test_clean_guide_context_drops_identifiers_and_contact_details(self):
+        cleaned = visual_guides.clean_guide_context({
+            "provider_id": "kenyaescrow", "stage": "transaction_details", "transaction_type": "product",
+            "deal": {
+                "item_description": "Airtel 4G router - call 0712 345 678 or email amina@example.com",
+                "counterparty_name": "Arnold Otieno",
+                "counterparty": "Arnold Otieno",
+                "counterparty_id": "user-77",
+                "counterparty_phone": "+254712345678",
+                "counterparty_email": "arnold@example.com",
+                "deal_id": "deal-secret-9",
+                "listing_id": "listing-55",
+                "order_id": "order-11",
+                "role": "buyer",
+                "currency": "KES",
+                "agreed_amount": 4800,
+            },
+        })
+        deal = cleaned["deal"]
+        assert deal["item"] == "Airtel 4G router - call or email"
+        assert deal["role"] == "buyer" and deal["currency"] == "KES" and deal["amount"] == 4800.0
+        blob = json.dumps(cleaned)
+        for private in ("Arnold", "0712", "712345678", "amina@", "arnold@", "deal-secret-9", "listing-55", "order-11", "user-77"):
+            assert private not in blob
+
+    async def test_prompt_never_receives_counterparty_or_embedded_contacts(self, client, monkeypatch):
+        headers = await _auth(client)
+        prompts = _model_script(monkeypatch, {
+            "reply": "Use a clear item name and list the included adapter in Description.",
+            "action": {"type": "NONE"}, "visual_asset_id": "ke_product_details", "transaction_type": "product",
+        })
+        deal = {
+            "item_description": "Airtel 4G router, contact brian@example.com or 0722334455",
+            "counterparty_name": "Brian Secret",
+            "counterparty_id": "counter-99",
+            "deal_id": "deal-xyz-99",
+            "role": "buyer", "currency": "KES", "agreed_amount": 4800,
+        }
+        out = await _say(client, headers, "How should I fill the details?", ctx=_ctx(deal=deal))
+        assert "Airtel 4G router" in prompts[0]
+        for private in ("Brian Secret", "brian@example.com", "0722334455", "counter-99", "deal-xyz-99"):
+            assert private not in prompts[0]
+            assert private not in out["reply"]

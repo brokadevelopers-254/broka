@@ -105,17 +105,35 @@ class ZenoVisualCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: const Color(0xFFFFC857).withOpacity(0.3)),
                 ),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Icon(Icons.info_outline_rounded, size: 15, color: Color(0xFFFFC857)),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      asset.warnings.first,
-                      key: const Key('visual-card-warning'),
-                      style: const TextStyle(color: Color(0xFFF3D9A4), fontSize: 11.5, height: 1.38),
-                    ),
-                  ),
-                ]),
+                // Render EVERY warning supplied by the trusted provider
+                // manifest (web parity: all warnings, never just the first).
+                // Column of wrapping Rows keeps small Android screens safe.
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < asset.warnings.length; i++)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: i < asset.warnings.length - 1 ? 6 : 0),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(Icons.info_outline_rounded, size: 14, color: Color(0xFFFFC857)),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              asset.warnings[i],
+                              key: i == 0
+                                  ? const Key('visual-card-warning')
+                                  : ValueKey('visual-card-warning-$i'),
+                              style: const TextStyle(color: Color(0xFFF3D9A4), fontSize: 11.5, height: 1.38),
+                            ),
+                          ),
+                        ]),
+                      ),
+                  ],
+                ),
               ),
             ],
           ] else ...[

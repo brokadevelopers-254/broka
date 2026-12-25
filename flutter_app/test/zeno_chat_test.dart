@@ -122,6 +122,54 @@ void main() {
     expect((history.last as Map)['content'], 'turn 119');
   });
 
+
+  test('visual guide turns survive ZenoConversation JSON and SharedPreferences round-trip', () async {
+    final vg = <String, dynamic>{
+      'provider_id': 'kenya_escrow',
+      'provider_name': 'Kenya Escrow',
+      'website': 'https://kenyaescrow.com',
+      'stage': 'transaction_details',
+      'stage_index': 1,
+      'stage_count': 3,
+      'stage_label': 'Transaction details',
+      'transaction_type': 'service',
+      'controls': [
+        {'id': 'back', 'label': 'Back', 'message': 'Back'},
+        {'id': 'continue', 'label': 'Continue', 'message': 'Continue'},
+      ],
+      'asset': {
+        'id': 'ke_service_details',
+        'url': 'https://media.broka.co.ke/img/escrow_guides/03-service-details-logo-design.webp',
+        'title': 'Service details', 'caption': 'c', 'purpose': 'p',
+        'stage': 'transaction_details', 'transaction_type': 'service',
+        'width': 1000, 'height': 1500,
+        'look_for': ['a', 'b'], 'next_action': 'n',
+        'warnings': ['w1', 'w2'],
+      },
+    };
+    await ZenoChatStore.save('escrow_guide_kenya_escrow', ZenoConversation(
+      turns: [
+        const ZenoStoredTurn(role: 'user', content: 'Logo design'),
+        ZenoStoredTurn(role: 'broker', content: 'Service card reply', visualGuide: vg),
+      ],
+      history: const [],
+      shownVisualAssetIds: const ['ke_service_details'],
+      savedAt: DateTime.now(),
+    ));
+    final restored = await ZenoChatStore.load('escrow_guide_kenya_escrow');
+    expect(restored, isNotNull);
+    expect(restored!.turns[1].visualGuide, isNotNull);
+    final vgBack = restored.turns[1].visualGuide!;
+    expect(vgBack['provider_id'], 'kenya_escrow');
+    expect(vgBack['stage'], 'transaction_details');
+    expect(vgBack['transaction_type'], 'service');
+    expect((vgBack['asset'] as Map)['id'], 'ke_service_details');
+    expect(((vgBack['asset'] as Map)['warnings'] as List).length, 2);
+    expect(restored.shownVisualAssetIds, ['ke_service_details']);
+    // Missing visual_guide on ordinary turns still restores as null.
+    expect(restored.turns.first.visualGuide, isNull);
+  });
+
   testWidgets('New chat starts over and forgets the old one', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: ZenoScreen()));
     await _settle(tester);
