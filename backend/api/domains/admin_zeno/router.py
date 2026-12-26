@@ -17,7 +17,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.core.permissions import Permission, require_permission
+from api.core.permissions import Permission, require_any_permission, require_permission
 from api.core.rate_limit import admin_zeno_limiter
 from api.database import User, get_db
 from api.domains.admin_zeno import briefing_service, conversation_service
@@ -77,7 +77,7 @@ def _summary(row, turn_count: int = 0) -> ConversationSummary:
 
 @router.get("/status", response_model=StatusResponse)
 async def zeno_status(
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.USE_ADMIN_ZENO, Permission.ADMIN_SUMMARY)),
     _enabled: None = Depends(require_enabled),
     db: AsyncSession = Depends(get_db),
 ) -> StatusResponse:
@@ -98,7 +98,7 @@ async def zeno_status(
 @router.get("/briefing", response_model=BriefingResponse)
 async def zeno_briefing(
     window_days: int = Query(default=7, ge=1, le=30),
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.USE_ADMIN_ZENO, Permission.ADMIN_SUMMARY)),
     _enabled: None = Depends(require_enabled),
     db: AsyncSession = Depends(get_db),
 ) -> BriefingResponse:
@@ -109,7 +109,7 @@ async def zeno_briefing(
 @router.post("/chat", response_model=ChatResponse)
 async def zeno_chat(
     body: ChatRequest,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.USE_ADMIN_ZENO, Permission.ADMIN_SUMMARY)),
     _enabled: None = Depends(require_enabled),
     db: AsyncSession = Depends(get_db),
 ) -> ChatResponse:
@@ -164,7 +164,7 @@ async def zeno_chat(
 async def list_conversations(
     limit: int = Query(default=20, ge=1, le=50),
     offset: int = Query(default=0, ge=0, le=10000),
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.USE_ADMIN_ZENO, Permission.ADMIN_SUMMARY)),
     _enabled: None = Depends(require_enabled),
     db: AsyncSession = Depends(get_db),
 ) -> ConversationList:
@@ -185,7 +185,7 @@ async def get_conversation(
     conversation_id: str,
     limit: int = Query(default=40, ge=1, le=40),
     offset: int = Query(default=0, ge=0, le=10000),
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.USE_ADMIN_ZENO, Permission.ADMIN_SUMMARY)),
     _enabled: None = Depends(require_enabled),
     db: AsyncSession = Depends(get_db),
 ) -> ConversationDetail:
@@ -234,7 +234,7 @@ def _turn_evidence(turn) -> list:
 @router.delete("/conversations/{conversation_id}")
 async def delete_conversation(
     conversation_id: str,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.USE_ADMIN_ZENO, Permission.ADMIN_SUMMARY)),
     _enabled: None = Depends(require_enabled),
     db: AsyncSession = Depends(get_db),
 ) -> dict:

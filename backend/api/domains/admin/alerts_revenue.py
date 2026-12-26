@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.audit import record_audit
 from api.core.client_ip import client_ip_or_none
-from api.core.permissions import Permission, require_permission
+from api.core.permissions import Permission, require_any_permission, require_permission
 from api.database import Deal, Dispute, DisputeStatus, Listing, User, get_db
 from api.domains.admin.router import (
     _deal_item,
@@ -260,7 +260,7 @@ async def admin_revenue(
     from_: Optional[str] = Query(None, alias="from"),
     to: Optional[str] = Query(None),
     bucket: str = Query("day"),
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.VIEW_FINANCIAL_RECORDS)),
     db: AsyncSession = Depends(get_db),
 ):
     """BROKA income vs platform costs. Reads finance permission; never
@@ -321,7 +321,7 @@ def _listing_item(listing: Listing) -> dict:
 @router.get("/listings/{listing_id}")
 async def admin_listing_detail(
     listing_id: str,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_LISTINGS, Permission.MODERATE_LISTINGS)),
     db: AsyncSession = Depends(get_db),
 ):
     listing = (
@@ -380,7 +380,7 @@ async def admin_dispute_detail(
 @router.get("/stores/{store_id}")
 async def admin_store_detail(
     store_id: str,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_STORES, Permission.MANAGE_STORES)),
     db: AsyncSession = Depends(get_db),
 ):
     store = (

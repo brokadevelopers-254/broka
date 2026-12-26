@@ -61,6 +61,13 @@ class ServiceCommunication(Base):
     completed_at = Column(DateTime, nullable=True)
     cancelled_at = Column(DateTime, nullable=True)
     expires_at = Column(DateTime, nullable=True, index=True)
+    # Delivery campaign settlement is SEPARATE from operational incident
+    # resolution: worker recipient settlement stamps delivery_settled_at only;
+    # incidents become incident_resolved_* only via explicit admin action.
+    delivery_settled_at = Column(DateTime, nullable=True)
+    incident_resolved_at = Column(DateTime, nullable=True)
+    incident_resolved_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    incident_resolution_note = Column(Text, nullable=True)
 
     # Scoped, hashed client idempotency key. The unique index makes two
     # concurrent publish requests converge even when Redis is unavailable.

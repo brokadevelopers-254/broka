@@ -11,6 +11,7 @@ from alembic import context
 # Import all models so Alembic autogenerate detects them
 from api.database import Base
 import api.database  # noqa — registers legacy models on Base
+import api.models.admin_governance  # noqa — registers admin RBAC/MFA/approval/idempotency models
 
 config = context.config
 

@@ -61,7 +61,8 @@ async def _admin_headers() -> dict:
         db.add(user)
         await db.commit()
         await db.refresh(user)
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 async def _ai_rows() -> list:

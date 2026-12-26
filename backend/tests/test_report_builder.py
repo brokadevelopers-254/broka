@@ -72,8 +72,9 @@ async def client():
         yield c
 
 
-def _h(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _h(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 def _user(uid: str, at: datetime, *, admin: bool = False, email=None, seller: bool = False) -> User:
@@ -331,7 +332,7 @@ class TestBuild:
 @pytest.mark.asyncio
 class TestRoutes:
     async def test_catalog_lists_metrics_and_admin_recipients_only(self, client):
-        r = await client.get("/admin/report-builder/catalog", headers=_h("rb-admin"))
+        r = await client.get("/admin/report-builder/catalog", headers=await _h("rb-admin"))
         assert r.status_code == 200, r.text
         body = r.json()
         assert [c["key"] for c in body["categories"]] == list(rb.CATEGORY_KEYS)
@@ -342,12 +343,12 @@ class TestRoutes:
         assert "Electronics" in body["filter_options"]["category"]
 
     async def test_buyers_cannot_build_reports(self, client):
-        assert (await client.get("/admin/report-builder/catalog", headers=_h("rb-b1"))).status_code == 403
+        assert (await client.get("/admin/report-builder/catalog", headers=await _h("rb-b1"))).status_code == 403
         assert (await client.post("/admin/report-builder/preview", json=WEEK_SPEC,
-                                  headers=_h("rb-b1"))).status_code == 403
+                                  headers=await _h("rb-b1"))).status_code == 403
 
     async def test_preview_is_not_stored(self, client):
-        r = await client.post("/admin/report-builder/preview", json=WEEK_SPEC, headers=_h("rb-admin"))
+        r = await client.post("/admin/report-builder/preview", json=WEEK_SPEC, headers=await _h("rb-admin"))
         assert r.status_code == 200, r.text
         assert r.json()["stored"] is False and r.json()["id"] is None
         async with AsyncSessionLocal() as db:
@@ -356,36 +357,36 @@ class TestRoutes:
     async def test_preview_refuses_a_bad_spec(self, client):
         for body in ({**WEEK_SPEC, "metrics": ["searches"]}, {**WEEK_SPEC, "date_to": "2025-02-01"},
                      {**WEEK_SPEC, "extra": 1}, {**WEEK_SPEC, "date_from": "2099-01-01", "date_to": "2099-01-02"}):
-            r = await client.post("/admin/report-builder/preview", json=body, headers=_h("rb-admin"))
+            r = await client.post("/admin/report-builder/preview", json=body, headers=await _h("rb-admin"))
             assert r.status_code == 422, body
 
     async def test_runs_are_stored_regenerated_alongside_and_audited(self, client):
-        r = await client.post("/admin/report-builder/runs", json={"spec": WEEK_SPEC}, headers=_h("rb-admin"))
+        r = await client.post("/admin/report-builder/runs", json={"spec": WEEK_SPEC}, headers=await _h("rb-admin"))
         assert r.status_code == 200, r.text
         first = r.json()
         assert first["trigger"] == "manual" and first["generated_by"] == "rb-admin"
         assert first["period_start"] == "2025-03-01T00:00:00Z" and first["status"] == "ready"
         assert first["measured"] < first["metrics"]
-        detail = (await client.get(f"/admin/report-builder/runs/{first['id']}", headers=_h("rb-admin"))).json()
+        detail = (await client.get(f"/admin/report-builder/runs/{first['id']}", headers=await _h("rb-admin"))).json()
         assert detail["payload"]["kpis"] == first["payload"]["kpis"]
         assert detail["spec"]["title"] == "Weekly business review"
 
-        again = await client.post(f"/admin/report-builder/runs/{first['id']}/regenerate", headers=_h("rb-admin"))
+        again = await client.post(f"/admin/report-builder/runs/{first['id']}/regenerate", headers=await _h("rb-admin"))
         assert again.status_code == 200, again.text
         second = again.json()
         assert second["id"] != first["id"] and second["regenerated_from"] == first["id"]
         assert second["trigger"] == "regenerate" and second["period_end"] == first["period_end"]
-        listing = (await client.get("/admin/report-builder/runs", headers=_h("rb-admin"))).json()
+        listing = (await client.get("/admin/report-builder/runs", headers=await _h("rb-admin"))).json()
         assert listing["total"] == 2
         async with AsyncSessionLocal() as db:
             actions = {a for (a,) in (await db.execute(
                 select(AuditLog.action).where(AuditLog.resource_type == "report_run"))).all()}
         assert {"report_run_generated", "report_run_regenerated"} <= actions
-        assert (await client.get("/admin/report-builder/runs/nope", headers=_h("rb-admin"))).status_code == 404
+        assert (await client.get("/admin/report-builder/runs/nope", headers=await _h("rb-admin"))).status_code == 404
 
     async def test_a_run_downloads_as_a_pdf(self, client):
-        run = (await client.post("/admin/report-builder/runs", json={"spec": WEEK_SPEC}, headers=_h("rb-admin"))).json()
-        r = await client.get(f"/admin/report-builder/runs/{run['id']}/pdf", headers=_h("rb-admin"))
+        run = (await client.post("/admin/report-builder/runs", json={"spec": WEEK_SPEC}, headers=await _h("rb-admin"))).json()
+        r = await client.get(f"/admin/report-builder/runs/{run['id']}/pdf", headers=await _h("rb-admin"))
         assert r.status_code == 200
         assert r.headers["content-type"] == "application/pdf"
         assert r.content.startswith(b"%PDF-")
@@ -394,23 +395,23 @@ class TestRoutes:
     async def test_saved_reports_with_schedules(self, client):
         base = {"name": "Monday review", "spec": {**WEEK_SPEC, "date_from": None, "date_to": None}}
         missing_day = await client.post("/admin/report-builder/definitions",
-                                        json={**base, "schedule": "weekly"}, headers=_h("rb-admin"))
+                                        json={**base, "schedule": "weekly"}, headers=await _h("rb-admin"))
         assert missing_day.status_code == 422
         outsider = await client.post("/admin/report-builder/definitions",
                                      json={**base, "schedule": "weekly", "schedule_weekday": 0, "recipients": ["rb-b1"]},
-                                     headers=_h("rb-admin"))
+                                     headers=await _h("rb-admin"))
         assert outsider.status_code == 422
         no_email = await client.post("/admin/report-builder/definitions",
                                      json={**base, "schedule": "weekly", "schedule_weekday": 0,
-                                           "recipients": ["rb-admin3"]}, headers=_h("rb-admin"))
+                                           "recipients": ["rb-admin3"]}, headers=await _h("rb-admin"))
         assert no_email.status_code == 422
         unscheduled_without_dates = await client.post("/admin/report-builder/definitions", json=base,
-                                                      headers=_h("rb-admin"))
+                                                      headers=await _h("rb-admin"))
         assert unscheduled_without_dates.status_code == 422
 
         r = await client.post("/admin/report-builder/definitions",
                               json={**base, "schedule": "weekly", "schedule_weekday": 0, "schedule_hour_utc": 5,
-                                    "recipients": ["rb-admin", "rb-admin2"]}, headers=_h("rb-admin"))
+                                    "recipients": ["rb-admin", "rb-admin2"]}, headers=await _h("rb-admin"))
         assert r.status_code == 200, r.text
         saved = r.json()
         assert saved["version"] == 1 and saved["next_run_at"].endswith("T05:00:00Z")
@@ -418,26 +419,26 @@ class TestRoutes:
         assert saved["recipients"] == ["rb-admin", "rb-admin2"]
 
         stale = await client.patch(f"/admin/report-builder/definitions/{saved['id']}",
-                                   json={"expected_version": 9, "enabled": False}, headers=_h("rb-admin"))
+                                   json={"expected_version": 9, "enabled": False}, headers=await _h("rb-admin"))
         assert stale.status_code == 409
         paused = await client.patch(f"/admin/report-builder/definitions/{saved['id']}",
-                                    json={"expected_version": 1, "enabled": False}, headers=_h("rb-admin"))
+                                    json={"expected_version": 1, "enabled": False}, headers=await _h("rb-admin"))
         assert paused.status_code == 200 and paused.json()["version"] == 2 and paused.json()["next_run_at"] is None
 
-        ran = await client.post(f"/admin/report-builder/definitions/{saved['id']}/run", headers=_h("rb-admin"))
+        ran = await client.post(f"/admin/report-builder/definitions/{saved['id']}/run", headers=await _h("rb-admin"))
         assert ran.status_code == 200, ran.text
         assert ran.json()["definition_id"] == saved["id"] and ran.json()["trigger"] == "manual"
         listing = (await client.get(f"/admin/report-builder/runs?definition_id={saved['id']}",
-                                    headers=_h("rb-admin"))).json()
+                                    headers=await _h("rb-admin"))).json()
         assert listing["total"] == 1
 
-        gone = await client.post(f"/admin/report-builder/definitions/{saved['id']}/delete", headers=_h("rb-admin"))
+        gone = await client.post(f"/admin/report-builder/definitions/{saved['id']}/delete", headers=await _h("rb-admin"))
         assert gone.status_code == 200
         names = [d["id"] for d in (await client.get("/admin/report-builder/definitions",
-                                                     headers=_h("rb-admin"))).json()["items"]]
+                                                     headers=await _h("rb-admin"))).json()["items"]]
         assert saved["id"] not in names
         after = await client.patch(f"/admin/report-builder/definitions/{saved['id']}",
-                                   json={"expected_version": 3, "enabled": True}, headers=_h("rb-admin"))
+                                   json={"expected_version": 3, "enabled": True}, headers=await _h("rb-admin"))
         assert after.status_code == 404
 
 

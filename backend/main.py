@@ -154,6 +154,17 @@ async def lifespan(app: FastAPI):
     validate_secret_key()   # fail fast if SECRET_KEY == default in production
     validate_startup()      # SQLite-in-prod guard + warn about missing Redis/Sentry
     await init_db()
+    from api.database import AsyncSessionLocal
+    try:
+        # Idempotent RBAC catalogue + one-time legacy admin backfill (marker
+        # guarded). Safe to run in lifespan for deployments where API boots
+        # with AUTO_MIGRATE_SCHEMA; permissions still fail closed if empty.
+        from api.core.admin_roles import ensure_rbac_seeded
+        async with AsyncSessionLocal() as _gov_db:
+            await ensure_rbac_seeded(_gov_db, run_legacy_backfill=True)
+            await _gov_db.commit()
+    except Exception as _gov_exc:
+        logging.getLogger(__name__).warning("[startup] RBAC seed check deferred: %s", type(_gov_exc).__name__)
     try:
         # What this process may hold of the database, in the log once.
         from api.database import log_pool_config
@@ -205,6 +216,15 @@ app = FastAPI(
 # CORS failure instead of the 403.
 from api.core.account_status import AccountStatusMiddleware  # noqa: E402
 app.add_middleware(AccountStatusMiddleware)
+
+# ── Administrator security guard ──────────────────────────────────────────────
+# Enforces on EVERY /admin/* HTTP request (pure ASGI, independent of router
+# dependencies): valid admin account, live server-side session (sid claim),
+# idle-timeout expiry, mandatory TOTP enrollment + verification on all routes
+# except /admin/auth/* (enrollment, challenge, re-auth). Inside CORS and
+# observability so refusals carry CORS headers and request IDs.
+from api.core.admin_security import AdminSecurityMiddleware  # noqa: E402
+app.add_middleware(AdminSecurityMiddleware)
 
 # ── Guest buyers ──────────────────────────────────────────────────────────────
 # A guest's access token reaches only the routes in api/core/guest_scope.py
@@ -355,6 +375,14 @@ app.include_router(reviews_router,    prefix="/reviews",    tags=["Reviews v3"])
 # negotiate.router, so they're unaffected by this ordering either way.
 app.include_router(negotiate.router,  prefix="/negotiate",  tags=["Negotiate (legacy)"])
 app.include_router(ai_broker_router,  prefix="/negotiate",  tags=["AI Broker v3"])
+from api.domains.admin_governance.router import (
+    auth_router as admin_auth_security_router,
+    gov_router as admin_governance_router,
+)
+app.include_router(admin_auth_security_router, prefix="/admin/auth", tags=["Admin - Security & MFA"])
+app.include_router(admin_governance_router, prefix="/admin/governance", tags=["Admin - Governance"])
+from api.domains.admin_marketplace.router import router as admin_marketplace_router
+app.include_router(admin_marketplace_router, prefix="/admin/marketplace", tags=["Admin - Marketplace"])
 app.include_router(admin_router,      prefix="/admin",      tags=["Admin v3"])
 app.include_router(escrow_directory_admin_router, prefix="/admin/escrow-providers",
                    tags=["Admin - Escrow Providers"])
@@ -390,6 +418,8 @@ app.include_router(admin_zeno_router, prefix="/admin/zeno", tags=["Admin - Zeno 
 # The Intelligence Assistant: read-only answers from the verified analytics (api/core/assistant.py).
 from api.domains.admin.assistant import router as admin_assistant_router
 app.include_router(admin_assistant_router, prefix="/admin/assistant", tags=["Admin - Assistant"])
+from api.domains.admin.search import router as admin_search_router
+app.include_router(admin_search_router, prefix="/admin", tags=["Admin - Search"])
 # Production cost tracking. Mounted at /admin/revenue/costs, a more specific
 # prefix than /admin/revenue, whose handler lives in alerts_revenue.py above.
 app.include_router(

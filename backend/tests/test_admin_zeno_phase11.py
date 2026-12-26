@@ -111,11 +111,15 @@ async def actors():
     async with AsyncSessionLocal() as db:
         db.add_all([admin, other])
         await db.commit()
-        return {"admin": admin, "other": other}
+    from api.core.permissions import SUPER_ADMIN_PERMISSIONS, attach_effective_permissions
+    for _u in (admin, other):
+        attach_effective_permissions(_u, SUPER_ADMIN_PERMISSIONS)
+    return {"admin": admin, "other": other}
 
 
-def _h(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _h(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 # ── A gateway that records the exact prompts it is given ─────────────────────
@@ -439,7 +443,7 @@ async def test_serialized_prompts_contain_no_identifying_records(
                         AdminZenoOrchestrator(gateway=gateway,
                                               registry=default_registry()))
     try:
-        r = await client.post("/admin/zeno/chat", headers=_h(actors["admin"].id),
+        r = await client.post("/admin/zeno/chat", headers=await _h(actors["admin"].id),
                               json={"message": "How are sellers performing?"})
     finally:
         monkeypatch.setattr(orch, "_orchestrator", None)
@@ -588,7 +592,7 @@ async def test_wrong_synthesis_falls_back_to_verified_evidence(client, actors, m
                         AdminZenoOrchestrator(gateway=gateway,
                                               registry=default_registry()))
     try:
-        r = await client.post("/admin/zeno/chat", headers=_h(actors["admin"].id),
+        r = await client.post("/admin/zeno/chat", headers=await _h(actors["admin"].id),
                               json={"message": "How are integrations?"})
     finally:
         monkeypatch.setattr(orch, "_orchestrator", None)
@@ -838,12 +842,12 @@ async def test_expired_conversation_is_invisible_immediately(actors):
 async def test_expired_conversation_endpoints_behave_as_if_missing(client, actors):
     cid = await _expired_conversation(actors["admin"].id)
     r = await client.get(f"/admin/zeno/conversations/{cid}",
-                         headers=_h(actors["admin"].id))
+                         headers=await _h(actors["admin"].id))
     assert r.status_code == 404
     r2 = await client.delete(f"/admin/zeno/conversations/{cid}",
-                             headers=_h(actors["other"].id))
+                             headers=await _h(actors["other"].id))
     assert r2.status_code == 404
-    r3 = await client.post("/admin/zeno/chat", headers=_h(actors["admin"].id),
+    r3 = await client.post("/admin/zeno/chat", headers=await _h(actors["admin"].id),
                            json={"message": "Continue", "conversation_id": cid})
     assert r3.status_code == 404
 
@@ -1705,7 +1709,7 @@ async def test_chat_endpoint_refuses_a_question_that_cannot_be_made_safe(client,
     )
     r = await client.post(
         "/admin/zeno/chat",
-        headers=_h(actors["admin"].id),
+        headers=await _h(actors["admin"].id),
         json={"message": f"{PHONE_KE} {EMAIL}"},
     )
     assert r.status_code == 503, r.text

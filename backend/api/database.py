@@ -897,6 +897,20 @@ class Listing(Base):
     # product record). seller_id above is untouched and remains the actual
     # owner/negotiation counterparty regardless of store_id.
     store_id      = Column(String, ForeignKey("stores.id"), nullable=True, index=True)
+    # Administrative moderation (Phase 2). Kept off `status` on purpose:
+    # status is the seller's lifecycle (active/pending/completed/cancelled),
+    # while these are BROKA's visibility controls. Public list reads honour
+    # them in listings/paid.live_clause(); the seller still sees their own
+    # listing so they can be told why buyers cannot.
+    admin_hidden          = Column(Boolean, nullable=False, default=False, server_default="false")
+    admin_hidden_at       = Column(DateTime, nullable=True)
+    admin_hidden_by       = Column(String(64), nullable=True)
+    admin_hidden_reason   = Column(String(500), nullable=True)
+    # Temporary restriction: hidden while this is in the future, then
+    # automatically visible again (admin_marketplace.sync_state).
+    restricted_until      = Column(DateTime, nullable=True, index=True)
+    restriction_reason    = Column(String(500), nullable=True)
+    moderation_version    = Column(Integer, nullable=False, default=1, server_default="1")
     created_at    = Column(DateTime, default=datetime.utcnow, index=True)
     # The X-Idempotency-Key of the request that created it (the app sends
     # one per draft). Unique per seller, so a create that is sent again -
@@ -2011,7 +2025,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 31
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2124,6 +2138,15 @@ SCHEMA_REVISIONS = (
     # read these columns on every chat view, so a replica must not serve
     # against a database that has not added them yet.
     (29, "store_order_payment_deadlines"),
+    # Administrator governance: persistent RBAC roles/direct permissions,
+    # TOTP MFA profiles, two-person approvals, DB-backed idempotency keys,
+    # server-owned security policy settings, session MFA/reauth timestamps
+    # and append-only audit protection.
+    (30, "admin_governance_rbac_mfa_approvals_idempotency"),
+    # Marketplace administration: store-level moderation separate from
+    # account status, listing visibility/restrictions, editorial featured
+    # placements and cross-store order investigation records.
+    (31, "admin_marketplace_stores_listings_orders"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2152,6 +2175,40 @@ CRITICAL_SCHEMA = {
     "subscription_payments": {"id", "user_id", "status", "active_intent"},
     "listing_payments": {"id", "listing_id", "status", "active_intent"},
     "store_payments": {"id", "store_id", "status", "active_intent"},
+    "admin_roles": {"id", "slug", "is_active"},
+    "admin_role_permissions": {"id", "role_id", "permission"},
+    "admin_user_roles": {"id", "user_id", "role_id"},
+    "admin_user_permissions": {"id", "user_id", "permission"},
+    "admin_security_profiles": {"user_id", "mfa_enabled", "totp_secret_enc", "last_totp_counter"},
+    "admin_approval_requests": {
+        "id", "action_type", "status", "requested_by_id", "decided_by_id",
+        "payload_json", "payload_hash", "previous_state_json", "resulting_state_json",
+    },
+    "admin_idempotency_records": {
+        "id", "scope", "actor_id", "key_hash", "request_hash", "status", "response_json",
+    },
+    "admin_security_settings": {
+        "id", "idle_timeout_seconds", "reauth_window_seconds", "session_mfa_max_age_seconds",
+        "two_person_broadcast_threshold", "approval_ttl_seconds",
+    },
+    "admin_governance_meta": {"key", "value"},
+    "user_sessions": {
+        "id", "user_id", "started_at", "last_active_at", "ended_at", "end_reason",
+        "mfa_verified_at", "reauthenticated_at",
+    },
+    "service_communications": {
+        "id", "status", "communication_type", "delivery_settled_at",
+        "incident_resolved_at", "incident_resolved_by",
+    },
+    # Marketplace moderation (rev 31): buyer-facing store/listing queries and
+    # order investigations read these on every request.
+    "stores": {"id", "admin_status", "admin_orders_paused", "moderation_version"},
+    "listings": {"id", "admin_hidden", "restricted_until", "moderation_version"},
+    "store_moderation_events": {"id", "store_id", "action", "reason", "version"},
+    "listing_moderation_events": {"id", "listing_id", "action", "reason", "version"},
+    "featured_placements": {"id", "listing_id", "starts_at", "expires_at", "status"},
+    "store_order_investigations": {"id", "order_id", "state", "flagged", "version"},
+    "store_order_investigation_notes": {"id", "order_id", "kind", "reason", "actor_id"},
 }
 
 # Named indexes that enforce money-safety invariants. A column can exist
@@ -2463,7 +2520,17 @@ async def _init_db_impl():
         ("api.models.admin_notification", ("AdminNotificationSender", "AdminNotificationBroadcast")),
         ("api.models.admin_report", ("AdminReport",)),
         ("api.models.user_activity", ("UserSession", "UserActivityDay", "ActivitySample")),
+        ("api.models.admin_governance", (
+            "AdminRole", "AdminRolePermission", "AdminUserRole",
+            "AdminUserPermission", "AdminSecurityProfile", "AdminApprovalRequest",
+            "AdminIdempotencyRecord", "AdminSecuritySetting", "AdminGovernanceMeta",
+        )),
         ("api.models.account_moderation", ("AccountModerationEvent",)),
+        ("api.models.admin_preferences", ("AdminUserPreference",)),
+        ("api.models.marketplace_admin", (
+            "StoreModerationEvent", "ListingModerationEvent", "FeaturedPlacement",
+            "StoreOrderInvestigation", "StoreOrderInvestigationNote",
+        )),
         ("api.models.ops_sample", ("OpsSample",)),
         ("api.models.report_builder", ("ReportDefinition", "ReportRun")),
         ("api.models.escrow_provider", ("EscrowProviderRow", "EscrowProviderRevision")),
@@ -2915,6 +2982,39 @@ async def _init_db_impl():
             "lat = ROUND(CAST(lat AS NUMERIC), 2), lng = ROUND(CAST(lng AS NUMERIC), 2) "
             "WHERE lat <> ROUND(CAST(lat AS NUMERIC), 2) "
             "OR lng <> ROUND(CAST(lng AS NUMERIC), 2)",
+            # Admin governance (rev 30): MFA verification & step-up reauth
+            # timestamps and device metadata on server-side user sessions.
+            "ALTER TABLE user_sessions ADD COLUMN mfa_verified_at DATETIME",
+            "ALTER TABLE user_sessions ADD COLUMN reauthenticated_at DATETIME",
+            "ALTER TABLE user_sessions ADD COLUMN device_label VARCHAR(120)",
+            "ALTER TABLE user_sessions ADD COLUMN ip_address VARCHAR(64)",
+            "ALTER TABLE user_sessions ADD COLUMN user_agent VARCHAR(300)",
+            # Communication delivery vs incident resolution separation (rev 30).
+            "ALTER TABLE service_communications ADD COLUMN delivery_settled_at DATETIME",
+            "ALTER TABLE service_communications ADD COLUMN incident_resolved_at DATETIME",
+            "ALTER TABLE service_communications ADD COLUMN incident_resolved_by VARCHAR(36)",
+            "ALTER TABLE service_communications ADD COLUMN incident_resolution_note TEXT",
+            # Marketplace moderation (rev 31): administrative store sanctions,
+            # distinct from the owner's is_active / accepting_orders toggles.
+            "ALTER TABLE stores ADD COLUMN admin_status VARCHAR(16) NOT NULL DEFAULT 'active'",
+            "ALTER TABLE stores ADD COLUMN admin_status_reason VARCHAR(500)",
+            "ALTER TABLE stores ADD COLUMN admin_status_changed_at DATETIME",
+            "ALTER TABLE stores ADD COLUMN admin_status_changed_by VARCHAR(64)",
+            "ALTER TABLE stores ADD COLUMN admin_suspended_until DATETIME",
+            "ALTER TABLE stores ADD COLUMN admin_orders_paused BOOLEAN NOT NULL DEFAULT false",
+            "ALTER TABLE stores ADD COLUMN admin_orders_pause_reason VARCHAR(300)",
+            "ALTER TABLE stores ADD COLUMN admin_orders_paused_at DATETIME",
+            "ALTER TABLE stores ADD COLUMN admin_orders_paused_by VARCHAR(64)",
+            "ALTER TABLE stores ADD COLUMN moderation_version INTEGER NOT NULL DEFAULT 1",
+            # Listing visibility controls (separate from Listing.status).
+            "ALTER TABLE listings ADD COLUMN admin_hidden BOOLEAN NOT NULL DEFAULT false",
+            "ALTER TABLE listings ADD COLUMN admin_hidden_at DATETIME",
+            "ALTER TABLE listings ADD COLUMN admin_hidden_by VARCHAR(64)",
+            "ALTER TABLE listings ADD COLUMN admin_hidden_reason VARCHAR(500)",
+            "ALTER TABLE listings ADD COLUMN restricted_until DATETIME",
+            "ALTER TABLE listings ADD COLUMN restriction_reason VARCHAR(500)",
+            "ALTER TABLE listings ADD COLUMN moderation_version INTEGER NOT NULL DEFAULT 1",
+            "CREATE INDEX IF NOT EXISTS ix_listings_restricted_until ON listings(restricted_until)",
         ]
         # FIX (buying-agent bug-hunt, 2026-09-17): each statement now runs
         # inside its own SAVEPOINT. Previously they shared this function's
@@ -2964,6 +3064,19 @@ async def _init_db_impl():
             "ALTER TABLE dispute_cases ADD COLUMN version INTEGER DEFAULT 0 NOT NULL",
             # Data-driven dispute type (forward-compat, nullable)
             "ALTER TABLE dispute_cases ADD COLUMN dispute_type VARCHAR",
+            # Append-only audit trail (rev 30): PostgreSQL trigger refuses
+            # UPDATE and DELETE even from raw SQL or a compromised query.
+            # DO $$ so SQLite skips it explicitly (_portable_statement).
+            """DO $$
+BEGIN
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION broka_forbid_audit_mutation() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  RAISE EXCEPTION 'audit_logs is append-only: updates and deletes are forbidden';
+END;
+$fn$;$ddl$;
+  DROP TRIGGER IF EXISTS broka_audit_append_only ON audit_logs;
+  EXECUTE $ddl$CREATE TRIGGER broka_audit_append_only BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION broka_forbid_audit_mutation()$ddl$;
+END $$""",
         ]
         await _apply_optional_statements(conn, schema_patches)
 
@@ -3204,6 +3317,18 @@ async def _init_db_impl():
             print(f"✅ Service cost catalogue: {seeded} services")
     except Exception as e:
         print(f"⚠️ Service cost catalogue seed failed (non-fatal): {type(e).__name__}")
+
+    # Persistent administrator RBAC: seed built-in roles + security policy
+    # singleton and run the ONE-TIME, marker-guarded legacy admin backfill so
+    # pre-existing admins keep access (and must still enroll MFA on first
+    # sign-in) while future bare `is_admin=True` rows get zero permissions.
+    # Failure here is fatal to migration: never serve with unseeded RBAC.
+    async with AsyncSessionLocal() as _rbac_db:
+        from api.core.admin_roles import ensure_rbac_seeded
+        _rbac_summary = await ensure_rbac_seeded(_rbac_db, run_legacy_backfill=True)
+        await _rbac_db.commit()
+        if _rbac_summary["roles_created"] or _rbac_summary["backfilled_admins"]:
+            print(f"✅ Admin RBAC seeded: {_rbac_summary}")
 
     print(f"✅ Database migrated to schema version {SCHEMA_VERSION}")
 

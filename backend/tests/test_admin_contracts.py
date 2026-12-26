@@ -43,8 +43,9 @@ async def client():
         yield c
 
 
-def _headers(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _headers(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 async def _user(*, admin: bool = False) -> User:
@@ -72,14 +73,14 @@ async def _user(*, admin: bool = False) -> User:
 ])
 async def test_dashboard_reads_require_admin(client, path):
     ordinary = await _user()
-    response = await client.get(path, headers=_headers(ordinary))
+    response = await client.get(path, headers=await _headers(ordinary))
     assert response.status_code == 403
 
 
 @pytest.mark.asyncio
 async def test_ops_snapshot_has_stable_aggregate_shape(client):
     admin = await _user(admin=True)
-    response = await client.get("/admin/ops-snapshot", headers=_headers(admin))
+    response = await client.get("/admin/ops-snapshot", headers=await _headers(admin))
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {
@@ -103,7 +104,7 @@ async def test_ops_snapshot_has_stable_aggregate_shape(client):
 @pytest.mark.asyncio
 async def test_summary_has_the_contract_the_dashboard_reads(client):
     admin = await _user(admin=True)
-    response = await client.get("/admin/summary", headers=_headers(admin))
+    response = await client.get("/admin/summary", headers=await _headers(admin))
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {
@@ -121,7 +122,7 @@ async def test_summary_has_the_contract_the_dashboard_reads(client):
 @pytest.mark.asyncio
 async def test_service_health_reports_schema_without_secret_values(client):
     admin = await _user(admin=True)
-    response = await client.get("/admin/health/services", headers=_headers(admin))
+    response = await client.get("/admin/health/services", headers=await _headers(admin))
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {"generated_at", "checks", "providers", "note"}
@@ -153,7 +154,7 @@ async def test_admin_stores_is_bounded_and_excludes_deleted_by_default(client):
         await db.commit()
 
     response = await client.get(
-        f"/admin/stores?search={tag}&limit=10", headers=_headers(admin),
+        f"/admin/stores?search={tag}&limit=10", headers=await _headers(admin),
     )
     assert response.status_code == 200
     body = response.json()
@@ -161,11 +162,11 @@ async def test_admin_stores_is_bounded_and_excludes_deleted_by_default(client):
     assert [row["name"] for row in body["items"]] == [f"Visible {tag}"]
 
     deleted = await client.get(
-        f"/admin/stores?search={tag}&status=deleted", headers=_headers(admin),
+        f"/admin/stores?search={tag}&status=deleted", headers=await _headers(admin),
     )
     assert deleted.status_code == 200
     assert [row["name"] for row in deleted.json()["items"]] == [f"Deleted {tag}"]
-    assert (await client.get("/admin/stores?limit=201", headers=_headers(admin))).status_code == 422
+    assert (await client.get("/admin/stores?limit=201", headers=await _headers(admin))).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -181,7 +182,7 @@ async def test_admin_stores_is_bounded_and_excludes_deleted_by_default(client):
 ])
 async def test_every_admin_list_rejects_an_unbounded_limit(client, path, maximum):
     admin = await _user(admin=True)
-    headers = _headers(admin)
+    headers = await _headers(admin)
     assert (await client.get(f"{path}?limit={maximum + 1}", headers=headers)).status_code == 422
     assert (await client.get(f"{path}?limit=1", headers=headers)).status_code == 200
 
@@ -190,7 +191,7 @@ async def test_every_admin_list_rejects_an_unbounded_limit(client, path, maximum
 async def test_privileged_user_mutation_is_audited_and_flag_is_idempotent(client):
     admin = await _user(admin=True)
     target = await _user()
-    headers = _headers(admin)
+    headers = await _headers(admin)
 
     first = await client.post(
         f"/admin/users/{target.id}/flag", json={"reason": "confirmed fraud"}, headers=headers,

@@ -57,8 +57,9 @@ async def client():
         yield c
 
 
-def _h(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _h(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 def _user(name, *, admin=False, created=None, seller=False):
@@ -111,7 +112,7 @@ async def market():
 
 @pytest.mark.asyncio
 async def test_rankings_count_distinct_users_and_exclude_staff_and_owner(client, market):
-    r = await client.get("/admin/intelligence/market/rankings?window_days=7", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/market/rankings?window_days=7", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     body = r.json()
     top = body["rankings"]["viewed"][0]
@@ -124,14 +125,14 @@ async def test_rankings_count_distinct_users_and_exclude_staff_and_owner(client,
     assert trending["listing_id"] == market["l1"] and trending["score"] == 15 and trending["previous_score"] == 0
     assert body["window"]["days"] == 7 and "deduplicated" in body["definitions"]
 
-    filtered = await client.get("/admin/intelligence/market/rankings?category=Fashion", headers=_h(market["admin"]))
+    filtered = await client.get("/admin/intelligence/market/rankings?category=Fashion", headers=await _h(market["admin"]))
     assert filtered.json()["rankings"]["viewed"] == []
 
 
 @pytest.mark.asyncio
 async def test_listing_detail_shows_funnel_and_daily_series(client, market):
     r = await client.get(f"/admin/intelligence/market/listings/{market['l1']}?window_days=7",
-                         headers=_h(market["admin"]))
+                         headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["totals"]["viewers"] == 3
@@ -140,13 +141,13 @@ async def test_listing_detail_shows_funnel_and_daily_series(client, market):
     assert sum(d["views"] for d in body["daily"]) == 3
     assert sum(d["contacts"] for d in body["daily"]) == 2
     assert body["category_position"]["viewers_rank"] == 1
-    missing = await client.get("/admin/intelligence/market/listings/nope", headers=_h(market["admin"]))
+    missing = await client.get("/admin/intelligence/market/listings/nope", headers=await _h(market["admin"]))
     assert missing.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_performance_ranks_sellers_and_buyers(client, market):
-    r = await client.get("/admin/intelligence/market/performance?window_days=7", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/market/performance?window_days=7", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     body = r.json()
     seller = body["sellers"]["top"][0]
@@ -176,7 +177,7 @@ def test_a_drop_against_the_same_weekday_is_an_anomaly():
 
 @pytest.mark.asyncio
 async def test_anomaly_endpoint_and_scan_raise_one_deduplicated_alert(client, market):
-    h = _h(market["admin"])
+    h = await _h(market["admin"])
     r = await client.get("/admin/intelligence/market/anomalies", headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
@@ -216,7 +217,7 @@ def test_churn_rule_flags_users_who_went_quiet():
 
 @pytest.mark.asyncio
 async def test_models_report_traces_recommendations_to_evidence(client, market):
-    r = await client.get("/admin/intelligence/market/models", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/market/models", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     body = r.json()
     assert {f["metric"] for f in body["forecasts"]} == {"registrations", "listings", "messages", "deals", "payments_success"}
@@ -229,7 +230,7 @@ async def test_models_report_traces_recommendations_to_evidence(client, market):
 @pytest.mark.asyncio
 async def test_market_intelligence_is_admin_only(client, market):
     for path in ("rankings", "performance", "anomalies", "models", f"listings/{market['l1']}"):
-        r = await client.get(f"/admin/intelligence/market/{path}", headers=_h(market["v1"]))
+        r = await client.get(f"/admin/intelligence/market/{path}", headers=await _h(market["v1"]))
         assert r.status_code == 403, path
-    r = await client.post("/admin/intelligence/market/anomalies/scan", headers=_h(market["v1"]))
+    r = await client.post("/admin/intelligence/market/anomalies/scan", headers=await _h(market["v1"]))
     assert r.status_code == 403

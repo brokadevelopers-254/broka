@@ -19,6 +19,8 @@ from sqlalchemy import desc, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.audit import record_audit
+from api.core.admin_security import require_user_permission
+from api.core.db_idempotency import execute_idempotent
 from api.core.client_ip import client_ip_or_none
 from api.core.config import settings
 from api.core.idempotency import IdempotencyResult, idempotency_guard
@@ -309,10 +311,21 @@ class DeliverySummaryOut(BaseModel):
     by_status: dict[str, int]
     devices_by_status: dict[str, int]
     provider_accepted: int
-    confirmed_delivered: int
+    # Honest delivery evidence states (never conflate in-app availability,
+    # FCM acceptance and actual device delivery receipts):
+    in_app_available: int
+    device_provider_accepted: int
+    device_confirmed: int
+    device_delivery_evidence_available: bool
+    submitted_to_provider: int
+    expired: int
     failed: int
     retry_scheduled: int
     pending: int
+
+
+class ResolveIncidentIn(BaseModel):
+    resolution_note: str = Field(min_length=5, max_length=1000)
 
 
 class CommunicationOut(BaseModel):
@@ -336,6 +349,10 @@ class CommunicationOut(BaseModel):
     completed_at: Optional[str]
     cancelled_at: Optional[str]
     expires_at: Optional[str]
+    delivery_settled_at: Optional[str] = None
+    incident_resolved_at: Optional[str] = None
+    incident_resolved_by: Optional[str] = None
+    incident_resolution_note: Optional[str] = None
     push_available: bool
     warnings: list[str] = Field(default_factory=list)
 
@@ -471,6 +488,10 @@ def _communication_dict(communication: ServiceCommunication) -> dict:
         "completed_at": _iso(communication.completed_at),
         "cancelled_at": _iso(communication.cancelled_at),
         "expires_at": _iso(communication.expires_at),
+        "delivery_settled_at": _iso(communication.delivery_settled_at),
+        "incident_resolved_at": _iso(communication.incident_resolved_at),
+        "incident_resolved_by": communication.incident_resolved_by,
+        "incident_resolution_note": communication.incident_resolution_note,
         "push_available": push_available,
         "warnings": warnings,
     }
@@ -496,13 +517,41 @@ async def _delivery_summary(db: AsyncSession, communication_id: str) -> dict:
         )
     )).scalar() or 0)
     pending = sum(by_status.get(name, 0) for name in ("queued", "sending", "retry_scheduled"))
+    submitted = int((await db.execute(
+        select(func.count(ServiceCommunicationRecipient.id)).where(
+            ServiceCommunicationRecipient.communication_id == communication_id,
+            ServiceCommunicationRecipient.attempt_count > 0,
+        )
+    )).scalar() or 0)
+    expired = int((await db.execute(
+        select(func.count(ServiceCommunicationRecipient.id)).where(
+            ServiceCommunicationRecipient.communication_id == communication_id,
+            ServiceCommunicationRecipient.failure_category == "communication_expired",
+        )
+    )).scalar() or 0)
+    # Device-confirmed delivery is derived ONLY from device-level rows carrying
+    # explicit delivered status AND delivered_at evidence - NEVER from
+    # recipient "delivered" rows (those mean in-app feed availability) and never
+    # from provider_accepted (FCM acceptance only).
+    device_confirmed = int((await db.execute(
+        select(func.count(ServiceCommunicationDeviceDelivery.id)).where(
+            ServiceCommunicationDeviceDelivery.communication_id == communication_id,
+            ServiceCommunicationDeviceDelivery.status == "delivered",
+            ServiceCommunicationDeviceDelivery.delivered_at.is_not(None),
+        )
+    )).scalar() or 0)
     return {
         "total_recipients": sum(by_status.values()),
         "read_count": read_count,
         "by_status": by_status,
         "devices_by_status": devices,
         "provider_accepted": by_status.get("provider_accepted", 0),
-        "confirmed_delivered": by_status.get("delivered", 0),
+        "in_app_available": by_status.get("delivered", 0),
+        "device_provider_accepted": devices.get("provider_accepted", 0),
+        "device_confirmed": device_confirmed,
+        "device_delivery_evidence_available": device_confirmed > 0,
+        "submitted_to_provider": submitted,
+        "expired": expired,
         "failed": by_status.get("failed", 0),
         "retry_scheduled": by_status.get("retry_scheduled", 0),
         "pending": pending,
@@ -606,12 +655,17 @@ async def list_communications(
     communication_type: Optional[str] = Query(None),
     severity: Optional[str] = Query(None),
     search: Optional[str] = Query(None, max_length=100),
+    channel: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=_MAX_PAGE),
     offset: int = Query(0, ge=0),
     admin: User = Depends(require_permission(Permission.VIEW_COMMUNICATIONS)),
     db: AsyncSession = Depends(get_db),
 ):
+    if channel is not None and channel not in ("in_app", "push"):
+        raise HTTPException(status_code=422, detail="channel must be in_app or push")
     conditions = []
+    if channel is not None:
+        conditions.append(ServiceCommunication.channels_json.like(f'%"{channel}"%'))
     if status is not None:
         if status not in COMMUNICATION_STATUSES:
             raise HTTPException(status_code=422, detail="invalid communication status")
@@ -646,44 +700,70 @@ async def list_communications(
 async def create_communication(
     body: CommunicationCreateIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.MANAGE_COMMUNICATIONS)),
+    response: Response,
+    admin: User = Depends(require_user_permission(Permission.MANAGE_COMMUNICATIONS)),
     db: AsyncSession = Depends(get_db),
 ):
-    audience = normalize_audience(body.audience.model_dump())
+    """Create a draft communication with server-enforced DB idempotency.
+
+    `X-Idempotency-Key` is required (1-128 visible ASCII chars). The draft row,
+    version snapshot, audit row and idempotency record commit in ONE database
+    transaction: a retry after a timeout or a concurrent duplicate replays the
+    exact stored HTTP 201 response and never creates a second draft. Reusing
+    the key with a different payload returns HTTP 409.
+    """
+    # Pure payload validation happens before the idempotency reservation so
+    # an invalid draft (unsupported channel, unsafe deep link, oversized push)
+    # is still a 422 and never consumes a client's idempotency key.
     try:
         _validate_push_payload(body.channels, body.title, body.body, body.deep_link)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    audience = normalize_audience(body.audience.model_dump())
     await _validate_audience_and_limit(db, audience)
-    now = datetime.utcnow()
-    communication = ServiceCommunication(
-        title=body.title,
-        body=body.body,
-        communication_type=body.communication_type,
-        severity=body.severity,
-        status="draft",
-        audience_json=audience_json(audience),
-        channels_json=json.dumps(body.channels, separators=(",", ":")),
-        deep_link=body.deep_link,
-        expires_at=_cap_expiry(now, body.expires_at),
-        created_by_id=admin.id,
-        updated_by_id=admin.id,
-        created_at=now,
-        updated_at=now,
-        version=1,
+
+    async def _create():
+        now = datetime.utcnow()
+        communication = ServiceCommunication(
+            title=body.title,
+            body=body.body,
+            communication_type=body.communication_type,
+            severity=body.severity,
+            status="draft",
+            audience_json=audience_json(audience),
+            channels_json=json.dumps(body.channels, separators=(",", ":")),
+            deep_link=body.deep_link,
+            expires_at=_cap_expiry(now, body.expires_at),
+            created_by_id=admin.id,
+            updated_by_id=admin.id,
+            created_at=now,
+            updated_at=now,
+            version=1,
+        )
+        db.add(communication)
+        await db.flush()
+        await service.create_version(db, communication, admin.id)
+        await _audit(db, request, admin, "service_communication_created", communication.id,
+                     status="draft", version=1)
+        return _communication_dict(communication), communication.id
+
+    outcome = await execute_idempotent(
+        db,
+        scope="service_communications:create_draft",
+        actor_id=admin.id,
+        key=request.headers.get("x-idempotency-key"),
+        payload=body.model_dump(mode="json"),
+        default_status=201,
+        fn=_create,
     )
-    db.add(communication)
-    await db.flush()
-    await service.create_version(db, communication, admin.id)
-    await _audit(db, request, admin, "service_communication_created", communication.id,
-                 status="draft", version=1)
-    await db.commit()
+    response.status_code = outcome.status_code
+    if outcome.replayed:
+        response.headers["X-Idempotent-Replay"] = "true"
     logger.info(
-        "[service_communications] event=created id=%s type=%s audience_kind=%s channels=%s",
-        communication.id, communication.communication_type, audience["kind"],
-        body.channels,
+        "[service_communications] event=%s id=%s replayed=%s",
+        "created", outcome.body.get("id"), outcome.replayed,
     )
-    return _communication_dict(communication)
+    return outcome.body
 
 
 @admin_router.get("/{communication_id}", response_model=CommunicationDetailOut)
@@ -910,15 +990,46 @@ async def complete_communication(
     communication_id: str,
     body: ReasonIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.MANAGE_COMMUNICATIONS)),
+    admin: User = Depends(require_user_permission(Permission.MANAGE_COMMUNICATIONS)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Close a delivery campaign.
+
+    For incidents this records ONLY `delivery_settled_at` and leaves the
+    incident published/unresolved. Operational resolution requires the
+    explicit `/resolve-incident` action below.
+    """
     communication = await _get_communication(db, communication_id, lock=True)
+    now = datetime.utcnow()
+    if communication.communication_type == "incident":
+        if communication.incident_resolved_at is not None:
+            return _communication_dict(communication)
+        if communication.status != "published":
+            raise HTTPException(status_code=409, detail="Only a published incident delivery campaign can be closed")
+        pending = exists().where(
+            ServiceCommunicationRecipient.communication_id == communication.id,
+            ServiceCommunicationRecipient.status.in_(("queued", "sending", "retry_scheduled")),
+        )
+        has_pending = bool((await db.execute(select(pending))).scalar_one())
+        if has_pending:
+            raise HTTPException(
+                status_code=409,
+                detail="Delivery is still in progress; retry or wait for providers before closing the delivery campaign",
+            )
+        if communication.delivery_settled_at is None:
+            communication.delivery_settled_at = now
+            communication.updated_by_id = admin.id
+            communication.updated_at = now
+            await _audit(db, request, admin, "service_communication_delivery_settled", communication.id,
+                         status=communication.status, delivery_settled_at=_iso(now),
+                         note="Delivery campaign closed; incident remains unresolved")
+            await db.commit()
+        return _communication_dict(communication)
+
     if communication.status == "completed":
         return _communication_dict(communication)
     if communication.status != "published":
         raise HTTPException(status_code=409, detail="Only a published communication can be completed")
-    now = datetime.utcnow()
     pending = exists().where(
         ServiceCommunicationRecipient.communication_id == communication.id,
         ServiceCommunicationRecipient.status.in_(("queued", "sending", "retry_scheduled")),
@@ -933,6 +1044,7 @@ async def complete_communication(
         .values(
             status="completed",
             completed_at=now,
+            delivery_settled_at=func.coalesce(ServiceCommunication.delivery_settled_at, now),
             updated_by_id=admin.id,
             updated_at=now,
         )
@@ -945,6 +1057,55 @@ async def complete_communication(
         )
     await _audit(db, request, admin, "service_communication_completed", communication.id,
                  status="completed")
+    await db.commit()
+    communication = (await db.execute(
+        select(ServiceCommunication)
+        .where(ServiceCommunication.id == communication.id)
+        .execution_options(populate_existing=True)
+    )).scalar_one()
+    return _communication_dict(communication)
+
+
+@admin_router.post("/{communication_id}/resolve-incident", response_model=CommunicationOut)
+async def resolve_incident_communication(
+    communication_id: str,
+    body: ResolveIncidentIn,
+    request: Request,
+    admin: User = Depends(require_user_permission(Permission.MANAGE_COMMUNICATIONS)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Explicit, authorised, audited operational incident resolution.
+
+    Never triggered by delivery worker settlement. Records actor, timestamp
+    and resolution note, marks communication completed, and leaves
+    delivery_settled_at untouched (independent lifecycle facts).
+    """
+    communication = await _get_communication(db, communication_id, lock=True)
+    if communication.communication_type != "incident":
+        raise HTTPException(status_code=409, detail="Only incident communications can be resolved with resolve-incident")
+    if communication.incident_resolved_at is not None:
+        return _communication_dict(communication)
+    if communication.status != "published":
+        raise HTTPException(status_code=409, detail="Only a published incident can be resolved")
+
+    now = datetime.utcnow()
+    note = body.resolution_note.strip()
+    before_state = {"status": communication.status, "incident_resolved_at": None}
+    communication.incident_resolved_at = now
+    communication.incident_resolved_by = admin.id
+    communication.incident_resolution_note = note
+    communication.status = "completed"
+    communication.completed_at = now
+    communication.updated_by_id = admin.id
+    communication.updated_at = now
+    await record_audit(
+        db, admin.id, "service_communication_incident_resolved", "service_communication",
+        communication.id,
+        detail=f"Incident resolved by {admin.id} (request {_request_id()}): {note}"[:1000],
+        ip_address=client_ip_or_none(request),
+        before=before_state,
+        after={"status": "completed", "incident_resolved_at": _iso(now), "resolution_note": note},
+    )
     await db.commit()
     communication = (await db.execute(
         select(ServiceCommunication)

@@ -317,7 +317,7 @@ async def preview_report(
 async def generate_report(
     body: ReportGenerateIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Build (or rebuild) the report for one closed period and store it."""

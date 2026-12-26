@@ -22,10 +22,11 @@ from api.core import mpesa_stk, zetupay
 from api.core.client_ip import client_ip
 from api.core.idempotency import IdempotencyResult, idempotency_guard
 from api.core.rate_limit import stk_limiter
-from api.database import get_db
+from api.database import User, get_db
 from api.domains.payments import service, test_charge
 from api.models.zetupay import Purpose
-from api.security import require_admin
+from api.core.admin_security import require_user_permission
+from api.core.permissions import Permission
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -76,7 +77,7 @@ class TestChargeIn(BaseModel):
 @router.post("/zetupay/test-charge")
 async def zetupay_test_charge(
     body: TestChargeIn,
-    current_user: dict = Depends(require_admin),
+    current_user: User = Depends(require_user_permission(Permission.MANAGE_FINANCIAL_CONFIG, reauth=True)),
     idempotency: IdempotencyResult = Depends(idempotency_guard),
     db: AsyncSession = Depends(get_db),
 ):
@@ -89,11 +90,11 @@ async def zetupay_test_charge(
     phone = mpesa_stk.normalize_phone(body.phone_number)
     if phone is None:
         raise HTTPException(status_code=400, detail="Enter a Safaricom number, e.g. 0712 345 678.")
-    await stk_limiter.check_and_record(current_user["id"])
+    await stk_limiter.check_and_record(current_user.id)
     reference = service.new_reference(Purpose.TEST)
     try:
         payment = await service.start(
-            db, user_id=current_user["id"], purpose=Purpose.TEST, amount=test_charge.AMOUNT,
+            db, user_id=current_user.id, purpose=Purpose.TEST, amount=test_charge.AMOUNT,
             phone=phone, target_id=reference, related_id=None, reference=reference,
             description="BROKA ZetuPay test",
         )
@@ -107,7 +108,7 @@ async def zetupay_test_charge(
 @router.get("/zetupay/payments/{reference}")
 async def zetupay_payment_status(
     reference: str,
-    current_user: dict = Depends(require_admin),
+    current_user: User = Depends(require_user_permission(Permission.VIEW_FINANCIAL_RECORDS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Any ZetuPay payment by its BROKA reference, asking ZetuPay first when

@@ -932,6 +932,8 @@ _PERIODIC_MAINTENANCE_TASKS = (
     ("media_clean_up", lambda: task_collect_abandoned_media()),
     ("buy_agent_watch_expiry", lambda: task_expire_buy_agent_watches()),
     ("listing_stock_sync", lambda: task_sync_listing_stock()),
+    ("marketplace_moderation_sync", lambda: _imported_task(
+        "api.domains.admin_marketplace.service", "run_maintenance_sync")),
     ("service_cost_maintenance", lambda: _imported_task(
         "api.domains.service_costs.service", "run_cost_maintenance")),
     ("founder_report_generation", lambda: _imported_task(

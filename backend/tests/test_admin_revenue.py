@@ -58,7 +58,8 @@ async def _admin() -> tuple[dict, str]:
         db.add(user)
         await db.commit()
         await db.refresh(user)
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}, user.id
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user), user.id
 
 
 def _ref() -> str:

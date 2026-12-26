@@ -127,8 +127,9 @@ async def _user(name: str) -> User:
     return u
 
 
-def _auth(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _auth(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 async def _deal(client, price: float = 100000, category: str = "Electronics"):
@@ -142,7 +143,7 @@ async def _deal(client, price: float = 100000, category: str = "Electronics"):
         await db.refresh(listing)
     r = await client.post("/deal/finalize", json={
         "listing_id": listing.id, "buyer_id": buyer.id, "agreed_price": price,
-    }, headers=_auth(seller))
+    }, headers=await _auth(seller))
     assert r.status_code == 201, r.text
     return r.json()["deal_id"], seller, buyer
 
@@ -153,20 +154,20 @@ async def _pay(client, deal_id, buyer, amount=None):
     body = {"payer_phone": "+254700000001"}
     if amount is not None:
         body["amount"] = amount
-    r = await client.post(f"/deal/{deal_id}/fund", json=body, headers=_auth(buyer))
+    r = await client.post(f"/deal/{deal_id}/fund", json=body, headers=await _auth(buyer))
     if r.status_code == 200:
-        await client.get(f"/deal/{deal_id}/payment-status", headers=_auth(buyer))
+        await client.get(f"/deal/{deal_id}/payment-status", headers=await _auth(buyer))
     return r
 
 
 async def _status(client, deal_id, user):
-    r = await client.get(f"/deal/{deal_id}/payment-status", headers=_auth(user))
+    r = await client.get(f"/deal/{deal_id}/payment-status", headers=await _auth(user))
     assert r.status_code == 200, r.text
     return r.json()
 
 
 async def _get(client, deal_id, user):
-    r = await client.get(f"/deal/{deal_id}", headers=_auth(user))
+    r = await client.get(f"/deal/{deal_id}", headers=await _auth(user))
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -283,7 +284,7 @@ class TestPartialPayments:
         assert (await _pay(client, deal_id, buyer)).status_code == 200  # pays the 80,000 the deal said
 
         # The seller says they agreed 90,000: a balance of 10,000 appears.
-        r = await client.post(f"/deal/{deal_id}/price", json={"agreed_price": 90000}, headers=_auth(seller))
+        r = await client.post(f"/deal/{deal_id}/price", json={"agreed_price": 90000}, headers=await _auth(seller))
         assert r.status_code == 200, r.text
         assert r.json()["balance"] == 10000
         deal = await _row(deal_id)
@@ -297,17 +298,17 @@ class TestPartialPayments:
     async def test_the_price_cannot_go_below_what_was_paid(self, client, econfirm):
         deal_id, seller, buyer = await _deal(client, price=80000)
         assert (await _pay(client, deal_id, buyer, amount=50000)).status_code == 200
-        r = await client.post(f"/deal/{deal_id}/price", json={"agreed_price": 40000}, headers=_auth(seller))
+        r = await client.post(f"/deal/{deal_id}/price", json={"agreed_price": 40000}, headers=await _auth(seller))
         assert r.status_code == 422
         # ...but the seller can accept what was paid as the price.
-        r = await client.post(f"/deal/{deal_id}/price", json={"agreed_price": 50000}, headers=_auth(seller))
+        r = await client.post(f"/deal/{deal_id}/price", json={"agreed_price": 50000}, headers=await _auth(seller))
         assert r.status_code == 200
         assert r.json()["balance"] == 0
 
     @pytest.mark.asyncio
     async def test_only_the_seller_states_the_price(self, client, econfirm):
         deal_id, _, buyer = await _deal(client, price=80000)
-        r = await client.post(f"/deal/{deal_id}/price", json={"agreed_price": 1000}, headers=_auth(buyer))
+        r = await client.post(f"/deal/{deal_id}/price", json={"agreed_price": 1000}, headers=await _auth(buyer))
         assert r.status_code == 403
 
 
@@ -322,7 +323,7 @@ class TestLedgerPerPayment:
         await _pay(client, deal_id, buyer, amount=70000)
         async with AsyncSessionLocal() as db:
             assert await ledger.escrow_balance(db, deal_id) == 100000
-        r = await client.post(f"/deal/{deal_id}/confirm-delivery", headers=_auth(buyer))
+        r = await client.post(f"/deal/{deal_id}/confirm-delivery", headers=await _auth(buyer))
         assert r.json()["status"] == "released"
         async with AsyncSessionLocal() as db:
             assert await ledger.escrow_balance(db, deal_id) == 0
@@ -349,7 +350,7 @@ class TestRelease:
         await _pay(client, deal_id, buyer, amount=70000)
 
         r = await client.post(f"/deal/{deal_id}/confirm-delivery",
-                              json={"item_received": True}, headers=_auth(buyer))
+                              json={"item_received": True}, headers=await _auth(buyer))
         assert r.status_code == 200, r.text
         assert r.json()["status"] == "released"
         assert len(econfirm.released) == 2
@@ -360,7 +361,7 @@ class TestRelease:
         deal_id, _, buyer = await _paid_in_full(client, econfirm)
         r = await client.post(f"/deal/{deal_id}/confirm-delivery",
                               json={"item_received": False, "ownership_transferred": False},
-                              headers=_auth(buyer))
+                              headers=await _auth(buyer))
         assert r.status_code == 200
         rows = await _audit("econfirm_release_requested", deal_id)
         assert "item_received=no" in rows[0].detail
@@ -373,7 +374,7 @@ class TestRelease:
         await _pay(client, deal_id, buyer, amount=70000)
         econfirm.release_status = "payout_initiated"
 
-        r = await client.post(f"/deal/{deal_id}/confirm-delivery", headers=_auth(buyer))
+        r = await client.post(f"/deal/{deal_id}/confirm-delivery", headers=await _auth(buyer))
         assert r.json()["status"] == "release_pending"
         assert (await _row(deal_id)).status == DealStatus.paid
 
@@ -403,7 +404,7 @@ class TestDeliveryClaim:
     async def test_the_buyer_is_reminded_every_12_hours_texted_on_days_2_and_3_then_paid_out(
             self, client, econfirm, texts):
         deal_id, seller, buyer = await _paid_in_full(client, econfirm)
-        r = await client.post(f"/deal/{deal_id}/mark-delivered", headers=_auth(seller))
+        r = await client.post(f"/deal/{deal_id}/mark-delivered", headers=await _auth(seller))
         assert r.status_code == 200, r.text
         assert r.json()["outcome"] == "started"
         assert r.json()["auto_release_at"]
@@ -438,8 +439,8 @@ class TestDeliveryClaim:
     @pytest.mark.asyncio
     async def test_the_buyer_releasing_first_ends_the_countdown(self, client, econfirm, texts):
         deal_id, seller, buyer = await _paid_in_full(client, econfirm)
-        await client.post(f"/deal/{deal_id}/mark-delivered", headers=_auth(seller))
-        await client.post(f"/deal/{deal_id}/confirm-delivery", headers=_auth(buyer))
+        await client.post(f"/deal/{deal_id}/mark-delivered", headers=await _auth(seller))
+        await client.post(f"/deal/{deal_id}/confirm-delivery", headers=await _auth(buyer))
         await _shift(deal_id, seller_claimed_delivery_at=80)
         await _sweep()
         assert len(econfirm.released) == 1  # the buyer's, not a second one
@@ -447,15 +448,15 @@ class TestDeliveryClaim:
     @pytest.mark.asyncio
     async def test_only_the_seller_marks_a_deal_delivered(self, client, econfirm):
         deal_id, _, buyer = await _paid_in_full(client, econfirm)
-        r = await client.post(f"/deal/{deal_id}/mark-delivered", headers=_auth(buyer))
+        r = await client.post(f"/deal/{deal_id}/mark-delivered", headers=await _auth(buyer))
         assert r.status_code == 403
 
     @pytest.mark.asyncio
     async def test_a_second_claim_does_not_restart_the_clock(self, client, econfirm):
         deal_id, seller, _ = await _paid_in_full(client, econfirm)
-        first = (await client.post(f"/deal/{deal_id}/mark-delivered", headers=_auth(seller))).json()
+        first = (await client.post(f"/deal/{deal_id}/mark-delivered", headers=await _auth(seller))).json()
         await _shift(deal_id, seller_claimed_delivery_at=10)
-        again = (await client.post(f"/deal/{deal_id}/mark-delivered", headers=_auth(seller))).json()
+        again = (await client.post(f"/deal/{deal_id}/mark-delivered", headers=await _auth(seller))).json()
         assert again["outcome"] == "running"
         assert again["auto_release_at"] < first["auto_release_at"]
 
@@ -467,7 +468,7 @@ class TestRefundRequest:
     async def test_a_silent_seller_is_reminded_then_the_buyer_is_refunded(self, client, econfirm, texts):
         deal_id, seller, buyer = await _paid_in_full(client, econfirm)
         r = await client.post(f"/deal/{deal_id}/refund-request",
-                              json={"reason": "The seller stopped answering"}, headers=_auth(buyer))
+                              json={"reason": "The seller stopped answering"}, headers=await _auth(buyer))
         assert r.status_code == 200, r.text
         assert r.json()["refund_request"]["respond_by"]
         deal = await _row(deal_id)
@@ -495,22 +496,22 @@ class TestRefundRequest:
     @pytest.mark.asyncio
     async def test_the_team_closes_the_refund_once_returned(self, client, econfirm, texts):
         deal_id, seller, buyer = await _paid_in_full(client, econfirm)
-        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=_auth(buyer))
-        await client.post(f"/deal/{deal_id}/refund-response", json={"accept": True}, headers=_auth(seller))
+        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=await _auth(buyer))
+        await client.post(f"/deal/{deal_id}/refund-response", json={"accept": True}, headers=await _auth(seller))
 
         admin = await _user("Admin")
         async with AsyncSessionLocal() as db:
             (await db.execute(select(User).where(User.id == admin.id))).scalar_one().is_admin = True
             await db.commit()
-        r = await client.post(f"/admin/deals/{deal_id}/econfirm-refunded", headers=_auth(admin))
+        r = await client.post(f"/admin/deals/{deal_id}/econfirm-refunded", headers=await _auth(admin))
         assert r.status_code == 200, r.text
         assert (await _row(deal_id)).status == DealStatus.refunded
 
     @pytest.mark.asyncio
     async def test_the_seller_accepting_refunds_without_waiting(self, client, econfirm, texts):
         deal_id, seller, buyer = await _paid_in_full(client, econfirm)
-        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=_auth(buyer))
-        r = await client.post(f"/deal/{deal_id}/refund-response", json={"accept": True}, headers=_auth(seller))
+        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=await _auth(buyer))
+        r = await client.post(f"/deal/{deal_id}/refund-response", json={"accept": True}, headers=await _auth(seller))
         assert r.status_code == 200, r.text
         assert r.json()["outcome"] == "refund_pending"
         assert (await _row(deal_id)).refund_outcome == "seller_accepted"
@@ -518,9 +519,9 @@ class TestRefundRequest:
     @pytest.mark.asyncio
     async def test_the_seller_contesting_opens_a_dispute(self, client, econfirm, texts):
         deal_id, seller, buyer = await _paid_in_full(client, econfirm)
-        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=_auth(buyer))
+        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=await _auth(buyer))
         r = await client.post(f"/deal/{deal_id}/refund-response",
-                              json={"accept": False, "note": "Delivered on Monday"}, headers=_auth(seller))
+                              json={"accept": False, "note": "Delivered on Monday"}, headers=await _auth(seller))
         assert r.status_code == 200
         deal = await _row(deal_id)
         assert deal.status == DealStatus.disputed
@@ -533,9 +534,9 @@ class TestRefundRequest:
     @pytest.mark.asyncio
     async def test_after_a_delivery_claim_a_refund_request_is_a_dispute(self, client, econfirm, texts):
         deal_id, seller, buyer = await _paid_in_full(client, econfirm)
-        await client.post(f"/deal/{deal_id}/mark-delivered", headers=_auth(seller))
+        await client.post(f"/deal/{deal_id}/mark-delivered", headers=await _auth(seller))
         r = await client.post(f"/deal/{deal_id}/refund-request",
-                              json={"reason": "It never came"}, headers=_auth(buyer))
+                              json={"reason": "It never came"}, headers=await _auth(buyer))
         assert r.json()["outcome"] == "disputed"
         deal = await _row(deal_id)
         assert deal.status == DealStatus.disputed
@@ -549,8 +550,8 @@ class TestRefundRequest:
         """A seller cannot dodge a refund request by tapping "delivered":
         that would otherwise start the 72-hour countdown to their payout."""
         deal_id, seller, buyer = await _paid_in_full(client, econfirm)
-        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=_auth(buyer))
-        r = await client.post(f"/deal/{deal_id}/mark-delivered", headers=_auth(seller))
+        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=await _auth(buyer))
+        r = await client.post(f"/deal/{deal_id}/mark-delivered", headers=await _auth(seller))
         assert r.json()["outcome"] == "disputed"
         deal = await _row(deal_id)
         assert deal.status == DealStatus.disputed
@@ -565,8 +566,8 @@ class TestRefundRequest:
     @pytest.mark.asyncio
     async def test_the_buyer_can_withdraw_and_no_refund_follows(self, client, econfirm, texts):
         deal_id, _, buyer = await _paid_in_full(client, econfirm)
-        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=_auth(buyer))
-        r = await client.delete(f"/deal/{deal_id}/refund-request", headers=_auth(buyer))
+        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=await _auth(buyer))
+        r = await client.delete(f"/deal/{deal_id}/refund-request", headers=await _auth(buyer))
         assert r.status_code == 200
         await _shift(deal_id, refund_requested_at=60)
         await _sweep()
@@ -578,19 +579,19 @@ class TestRefundRequest:
     async def test_no_top_up_while_a_refund_is_requested(self, client, econfirm, texts):
         deal_id, seller, buyer = await _deal(client, price=100000)
         await _pay(client, deal_id, buyer, amount=40000)
-        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=_auth(buyer))
+        await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=await _auth(buyer))
         assert (await _pay(client, deal_id, buyer, amount=60000)).status_code == 409
 
     @pytest.mark.asyncio
     async def test_nothing_paid_means_nothing_to_refund(self, client, econfirm):
         deal_id, _, buyer = await _deal(client)
-        r = await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=_auth(buyer))
+        r = await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=await _auth(buyer))
         assert r.status_code == 400
 
     @pytest.mark.asyncio
     async def test_the_seller_cannot_request_the_refund(self, client, econfirm):
         deal_id, seller, _ = await _paid_in_full(client, econfirm)
-        r = await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=_auth(seller))
+        r = await client.post(f"/deal/{deal_id}/refund-request", json={"reason": ""}, headers=await _auth(seller))
         assert r.status_code == 403
 
 
@@ -601,7 +602,7 @@ class TestChatDealStatus:
         await _pay(client, deal_id, buyer, amount=25000)
         listing_id = (await _row(deal_id)).listing_id
 
-        r = await client.get(f"/negotiate/deal-status/{listing_id}", headers=_auth(buyer))
+        r = await client.get(f"/negotiate/deal-status/{listing_id}", headers=await _auth(buyer))
         body = r.json()
         assert body["has_deal"] is True
         assert body["amount_paid"] == 25000
@@ -610,13 +611,13 @@ class TestChatDealStatus:
 
         # The seller reads the buyer's thread by naming the buyer.
         r = await client.get(f"/negotiate/deal-status/{listing_id}",
-                             params={"buyer_id": buyer.id}, headers=_auth(seller))
+                             params={"buyer_id": buyer.id}, headers=await _auth(seller))
         assert r.json()["amount_paid"] == 25000
 
         # Anyone else naming the buyer gets nothing - it carries money now.
         stranger = await _user("Stranger")
         r = await client.get(f"/negotiate/deal-status/{listing_id}",
-                             params={"buyer_id": buyer.id}, headers=_auth(stranger))
+                             params={"buyer_id": buyer.id}, headers=await _auth(stranger))
         assert r.json() == {"has_deal": False}
 
 
@@ -653,7 +654,7 @@ class TestPayInOneStep:
     async def test_paying_opens_the_deal_and_sends_the_prompt(self, client, econfirm):
         listing, _ = await _listing(50000)
         buyer = await _phone_buyer()
-        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=_auth(buyer))
+        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=await _auth(buyer))
         assert r.status_code == 200, r.text
         deal_id = r.json()["deal_id"]
         # No finalize call: the deal exists, at the listing's price, and the
@@ -670,12 +671,12 @@ class TestPayInOneStep:
         r = await client.post("/deal/pay", json={
             "listing_id": listing.id, "agreed_price": 45000, "amount": 20000,
             "payer_phone": "0712 345 678",
-        }, headers=_auth(buyer))
+        }, headers=await _auth(buyer))
         assert r.status_code == 200, r.text
         deal_id = r.json()["deal_id"]
         await _status(client, deal_id, buyer)
         # The rest through the same button: the existing deal is topped up.
-        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=_auth(buyer))
+        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=await _auth(buyer))
         assert r.status_code == 200, r.text
         assert r.json()["deal_id"] == deal_id
         s = await _status(client, deal_id, buyer)
@@ -686,7 +687,7 @@ class TestPayInOneStep:
     async def test_people_without_an_email_can_still_pay(self, client, econfirm):
         listing, seller = await _listing(30000, seller_email=False)
         buyer = await _phone_buyer(email=False)
-        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=_auth(buyer))
+        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=await _auth(buyer))
         assert r.status_code == 200, r.text
         assert econfirm.created[0]["buyer_email"] == f"user-{buyer.id}@broka.co.ke"
         assert econfirm.created[0]["seller_email"] == f"user-{seller.id}@broka.co.ke"
@@ -700,14 +701,14 @@ class TestPayInOneStep:
         econfirm.get_fee_quote = refuses
         listing, _ = await _listing(40000)
         buyer = await _phone_buyer()
-        r = await client.get(f"/deal/pay-quote/{listing.id}", headers=_auth(buyer))
+        r = await client.get(f"/deal/pay-quote/{listing.id}", headers=await _auth(buyer))
         assert r.status_code == 200, r.text
         q = r.json()
         assert q["fee_estimated"] is True
         assert q["provider_fee"] == 400  # the published 1%
         assert q["total_to_pay"] == pytest.approx(40000 + q["merchant_commission"] + 400)
         assert (await client.post("/deal/pay", json={"listing_id": listing.id},
-                                  headers=_auth(buyer))).status_code == 200
+                                  headers=await _auth(buyer))).status_code == 200
 
     @pytest.mark.asyncio
     async def test_e_confirm_s_reason_reaches_the_buyer(self, client, econfirm):
@@ -718,7 +719,7 @@ class TestPayInOneStep:
         econfirm.create_escrow = refuses
         listing, _ = await _listing(40000)
         buyer = await _phone_buyer()
-        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=_auth(buyer))
+        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=await _auth(buyer))
         assert r.status_code == 422
         assert "receiver_phone is not a valid M-Pesa number" in r.json()["detail"]
 
@@ -727,7 +728,7 @@ class TestPayInOneStep:
         listing, _ = await _listing(40000)
         buyer = await _phone_buyer()
         r = await client.post("/deal/pay", json={"listing_id": listing.id, "payer_phone": "12345"},
-                              headers=_auth(buyer))
+                              headers=await _auth(buyer))
         assert r.status_code == 422
         assert econfirm.created == []
         async with AsyncSessionLocal() as db:
@@ -737,5 +738,5 @@ class TestPayInOneStep:
     @pytest.mark.asyncio
     async def test_a_seller_cannot_pay_for_their_own_listing(self, client, econfirm):
         listing, seller = await _listing(40000)
-        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=_auth(seller))
+        r = await client.post("/deal/pay", json={"listing_id": listing.id}, headers=await _auth(seller))
         assert r.status_code == 400
