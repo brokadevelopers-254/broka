@@ -79,15 +79,21 @@ class TrendingService:
         # Reuses the same serializer every other listing response uses
         # (domains/listings/service.py) so trending results carry the same
         # image/verified/price fields as everywhere else in the API,
-        # rather than a second, thinner listing JSON shape.
+        # rather than a second, thinner listing JSON shape. Stores are
+        # loaded the same way too: a trending card must show the same
+        # shop name and /10 as the same product in search or its category.
         from api.domains.listings import inventory
         from api.domains.listings.service import load_listing_media
+        stores, owner_stores = await ListingService(self.db)._card_stores(page, seller_ids)
         assets = await load_listing_media(self.db, page, sellers_by_id.values())
         # What is left of counted stock, as every other list says it.
         counted = await inventory.card_counts(self.db, page)
         return [
             ListingService._listing_dict(
-                l, seller=sellers_by_id.get(l.seller_id), assets=assets, card=True,
+                l, seller=sellers_by_id.get(l.seller_id),
+                store=stores.get(l.store_id),
+                owner_store=owner_stores.get(l.seller_id),
+                assets=assets, card=True,
                 lean=lean, counted=counted.get(l.id),
             )
             for l in page

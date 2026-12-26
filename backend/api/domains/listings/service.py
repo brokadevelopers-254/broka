@@ -823,6 +823,10 @@ class ListingService:
                         listing.views = fresh.views
         seller = (await self.db.execute(select(User).where(User.id == listing.seller_id))).scalar_one_or_none()
         store = await self.db.get(Store, listing.store_id) if listing.store_id else None
+        owner_store = None
+        if store is None and listing.seller_id:
+            _, owner_stores = await self._card_stores([listing], {listing.seller_id})
+            owner_store = owner_stores.get(listing.seller_id)
         assets = await load_listing_media(self.db, [listing], [seller])
         from api.domains.reviews.stats import seller_review_figures
         seller_review = (
@@ -830,8 +834,8 @@ class ListingService:
             if seller else (0, None)
         )
         d = self._listing_dict(
-            listing, seller=seller, store=store, assets=assets,
-            seller_review=seller_review,
+            listing, seller=seller, store=store, owner_store=owner_store,
+            assets=assets, seller_review=seller_review,
         )
         d.update(await self._availability(listing))
         # Buyer-facing standing, matching the app's seller tiles. This is a
@@ -1166,13 +1170,10 @@ class ListingService:
             sellers_by_id = {u.id: u for u in seller_rows}
 
         # Store feature: same batch pattern as sellers above - one IN(...)
-        # query for the whole page's stores, not one query per listing.
-        # Most listings have no store_id at all, so this is usually empty.
-        store_ids = {listing.store_id for listing in candidates if listing.store_id}
-        stores_by_id: dict[str, Store] = {}
-        if store_ids:
-            store_rows = (await self.db.execute(select(Store).where(Store.id.in_(store_ids)))).scalars().all()
-            stores_by_id = {s.id: s for s in store_rows}
+        # query for the page's stores (and one for the sellers' own shops, so
+        # a personal listing by a shop owner carries the same /10 as the shop
+        # card), not one query per listing.
+        stores_by_id, owner_stores = await self._card_stores(candidates, seller_ids)
 
         # Images: one query for the page's photos, showcases and avatars.
         assets = await load_listing_media(self.db, candidates, sellers_by_id.values())
@@ -1189,6 +1190,7 @@ class ListingService:
             d = self._listing_dict(
                 listing, seller=sellers_by_id.get(listing.seller_id),
                 store=stores_by_id.get(listing.store_id),
+                owner_store=owner_stores.get(listing.seller_id),
                 assets=assets, card=True, lean=lean,
                 seller_review=seller_reviews.get(listing.seller_id, (0, None)),
                 counted=counted.get(listing.id),
@@ -1308,11 +1310,7 @@ class ListingService:
         if seller_ids:
             sellers = {u.id: u for u in (await self.db.execute(
                 select(User).where(User.id.in_(seller_ids)))).scalars().all()}
-        store_ids = {l.store_id for l in rows if l.store_id}
-        stores = {}
-        if store_ids:
-            stores = {s.id: s for s in (await self.db.execute(
-                select(Store).where(Store.id.in_(store_ids)))).scalars().all()}
+        stores, owner_stores = await self._card_stores(rows, seller_ids)
         assets = await load_listing_media(self.db, rows, sellers.values())
         from api.domains.reviews.stats import seller_review_figures
         seller_reviews = await seller_review_figures(self.db, sellers.keys())
@@ -1320,7 +1318,9 @@ class ListingService:
         return [
             self._listing_dict(
                 l, seller=sellers.get(l.seller_id),
-                store=stores.get(l.store_id), assets=assets, card=True,
+                store=stores.get(l.store_id),
+                owner_store=owner_stores.get(l.seller_id),
+                assets=assets, card=True,
                 seller_review=seller_reviews.get(l.seller_id, (0, None)),
                 counted=counted.get(l.id),
             )
@@ -1354,16 +1354,13 @@ class ListingService:
             .group_by(SoldOutReport.listing_id)
         )).all())
         seller = await self.db.get(User, seller_id)
-        store_ids = {l.store_id for l in rows if l.store_id}
-        stores = {}
-        if store_ids:
-            stores = {s.id: s for s in (await self.db.execute(
-                select(Store).where(Store.id.in_(store_ids)))).scalars().all()}
+        stores, owner_stores = await self._card_stores(rows, {seller_id})
         assets = await load_listing_media(self.db, rows, [seller] if seller else [])
         counted = await inventory.card_counts(self.db, rows)
         out = []
         for l in rows:
             d = self._listing_dict(l, seller=seller, store=stores.get(l.store_id),
+                                   owner_store=owner_stores.get(l.seller_id),
                                    assets=assets, card=True, counted=counted.get(l.id))
             d.update({
                 "sold_out": True,
@@ -1779,9 +1776,45 @@ class ListingService:
             **inventory.owner_fields(counted),
         }
 
+    async def _card_stores(
+        self, listings: list[Listing], seller_ids: Optional[set[str]] = None,
+    ) -> tuple[dict[str, Store], dict[str, Store]]:
+        """The shops a page of listing cards needs, in two batched queries.
+
+        Returns ``(stores_by_id, owner_store_by_id)``:
+          * stores_by_id     the store each listing's `store_id` points at;
+          * owner_store_by_id  the seller's shop, for a seller who owns
+            exactly one. A personal listing by a shop owner carries that
+            shop's /10 too, so every card under one seller shows the same
+            score (Clanix's old personal listings read 5.0 while the shop
+            card read 7.5). Two shops are left out on purpose: which shop a
+            personal listing belonged to would be a guess, the same rule
+            chat reviews follow (reviews/service.py).
+        """
+        store_ids = {l.store_id for l in listings if l.store_id}
+        stores_by_id: dict[str, Store] = {}
+        if store_ids:
+            rows = (await self.db.execute(select(Store).where(Store.id.in_(store_ids)))).scalars().all()
+            stores_by_id = {s.id: s for s in rows}
+
+        owner_ids = seller_ids if seller_ids is not None else {l.seller_id for l in listings if l.seller_id}
+        owner_stores: dict[str, Store] = {}
+        if owner_ids:
+            rows = (await self.db.execute(
+                select(Store).where(Store.owner_id.in_(owner_ids), Store.deleted_at.is_(None))
+            )).scalars().all()
+            by_owner: dict[str, list[Store]] = {}
+            for shop in rows:
+                by_owner.setdefault(shop.owner_id, []).append(shop)
+            owner_stores = {
+                owner_id: shops[0] for owner_id, shops in by_owner.items() if len(shops) == 1
+            }
+        return stores_by_id, owner_stores
+
     @staticmethod
     def _listing_dict(
         listing: Listing, seller: Optional[User] = None, store: Optional[Store] = None,
+        owner_store: Optional[Store] = None,
         assets: Optional[dict] = None, card: bool = False,
         seller_review: tuple[int, Optional[float]] = (0, None),
         lean: bool = False, counted: Optional[Inventory] = None,
@@ -1828,6 +1861,9 @@ class ListingService:
         )
 
         assets = assets or {}
+        # The shop whose composite /10 this listing shows: its own store when
+        # it belongs to one, else the seller's sole shop (see _card_stores).
+        rating_store = store or owner_store
         photo_assets = [assets[i] for i in parse_id_list(listing.photo_ids) if i in assets]
         showcase_asset = assets.get(listing.showcase_id) if listing.showcase_id else None
         cover_asset = showcase_asset or (photo_assets[0] if photo_assets else None)
@@ -1968,13 +2004,17 @@ class ListingService:
             # A store listing carries its SHOP's composite /10 too (its
             # own reviews, reply speed and tenure — stores/rating.py),
             # so a card can show the store's number, not the owner's
-            # raw review average.
+            # raw review average. A personal listing by a one-shop seller
+            # carries that shop's number for the same reason: the buyer
+            # sees one seller, so every card under that name must show one
+            # rating. `store_id`/`store_name` below stay the listing's own
+            # (null for a personal listing); this is the score only.
             "store_rating": (
-                round(float(store.rating), 2)
-                if store is not None and getattr(store, "rating", None) is not None else None
+                round(float(rating_store.rating), 2)
+                if rating_store is not None and getattr(rating_store, "rating", None) is not None else None
             ),
             "store_review_count": (
-                int(getattr(store, "rating_reviews", 0) or 0) if store is not None else 0
+                int(getattr(rating_store, "rating_reviews", 0) or 0) if rating_store is not None else 0
             ),
             "seller_completed_deals": (seller.completed_deals or 0) if seller else 0,
             # FIX (home-redesign brief, 2026-08-16): needed for the listing
