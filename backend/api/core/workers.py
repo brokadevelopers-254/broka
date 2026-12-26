@@ -940,6 +940,10 @@ _PERIODIC_MAINTENANCE_TASKS = (
         "api.core.admin_reports", "generate_due_reports")),
     ("report_builder_schedules", lambda: _imported_task(
         "api.core.report_builder", "run_due_schedules")),
+    ("platform_daily_snapshot", lambda: _imported_task(
+        "api.core.analytics_snapshots", "capture_today_snapshot")),
+    ("operational_alert_evaluation", lambda: _imported_task(
+        "api.core.alert_evaluator", "task_evaluate_operational_alerts")),
 )
 
 

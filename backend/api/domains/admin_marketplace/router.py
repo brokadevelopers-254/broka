@@ -13,7 +13,7 @@ What this router deliberately never exposes:
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -282,16 +282,159 @@ async def marketplace_orders(
     )
 
 
-@router.get("/orders/{order_id}")
-async def marketplace_order_detail(
-    order_id: str,
+@router.get("/conversations")
+async def marketplace_conversations_oversight(
+    store_id: Optional[str] = Query(None, max_length=64),
+    buyer_id: Optional[str] = Query(None, max_length=64),
+    days: int = Query(30, ge=1, le=180),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     actor: AdminActor = Depends(require_admin_actor),
     db: AsyncSession = Depends(get_db),
 ):
+    """Metadata-only store↔buyer conversation thread oversight.
+
+    Returns NO message bodies. Viewing message bodies requires
+    can_view_order_conversations_admin and is recorded in the audit log.
+    """
+    from sqlalchemy import desc, func, select
+
+    from api.database import NegotiationMessage
+    from api.models.store import Store
+
     await _guard_any(db, actor, Permission.VIEW_ORDERS, Permission.INVESTIGATE_ORDERS)
-    return await service.get_order_detail(
+    since = datetime.utcnow() - timedelta(days=days)
+    conds = [
+        NegotiationMessage.store_id.isnot(None),
+        NegotiationMessage.buyer_id.isnot(None),
+        NegotiationMessage.created_at >= since,
+    ]
+    if store_id:
+        conds.append(NegotiationMessage.store_id == store_id)
+    if buyer_id:
+        conds.append(NegotiationMessage.buyer_id == buyer_id)
+    deleted_col = getattr(NegotiationMessage, "deleted_at", None)
+    if deleted_col is not None:
+        conds.append(deleted_col.is_(None))
+
+    from sqlalchemy import case as sa_case
+
+    ai_case_expr = sa_case((NegotiationMessage.via_ai == True, 1), else_=0)  # noqa: E712
+    grouped = (
+        select(
+            NegotiationMessage.store_id.label("store_id"),
+            NegotiationMessage.buyer_id.label("buyer_id"),
+            func.count(NegotiationMessage.id).label("message_count"),
+            func.max(NegotiationMessage.created_at).label("last_message_at"),
+            func.coalesce(func.sum(ai_case_expr), 0).label("ai_messages"),
+        )
+        .where(*conds)
+        .group_by(NegotiationMessage.store_id, NegotiationMessage.buyer_id)
+        .subquery()
+    )
+
+    total = int((await db.execute(select(func.count()).select_from(grouped))).scalar() or 0)
+    rows = (await db.execute(
+        select(grouped).order_by(desc(grouped.c.last_message_at)).limit(limit).offset(offset)
+    )).all()
+    sids = sorted({r[0] for r in rows if r[0]})
+    store_names: dict[str, str] = {}
+    if sids:
+        for sid, sname in (await db.execute(select(Store.id, Store.name).where(Store.id.in_(sids)))).all():
+            store_names[sid] = sname
+    items = []
+    for r in rows:
+        items.append({
+            "store_id": r[0],
+            "store_name": store_names.get(r[0]) or r[0],
+            "buyer_id": r[1],
+            "message_count": int(r[2] or 0),
+            "ai_message_count": int(r[4] or 0),
+            "last_message_at": service._iso(r[3]),
+        })
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "days": days,
+        "can_view_messages": actor.has_permission(Permission.VIEW_ORDER_CONVERSATIONS),
+        "note": "Metadata-only thread overview. Message content is never returned here and requires can_view_order_conversations_admin.",
+    }
+
+
+@router.get("/conversations/thread")
+async def marketplace_conversation_thread(
+    store_id: str = Query(..., min_length=1, max_length=64),
+    buyer_id: str = Query(..., min_length=1, max_length=64),
+    limit: int = Query(100, ge=1, le=200),
+    request: Request = None,  # type: ignore[assignment]
+    actor: AdminActor = Depends(require_admin_actor),
+    db: AsyncSession = Depends(get_db),
+):
+    """Read a store↔buyer thread for oversight. Permission-gated and audited."""
+    from sqlalchemy import desc, select
+
+    from api.core.audit import record_audit
+    from api.database import NegotiationMessage
+
+    await _guard(db, actor, Permission.VIEW_ORDER_CONVERSATIONS)
+    conds = [
+        NegotiationMessage.store_id == store_id,
+        NegotiationMessage.buyer_id == buyer_id,
+    ]
+    deleted_col = getattr(NegotiationMessage, "deleted_at", None)
+    if deleted_col is not None:
+        conds.append(deleted_col.is_(None))
+    msgs = list((await db.execute(
+        select(NegotiationMessage).where(*conds)
+        .order_by(desc(NegotiationMessage.created_at)).limit(limit)
+    )).scalars().all())
+    msgs.reverse()
+    await record_audit(
+        db, actor.user_id, "admin_viewed_store_conversation", "store", store_id,
+        detail=f"buyer_id={buyer_id} messages_returned={len(msgs)}",
+        ip_address=(actor.ip_address or (client_ip_or_none(request) if request else None)),
+    )
+    await db.commit()
+    return {
+        "store_id": store_id,
+        "buyer_id": buyer_id,
+        "scope": "Store-wide buyer conversation with this shop (messages are not order-specific).",
+        "messages": [{
+            "id": m.id,
+            "sender_id": m.sender_id,
+            "role": m.role,
+            "content": (m.content or "")[:2000] if m.content else None,
+            "msg_type": m.msg_type,
+            "via_ai": bool(m.via_ai),
+            "created_at": service._iso(m.created_at),
+        } for m in msgs],
+    }
+
+
+@router.get("/orders/{order_id}")
+async def marketplace_order_detail(
+    order_id: str,
+    request: Request,
+    actor: AdminActor = Depends(require_admin_actor),
+    db: AsyncSession = Depends(get_db),
+):
+    from api.core.audit import record_audit
+
+    await _guard_any(db, actor, Permission.VIEW_ORDERS, Permission.INVESTIGATE_ORDERS)
+    detail = await service.get_order_detail(
         db, order_id, include_conversations=actor.has_permission(Permission.VIEW_ORDER_CONVERSATIONS),
     )
+    conv = detail.get("conversation") or {}
+    if actor.has_permission(Permission.VIEW_ORDER_CONVERSATIONS) and conv.get("available"):
+        await record_audit(
+            db, actor.user_id, "admin_viewed_order_conversation", "store_order", order_id,
+            detail=f"messages_returned={len(conv.get('messages') or [])}",
+            ip_address=(actor.ip_address or client_ip_or_none(request)),
+        )
+        await db.commit()
+    return detail
 
 
 @router.post("/orders/{order_id}/actions")

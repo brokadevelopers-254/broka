@@ -407,6 +407,9 @@ app.include_router(admin_command_center_router, prefix="/admin", tags=["Admin - 
 # work over time (api/core/operations.py, sampled by api/core/ops_sampler.py).
 from api.domains.admin.operations import router as admin_operations_router
 app.include_router(admin_operations_router, prefix="/admin", tags=["Admin - Operations"])
+# Phase 4 consolidated intelligence, integration/job monitoring and delivery summary.
+from api.domains.admin.phase4 import router as admin_phase4_router
+app.include_router(admin_phase4_router, prefix="/admin", tags=["Admin - Phase 4 Intelligence & Ops"])
 # The report builder: custom reports, their schedules and archive (api/core/report_builder.py).
 from api.domains.admin.report_builder import router as admin_report_builder_router
 app.include_router(admin_report_builder_router, prefix="/admin/report-builder", tags=["Admin - Report builder"])

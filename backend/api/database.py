@@ -2025,7 +2025,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2147,6 +2147,12 @@ SCHEMA_REVISIONS = (
     # account status, listing visibility/restrictions, editorial featured
     # placements and cross-store order investigation records.
     (31, "admin_marketplace_stores_listings_orders"),
+    # Phase 4 operational alerting metadata on admin_alerts (the ALTERs and
+    # backfills above) plus platform_daily_snapshots and search_daily_stats
+    # (create_all). Alert lists and the intelligence workspace query these on
+    # every read, so a replica must not serve them before `python -m api.migrate`
+    # has added the columns and tables and recorded revision 32.
+    (32, "admin_phase4_alerts_intelligence_and_search_snapshots"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2209,6 +2215,21 @@ CRITICAL_SCHEMA = {
     "featured_placements": {"id", "listing_id", "starts_at", "expires_at", "status"},
     "store_order_investigations": {"id", "order_id", "state", "flagged", "version"},
     "store_order_investigation_notes": {"id", "order_id", "kind", "reason", "actor_id"},
+    # Phase 4 (rev 32): every alert list/filter and the six-dimension / historical
+    # intelligence endpoints read these columns and tables unconditionally.
+    "admin_alerts": {
+        "id", "kind", "severity", "status", "source", "first_detected_at",
+        "last_detected_at", "occurrence_count", "assigned_to",
+        "resolution_notes", "escalated_at",
+    },
+    "platform_daily_snapshots": {
+        "snapshot_date", "total_users", "active_stores", "active_listings",
+        "available_listings", "category_json", "source",
+    },
+    "search_daily_stats": {
+        "id", "day", "kind", "term", "searches", "zero_result_searches",
+        "sum_results",
+    },
 }
 
 # Named indexes that enforce money-safety invariants. A column can exist
@@ -2527,6 +2548,7 @@ async def _init_db_impl():
         )),
         ("api.models.account_moderation", ("AccountModerationEvent",)),
         ("api.models.admin_preferences", ("AdminUserPreference",)),
+        ("api.models.analytics_snapshot", ("PlatformDailySnapshot", "SearchDailyStat")),
         ("api.models.marketplace_admin", (
             "StoreModerationEvent", "ListingModerationEvent", "FeaturedPlacement",
             "StoreOrderInvestigation", "StoreOrderInvestigationNote",
@@ -2569,6 +2591,21 @@ async def _init_db_impl():
         # Lightweight forward-compat: add new columns to existing rows-only DBs.
         # SQLite/Postgres ignore the IF NOT EXISTS path via try/except.
         migrations = [
+            # Phase 4 operational alerting metadata (new columns on admin_alerts;
+            # inspected per-column so each statement runs at most once).
+            "ALTER TABLE admin_alerts ADD COLUMN source VARCHAR(64)",
+            "ALTER TABLE admin_alerts ADD COLUMN first_detected_at DATETIME",
+            "ALTER TABLE admin_alerts ADD COLUMN last_detected_at DATETIME",
+            "ALTER TABLE admin_alerts ADD COLUMN occurrence_count INTEGER DEFAULT 1 NOT NULL",
+            "ALTER TABLE admin_alerts ADD COLUMN assigned_to VARCHAR",
+            "ALTER TABLE admin_alerts ADD COLUMN resolution_notes TEXT",
+            "ALTER TABLE admin_alerts ADD COLUMN escalated_at DATETIME",
+            # Idempotent backfills for rows written before Phase 4.
+            "UPDATE admin_alerts SET first_detected_at = created_at WHERE first_detected_at IS NULL",
+            "UPDATE admin_alerts SET last_detected_at = created_at WHERE last_detected_at IS NULL",
+            "UPDATE admin_alerts SET occurrence_count = 1 WHERE occurrence_count IS NULL",
+            "CREATE INDEX IF NOT EXISTS ix_admin_alerts_source ON admin_alerts (source)",
+            "CREATE INDEX IF NOT EXISTS ix_admin_alerts_assigned_to ON admin_alerts (assigned_to)",
             # Announcement per-user delete + 30-day lifecycle (rev 9).
             "ALTER TABLE service_communication_recipients ADD COLUMN dismissed_at DATETIME",
             # v2.x columns

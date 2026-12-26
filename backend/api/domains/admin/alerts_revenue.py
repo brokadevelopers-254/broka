@@ -42,6 +42,11 @@ router = APIRouter()
 
 class AdminActionIn(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class AlertAssignIn(BaseModel):
+    assignee_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class AlertCreateIn(BaseModel):
@@ -60,13 +65,15 @@ async def list_alerts(
     status: str = Query("open"),
     severity: Optional[str] = Query(None),
     kind: Optional[str] = Query(None, max_length=64),
+    source: Optional[str] = Query(None, max_length=64),
+    assigned_to: Optional[str] = Query(None, max_length=64),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
     db: AsyncSession = Depends(get_db),
 ):
     from api.core.admin_alerts import list_alerts as _list
-    from api.models.admin_alert import AlertSeverity, AlertStatus
+    from api.models.admin_alert import AlertSeverity
 
     if status not in ("open", "acknowledged", "resolved", "all"):
         raise HTTPException(
@@ -77,12 +84,26 @@ async def list_alerts(
         raise HTTPException(status_code=422, detail="unknown severity")
     rows, total, unread = await _list(
         db, status=status, severity=severity, kind=kind,
+        source=source, assigned_to=assigned_to,
         limit=limit, offset=offset,
     )
     from api.core.admin_alerts import alert_to_dict
 
+    # One batched lookup for assignee display names (no N+1 queries).
+    assignee_ids = sorted({r.assigned_to for r in rows if r.assigned_to})
+    names: dict[str, str] = {}
+    if assignee_ids:
+        for uid, name, nick in (await db.execute(
+            select(User.id, User.name, User.nickname).where(User.id.in_(assignee_ids))
+        )).all():
+            names[uid] = (nick or name or uid)
+    items = []
+    for row in rows:
+        d = alert_to_dict(row)
+        d["assigned_to_name"] = names.get(row.assigned_to) if row.assigned_to else None
+        items.append(d)
     return {
-        "items": [alert_to_dict(row) for row in rows],
+        "items": items,
         "total": total,
         "unread": unread,
     }
@@ -137,12 +158,15 @@ async def _transition(
     from api.core.admin_alerts import acknowledge, alert_to_dict, resolve
 
     fn = acknowledge if action == "acknowledge" else resolve
-    row = await fn(db, alert_id, admin.id, (body.reason if body else None))
+    note_arg = None
+    if body is not None:
+        note_arg = body.notes or body.reason if action == "resolve" else body.reason
+    row = await fn(db, alert_id, admin.id, note_arg)
     if row is None:
         raise HTTPException(status_code=404, detail="Alert not found")
     await record_audit(
         db, admin.id, f"admin_alert_{action}d", "admin_alert", str(row.id),
-        detail=(body.reason if body else None) or f"{action}d by administrator",
+        detail=note_arg or f"{action}d by administrator",
         ip_address=client_ip_or_none(request),
     )
     await db.commit()
@@ -172,6 +196,66 @@ async def resolve_alert(
     db: AsyncSession = Depends(get_db),
 ):
     return await _transition(alert_id, body, request, admin, db, "resolve")
+
+
+@router.post("/alerts/{alert_id}/assign")
+async def assign_alert(
+    alert_id: int,
+    body: AlertAssignIn,
+    request: Request,
+    admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
+    db: AsyncSession = Depends(get_db),
+):
+    from api.core.admin_alerts import alert_to_dict, assign as _assign
+
+    assignee_id = (body.assignee_id or "").strip() or None
+    assignee_name = None
+    if assignee_id is not None:
+        target = (await db.execute(
+            select(User).where(User.id == assignee_id, User.is_admin == True)  # noqa: E712
+        )).scalar_one_or_none()
+        if target is None:
+            raise HTTPException(status_code=422, detail="assignee_id must be an administrator user")
+        assignee_name = target.nickname or target.name
+    row = await _assign(db, alert_id, assignee_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    await record_audit(
+        db, admin.id, "admin_alert_assigned", "admin_alert", str(row.id),
+        detail=f"assignee_id={assignee_id or 'unassigned'}",
+        ip_address=client_ip_or_none(request),
+    )
+    await db.commit()
+    await db.refresh(row)
+    out = alert_to_dict(row)
+    out["assigned_to_name"] = assignee_name
+    return out
+
+
+@router.post("/alerts/evaluate")
+async def evaluate_alerts_now(
+    request: Request,
+    admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Run operational alert checks immediately (also scheduled every 5 min).
+
+    Deduplicates active alerts, updates detection times and occurrence counts,
+    and auto-resolves checks that have returned within normal thresholds.
+    """
+    from api.core.alert_evaluator import run_alert_checks
+
+    summary = await run_alert_checks(db=db, trigger="manual")
+    await record_audit(
+        db, admin.id, "admin_alert_evaluation_run", "admin_alert", "batch",
+        detail=(
+            f"checked={summary['rules_checked']} raised={len(summary['raised_or_updated'])} "
+            f"resolved={summary['auto_resolved']}"
+        ),
+        ip_address=client_ip_or_none(request),
+    )
+    await db.commit()
+    return summary
 
 
 @router.get("/alerts/stream")

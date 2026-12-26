@@ -12,6 +12,7 @@ from alembic import context
 from api.database import Base
 import api.database  # noqa — registers legacy models on Base
 import api.models.admin_governance  # noqa — registers admin RBAC/MFA/approval/idempotency models
+import api.models.analytics_snapshot  # noqa — registers Phase 4 daily snapshot & search aggregate models
 
 config = context.config
 
