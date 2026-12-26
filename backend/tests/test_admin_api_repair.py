@@ -60,8 +60,9 @@ async def admin():
     return await _user(admin=True, name="Admin")
 
 
-def _headers(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _headers(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 async def _user(
@@ -153,8 +154,8 @@ def _ledger(deal: Deal, account: LedgerAccount, direction: LedgerDirection,
 async def test_new_admin_reads_reject_anonymous_and_non_admin(client, admin, path):
     assert (await client.get(path)).status_code == 401
     ordinary = await _user()
-    assert (await client.get(path, headers=_headers(ordinary))).status_code == 403
-    assert (await client.get(path, headers=_headers(admin))).status_code == 200
+    assert (await client.get(path, headers=await _headers(ordinary))).status_code == 403
+    assert (await client.get(path, headers=await _headers(admin))).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -172,7 +173,7 @@ async def test_ops_snapshot_windows_and_definitions_are_durable(client, admin):
         released_at=now - datetime.timedelta(minutes=90))
 
     response = await client.get(
-        "/admin/ops-snapshot?window_hours=1", headers=_headers(admin))
+        "/admin/ops-snapshot?window_hours=1", headers=await _headers(admin))
     assert response.status_code == 200
     body = response.json()
     assert body["timezone"] == "UTC"
@@ -191,7 +192,7 @@ async def test_ops_snapshot_windows_and_definitions_are_durable(client, admin):
     assert old.id != new.id
     assert current.id != previous.id
     assert (await client.get(
-        "/admin/ops-snapshot?window_hours=0", headers=_headers(admin))).status_code == 422
+        "/admin/ops-snapshot?window_hours=0", headers=await _headers(admin))).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -213,7 +214,7 @@ async def test_health_reports_timeout_honestly(client, admin, monkeypatch):
     monkeypatch.setattr(database, "schema_status", slow_schema)
 
     started = asyncio.get_running_loop().time()
-    response = await client.get("/admin/health/services", headers=_headers(admin))
+    response = await client.get("/admin/health/services", headers=await _headers(admin))
     elapsed = asyncio.get_running_loop().time() - started
     assert response.status_code == 200
     assert elapsed < 0.25
@@ -231,7 +232,7 @@ async def test_health_schema_error_is_not_reported_as_healthy(client, admin, mon
         raise RuntimeError("schema query failed with a credential-bearing message")
 
     monkeypatch.setattr(database, "schema_status", broken_schema)
-    response = await client.get("/admin/health/services", headers=_headers(admin))
+    response = await client.get("/admin/health/services", headers=await _headers(admin))
     assert response.status_code == 200
     checks = {row["name"]: row for row in response.json()["checks"]}
     assert checks["database_schema"]["status"] == "unavailable"
@@ -248,7 +249,7 @@ async def test_user_filters_and_filtered_total_header(client, admin):
         name=f"Filter {tag}", account_type=AccountType.buyer_seller)
     await _user(name="No match")
 
-    headers = {**_headers(admin), "Origin": "https://admin.example"}
+    headers = {**await _headers(admin), "Origin": "https://admin.example"}
     response = await client.get(
         f"/admin/users?search={tag}&limit=1&offset=0", headers=headers)
     assert response.status_code == 200
@@ -291,7 +292,7 @@ async def test_user_detail_is_real_bounded_and_never_exposes_credentials(client,
         await db.commit()
 
     response = await client.get(
-        f"/admin/users/{seller.id}", headers=_headers(admin))
+        f"/admin/users/{seller.id}", headers=await _headers(admin))
     assert response.status_code == 200
     body = response.json()
     assert body["user"]["id"] == seller.id
@@ -308,7 +309,7 @@ async def test_user_detail_is_real_bounded_and_never_exposes_credentials(client,
     assert "password_hash" not in serialized
     assert "not-a-real-hash" not in serialized
     assert (await client.get(
-        "/admin/users/does-not-exist", headers=_headers(admin))).status_code == 404
+        "/admin/users/does-not-exist", headers=await _headers(admin))).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -338,7 +339,7 @@ async def test_deals_list_detail_and_status_validation(client, admin):
         ])
         await db.commit()
 
-    headers = _headers(admin)
+    headers = await _headers(admin)
     listing_response = await client.get(
         f"/admin/deals?seller_id={seller.id}", headers=headers)
     assert listing_response.status_code == 200
@@ -371,7 +372,7 @@ async def test_listings_filter_and_are_not_silently_active_only(client, admin):
     cancelled = await _listing(
         seller, name="Cancelled item", status=ListingStatus.cancelled)
 
-    headers = _headers(admin)
+    headers = await _headers(admin)
     active_response = await client.get(
         f"/admin/listings?seller_id={seller.id}&status=active", headers=headers)
     assert active_response.status_code == 200
@@ -406,7 +407,7 @@ async def test_disputes_keep_legacy_and_case_tables_separate(client, admin):
         await db.commit()
 
     response = await client.get(
-        f"/admin/disputes?deal_id={deal.id}", headers=_headers(admin))
+        f"/admin/disputes?deal_id={deal.id}", headers=await _headers(admin))
     assert response.status_code == 200
     body = response.json()
     assert body["total"] == 1
@@ -417,13 +418,13 @@ async def test_disputes_keep_legacy_and_case_tables_separate(client, admin):
     assert body["state_counts"]["open"] >= 1
 
     branched = await client.get(
-        f"/admin/disputes?deal_id={deal.id}&branch=B", headers=_headers(admin))
+        f"/admin/disputes?deal_id={deal.id}&branch=B", headers=await _headers(admin))
     assert branched.status_code == 200
     assert branched.json()["total"] == 1
     assert (await client.get(
-        "/admin/disputes?state=not-real", headers=_headers(admin))).status_code == 422
+        "/admin/disputes?state=not-real", headers=await _headers(admin))).status_code == 422
     assert (await client.get(
-        "/admin/disputes?branch=Z9", headers=_headers(admin))).status_code == 422
+        "/admin/disputes?branch=Z9", headers=await _headers(admin))).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -458,7 +459,7 @@ async def test_payments_normalize_providers_without_double_counting(client, admi
         ])
         await db.commit()
 
-    headers = _headers(admin)
+    headers = await _headers(admin)
     response = await client.get(
         f"/admin/payments?user_id={buyer.id}", headers=headers)
     assert response.status_code == 200
@@ -511,7 +512,7 @@ async def test_finance_integrity_finds_release_revenue_and_manual_refunds(client
         ])
         await db.commit()
 
-    response = await client.get("/admin/finance-integrity", headers=_headers(admin))
+    response = await client.get("/admin/finance-integrity", headers=await _headers(admin))
     assert response.status_code == 200
     body = response.json()
     release_ids = {
@@ -563,7 +564,7 @@ async def test_stores_are_paginated_filtered_and_exclude_deleted(client, admin):
         ])
         await db.commit()
 
-    headers = _headers(admin)
+    headers = await _headers(admin)
     visible = await client.get(
         f"/admin/stores?search={tag}&category=electronics&county=Nairobi",
         headers=headers)
@@ -597,7 +598,7 @@ async def test_zeno_activity_uses_durable_evidence_and_labels_local_metrics(clie
         ])
         await db.commit()
 
-    response = await client.get("/admin/zeno/activity", headers=_headers(admin))
+    response = await client.get("/admin/zeno/activity", headers=await _headers(admin))
     assert response.status_code == 200
     body = response.json()
     durable = body["durable"]
@@ -619,7 +620,7 @@ async def test_fraud_resolution_is_idempotent_audited_and_authorized(client, adm
         db.add(event)
         await db.commit()
         await db.refresh(event)
-    headers = _headers(admin)
+    headers = await _headers(admin)
 
     first = await client.post(
         f"/admin/fraud-events/{event.id}/resolve",
@@ -654,7 +655,7 @@ async def test_fraud_resolution_is_idempotent_audited_and_authorized(client, adm
         await db.refresh(another)
     assert (await client.post(
         f"/admin/fraud-events/{another.id}/resolve",
-        headers=_headers(ordinary))).status_code == 403
+        headers=await _headers(ordinary))).status_code == 403
     assert (await client.post(
         f"/admin/fraud-events/{another.id}/resolve")).status_code == 401
     assert (await client.post(
@@ -678,7 +679,7 @@ async def test_audit_logs_and_user_detail_normalize_null_detail(client, admin):
         ))
         await db.commit()
 
-    headers = _headers(admin)
+    headers = await _headers(admin)
     response = await client.get(
         f"/admin/audit-logs?resource_id={target.id}&limit=10", headers=headers)
     assert response.status_code == 200
@@ -726,9 +727,9 @@ async def test_summary_active_listings_use_the_buyer_visible_definition(
         store_billing_enabled=False,
     ))
     before_summary = (await client.get(
-        "/admin/summary", headers=_headers(admin))).json()["listings_active"]
+        "/admin/summary", headers=await _headers(admin))).json()["listings_active"]
     before_ops = (await client.get(
-        "/admin/ops-snapshot", headers=_headers(admin))).json()["listings"]["active"]
+        "/admin/ops-snapshot", headers=await _headers(admin))).json()["listings"]["active"]
 
     seller = await _user(account_type=AccountType.buyer_seller)
     now = datetime.datetime.utcnow()
@@ -738,9 +739,9 @@ async def test_summary_active_listings_use_the_buyer_visible_definition(
     await _listing(seller, listing_type=ListingType.auction)
 
     summary = (await client.get(
-        "/admin/summary", headers=_headers(admin))).json()
+        "/admin/summary", headers=await _headers(admin))).json()
     ops = (await client.get(
-        "/admin/ops-snapshot", headers=_headers(admin))).json()
+        "/admin/ops-snapshot", headers=await _headers(admin))).json()
     assert summary["listings_active"] - before_summary == 1
     assert ops["listings"]["active"] - before_ops == 1
     assert summary["listings_active"] == ops["listings"]["active"]
@@ -756,33 +757,39 @@ async def test_summary_active_listings_use_the_buyer_visible_definition(
     (Permission.ADMIN_SUMMARY, "/admin/summary"),
 ])
 async def test_admin_reads_enforce_their_named_capability(
-    client, admin, monkeypatch, removed, path,
+    client, removed, path,
 ):
-    """Every admin currently has every flag, but the dependency must still
-    check the flag rather than merely `is_admin`."""
-    import api.core.permissions as permissions
+    """RBAC is resolved from the database per request: an administrator
+    granted every capability except the one a route names is refused with 403
+    naming that capability (never merely checking is_admin)."""
+    from tests.admin_support import make_admin_session_headers
 
-    monkeypatch.setattr(
-        permissions, "_ADMIN_PERMISSIONS",
-        permissions._ADMIN_PERMISSIONS - {removed},
+    limited = await _user(admin=True, name="Limited")
+    grants = [p for p in Permission if p is not removed]
+    headers = await make_admin_session_headers(
+        limited, permissions=grants, replace_roles=True, replace_permissions=True,
     )
-    response = await client.get(path, headers=_headers(admin))
-    assert response.status_code == 403
+    response = await client.get(path, headers=headers)
+    assert response.status_code == 403, response.text
     assert removed.value in response.json()["detail"]
 
 
 @pytest.mark.asyncio
-async def test_promotion_requires_the_promote_admin_capability(client, admin, monkeypatch):
-    import api.core.permissions as permissions
+async def test_promotion_requires_the_promote_admin_capability(client):
+    from tests.admin_support import make_admin_session_headers
 
-    target = await _user()
-    monkeypatch.setattr(
-        permissions, "_ADMIN_PERMISSIONS",
-        permissions._ADMIN_PERMISSIONS - {Permission.PROMOTE_ADMIN},
+    limited = await _user(admin=True, name="NoPromote")
+    grants = [p for p in Permission if p is not Permission.PROMOTE_ADMIN]
+    headers = await make_admin_session_headers(
+        limited, permissions=grants, replace_roles=True, replace_permissions=True,
     )
+    target = await _user()
     response = await client.post(
-        f"/admin/users/{target.id}/promote-admin", headers=_headers(admin))
-    assert response.status_code == 403
+        f"/admin/users/{target.id}/promote-admin", headers=headers,
+        json={"reason": "Should be refused"},
+    )
+    assert response.status_code == 403, response.text
+    assert Permission.PROMOTE_ADMIN.value in response.json()["detail"]
     async with AsyncSessionLocal() as db:
         stored = (await db.execute(
             select(User).where(User.id == target.id))).scalar_one()
@@ -813,7 +820,7 @@ async def test_payment_views_tolerate_historical_null_status(client, admin):
         )
         await db.commit()
 
-    headers = _headers(admin)
+    headers = await _headers(admin)
     payments = await client.get(
         f"/admin/payments?user_id={buyer.id}", headers=headers)
     assert payments.status_code == 200
@@ -836,39 +843,54 @@ async def test_payment_views_tolerate_historical_null_status(client, admin):
 
 @pytest.mark.asyncio
 async def test_admin_access_can_be_revoked_and_ends_at_once(client, admin):
-    """Offboarding: there was no way to take administrator access away."""
+    """Offboarding: revoking admin access is staged for two-person approval,
+    then ends the colleague's admin access immediately."""
     colleague = await _user(admin=True, name="Colleague")
-    no_reason = await client.post(f"/admin/users/{colleague.id}/revoke-admin", headers=_headers(admin))
+    approver = await _user(admin=True, name="Approver")
+    no_reason = await client.post(f"/admin/users/{colleague.id}/revoke-admin", headers=await _headers(admin))
     assert no_reason.status_code == 422
     revoked = await client.post(
-        f"/admin/users/{colleague.id}/revoke-admin", headers=_headers(admin),
+        f"/admin/users/{colleague.id}/revoke-admin", headers=await _headers(admin),
         json={"reason": "Left the company"},
     )
-    assert revoked.status_code == 200, revoked.text
+    # Staged for a second administrator; the initiator cannot approve it.
+    assert revoked.status_code == 202, revoked.text
+    approval_id = revoked.json()["approval"]["id"]
+    self_approve = await client.post(
+        f"/admin/governance/approvals/{approval_id}/approve",
+        headers=await _headers(admin), json={"reason": "self"},
+    )
+    assert self_approve.status_code == 403
+    approved = await client.post(
+        f"/admin/governance/approvals/{approval_id}/approve",
+        headers=await _headers(approver), json={"reason": "Confirmed offboarding"},
+    )
+    assert approved.status_code == 200, approved.text
     async with AsyncSessionLocal() as db:
         stored = (await db.execute(select(User).where(User.id == colleague.id))).scalar_one()
         assert stored.is_admin is False
         audit = (await db.execute(select(AuditLog).where(
             AuditLog.action == "admin_revoked", AuditLog.resource_id == colleague.id))).scalar_one()
-        assert audit.actor_id == admin.id and audit.detail == "Left the company"
+        assert audit.actor_id == approver.id and "Left the company" in (audit.detail or "")
     # Their very next admin request is refused; their account is untouched.
-    assert (await client.get("/admin/summary", headers=_headers(colleague))).status_code == 403
-    again = await client.post(f"/admin/users/{colleague.id}/revoke-admin", headers=_headers(admin),
+    assert (await client.get("/admin/summary", headers=await _headers(colleague))).status_code == 403
+    again = await client.post(f"/admin/users/{colleague.id}/revoke-admin", headers=await _headers(admin),
                               json={"reason": "Left the company"})
     assert again.status_code == 200
+    assert again.json().get("already_revoked") is True
 
 
 @pytest.mark.asyncio
 async def test_admin_access_is_never_revoked_from_yourself_or_the_last_administrator(client, admin):
-    own = await client.post(f"/admin/users/{admin.id}/revoke-admin", headers=_headers(admin),
+    own = await client.post(f"/admin/users/{admin.id}/revoke-admin", headers=await _headers(admin),
                             json={"reason": "Testing"})
     assert own.status_code == 409
-    assert (await client.get("/admin/summary", headers=_headers(admin))).status_code == 200
+    assert (await client.get("/admin/summary", headers=await _headers(admin))).status_code == 200
 
     # Two administrators removing each other at once: the second finds only
     # its target left, and must not leave BROKA with nobody.
     from types import SimpleNamespace
-    from api.domains.admin.router import AdminActionIn, revoke_admin
+    from api.domains.admin_governance.service import _h_revoke
 
     async with AsyncSessionLocal() as db:
         others = (await db.execute(select(User).where(User.is_admin.is_(True)))).scalars().all()
@@ -877,11 +899,12 @@ async def test_admin_access_is_never_revoked_from_yourself_or_the_last_administr
         await db.commit()
     last = await _user(admin=True, name="Last")
     try:
-        request = SimpleNamespace(headers={}, client=None, scope={"type": "http"})
         async with AsyncSessionLocal() as db:
             with pytest.raises(Exception) as refused:
-                await revoke_admin(last.id, request, AdminActionIn(reason="Race"),
-                                   admin=SimpleNamespace(id="someone-else"), db=db)
+                await _h_revoke(
+                    db, {"user_id": last.id},
+                    SimpleNamespace(user_id="someone-else", ip_address=""), "Race", "",
+                )
         assert getattr(refused.value, "status_code", None) == 409
         async with AsyncSessionLocal() as db:
             assert (await db.execute(select(User.is_admin).where(User.id == last.id))).scalar_one() is True
@@ -900,11 +923,11 @@ async def test_suspended_accounts_and_guests_cannot_become_administrators(client
         await db.execute(update(User).where(User.id == guest.id).values(is_guest=True))
         await db.commit()
     for target in (suspended, guest):
-        response = await client.post(f"/admin/users/{target.id}/promote-admin", headers=_headers(admin),
+        response = await client.post(f"/admin/users/{target.id}/promote-admin", headers=await _headers(admin),
                                      json={"reason": "Trying"})
         assert response.status_code == 409, response.text
     already = await _user(admin=True, name="Already")
-    again = await client.post(f"/admin/users/{already.id}/promote-admin", headers=_headers(admin),
+    again = await client.post(f"/admin/users/{already.id}/promote-admin", headers=await _headers(admin),
                               json={"reason": "Again"})
     assert again.status_code == 200
     async with AsyncSessionLocal() as db:
@@ -924,7 +947,7 @@ async def test_the_user_directory_says_which_accounts_are_suspended(client, admi
         await db.execute(update(User).where(User.id == suspended.id)
                          .values(account_status="suspended", suspended_until=until))
         await db.commit()
-    response = await client.get("/admin/users", params={"search": "Suspendedlist"}, headers=_headers(admin))
+    response = await client.get("/admin/users", params={"search": "Suspendedlist"}, headers=await _headers(admin))
     assert response.status_code == 200, response.text
     [row] = [item for item in response.json() if item["id"] == suspended.id]
     assert row["account_status"] == "suspended"
@@ -939,12 +962,12 @@ async def test_the_user_directory_filters_by_account_status(client, admin):
         await db.execute(update(User).where(User.id == restricted.id).values(account_status="restricted"))
         await db.commit()
     response = await client.get(
-        "/admin/users", params={"search": "Statusfilter", "account_status": "restricted"}, headers=_headers(admin),
+        "/admin/users", params={"search": "Statusfilter", "account_status": "restricted"}, headers=await _headers(admin),
     )
     assert response.status_code == 200, response.text
     assert [item["id"] for item in response.json()] == [restricted.id]
     assert response.headers["X-Total-Count"] == "1"
-    assert (await client.get("/admin/users", params={"account_status": "banned"}, headers=_headers(admin))).status_code == 422
+    assert (await client.get("/admin/users", params={"account_status": "banned"}, headers=await _headers(admin))).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -968,7 +991,7 @@ async def test_audit_fraud_and_transaction_filters_the_dashboard_sends_are_appli
                              checkout_request_id=f"ws_CO_{uuid.uuid4().hex}", status=MpesaStatus.success),
         ])
         await db.commit()
-    headers = _headers(admin)
+    headers = await _headers(admin)
 
     audits = await client.get("/admin/audit-logs", params={"action": "filter_probe_action"}, headers=headers)
     assert audits.status_code == 200, audits.text

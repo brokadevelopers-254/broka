@@ -61,8 +61,9 @@ async def _user(admin=False, name="Person") -> User:
     return u
 
 
-def _auth(user) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _auth(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 def _report(**over):
@@ -74,7 +75,7 @@ def _report(**over):
 
 
 async def _file(client, reporter, **over):
-    r = await client.post("/scam-reports", headers=_auth(reporter), json=_report(**over))
+    r = await client.post("/scam-reports", headers=await _auth(reporter), json=_report(**over))
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -99,7 +100,7 @@ class TestFilingAReport:
         assert out["duplicate"] is False
         assert "not a finding against anyone" in out["message"]
         assert "cannot promise to recover money" in out["message"]
-        mine = (await client.get("/feedback", headers=_auth(reporter))).json()["items"]
+        mine = (await client.get("/feedback", headers=await _auth(reporter))).json()["items"]
         assert any(i["id"] == out["id"] and i["kind"] == "complaint" and i["category"] == "safety" for i in mine)
         assert any("police" in step for step in out["next_steps"])
 
@@ -116,14 +117,14 @@ class TestFilingAReport:
         {"reported_account_ref": None}, {"amount_kes": -5},
     ])
     async def test_a_bad_report_is_refused_cleanly(self, client, over):
-        r = await client.post("/scam-reports", headers=_auth(await _user()), json=_report(**over))
+        r = await client.post("/scam-reports", headers=await _auth(await _user()), json=_report(**over))
         assert r.status_code == 422
 
     @pytest.mark.asyncio
     async def test_a_refusal_is_a_message_a_person_can_read_not_a_bare_list(self, client):
         """The app shows `detail.message` (ApiClient reads a structured detail); a list
         of strings would be shown as "Request failed" and tell the person nothing."""
-        r = await client.post("/scam-reports", headers=_auth(await _user()),
+        r = await client.post("/scam-reports", headers=await _auth(await _user()),
                               json=_report(description="bad", reported_account_ref=None))
         assert r.status_code == 422
         detail = r.json()["detail"]
@@ -135,7 +136,7 @@ class TestFilingAReport:
     @pytest.mark.asyncio
     async def test_you_cannot_report_yourself(self, client):
         me = await _user()
-        r = await client.post("/scam-reports", headers=_auth(me),
+        r = await client.post("/scam-reports", headers=await _auth(me),
                               json=_report(reported_user_id=me.id, reported_account_ref=None))
         assert r.status_code == 422 and "yourself" in r.text
 
@@ -143,8 +144,8 @@ class TestFilingAReport:
     async def test_the_reporter_sees_only_their_own(self, client):
         a, b = await _user(), await _user()
         await _file(client, a, reported_account_ref="0700000001")
-        assert len((await client.get("/scam-reports/mine", headers=_auth(a))).json()["items"]) >= 1
-        assert (await client.get("/scam-reports/mine", headers=_auth(b))).json()["items"] == []
+        assert len((await client.get("/scam-reports/mine", headers=await _auth(a))).json()["items"]) >= 1
+        assert (await client.get("/scam-reports/mine", headers=await _auth(b))).json()["items"] == []
 
 
 class TestAReportIsNotAVerdict:
@@ -183,7 +184,7 @@ class TestEvidenceIsPrivate:
     async def _with_evidence(self, client):
         reporter = await _user()
         report = await _file(client, reporter)
-        up = await client.post(f"/scam-reports/{report['id']}/evidence", headers=_auth(reporter),
+        up = await client.post(f"/scam-reports/{report['id']}/evidence", headers=await _auth(reporter),
                                json={"file_name": "../../chat.png", "content_base64": PNG})
         assert up.status_code == 201, up.text
         return reporter, report["id"], up.json()["id"]
@@ -191,7 +192,7 @@ class TestEvidenceIsPrivate:
     @pytest.mark.asyncio
     async def test_the_reporter_can_attach_and_fetch_their_own_image(self, client):
         reporter, rid, eid = await self._with_evidence(client)
-        got = await client.get(f"/scam-reports/evidence/{rid}/{eid}", headers=_auth(reporter))
+        got = await client.get(f"/scam-reports/evidence/{rid}/{eid}", headers=await _auth(reporter))
         assert got.status_code == 200 and got.headers["content-type"] == "image/png"
         assert got.headers["cache-control"] == "private, no-store"
         assert got.headers["x-content-type-options"] == "nosniff"
@@ -202,8 +203,8 @@ class TestEvidenceIsPrivate:
     async def test_anyone_else_gets_a_404_that_does_not_confirm_it_exists(self, client):
         reporter, rid, eid = await self._with_evidence(client)
         stranger = await _user()
-        real = await client.get(f"/scam-reports/evidence/{rid}/{eid}", headers=_auth(stranger))
-        fake = await client.get(f"/scam-reports/evidence/{uuid.uuid4()}/{uuid.uuid4()}", headers=_auth(stranger))
+        real = await client.get(f"/scam-reports/evidence/{rid}/{eid}", headers=await _auth(stranger))
+        fake = await client.get(f"/scam-reports/evidence/{uuid.uuid4()}/{uuid.uuid4()}", headers=await _auth(stranger))
         assert real.status_code == fake.status_code == 404
         assert real.json() == fake.json()
         assert (await client.get(f"/scam-reports/evidence/{rid}/{eid}")).status_code in (401, 403)
@@ -219,12 +220,12 @@ class TestEvidenceIsPrivate:
         mine = await _user()
         my_report = await _file(client, mine, reported_account_ref="0700000009")
         mine_path = f"/scam-reports/evidence/{my_report['id']}/{victims_evidence}"
-        assert (await client.get(mine_path, headers=_auth(mine))).status_code == 404
+        assert (await client.get(mine_path, headers=await _auth(mine))).status_code == 404
         # An administrator may open evidence, but only the evidence of the
         # report named in the path.
         admin = await _user(admin=True)
         admin_path = f"/admin/scam-reports/{my_report['id']}/evidence/{victims_evidence}"
-        assert (await client.get(admin_path, headers=_auth(admin))).status_code == 404
+        assert (await client.get(admin_path, headers=await _auth(admin))).status_code == 404
         # Nothing was shown, so nothing is recorded as viewed.
         async with AsyncSessionLocal() as db:
             viewed = (await db.execute(select(AuditLog).where(
@@ -235,7 +236,7 @@ class TestEvidenceIsPrivate:
     async def test_nobody_but_the_reporter_can_attach_to_a_report(self, client):
         reporter, rid, _ = await self._with_evidence(client)
         other = await _user()
-        r = await client.post(f"/scam-reports/{rid}/evidence", headers=_auth(other),
+        r = await client.post(f"/scam-reports/{rid}/evidence", headers=await _auth(other),
                               json={"content_base64": PNG})
         assert r.status_code == 404
 
@@ -252,7 +253,7 @@ class TestEvidenceIsPrivate:
     async def test_only_real_images_within_the_size_limit_are_stored(self, client, payload, status):
         reporter = await _user()
         report = await _file(client, reporter, reported_account_ref="0700000002")
-        r = await client.post(f"/scam-reports/{report['id']}/evidence", headers=_auth(reporter),
+        r = await client.post(f"/scam-reports/{report['id']}/evidence", headers=await _auth(reporter),
                               json={"content_base64": payload})
         assert r.status_code == status, r.text
 
@@ -262,7 +263,7 @@ class TestEvidenceIsPrivate:
         reporter = await _user()
         report = await _file(client, reporter, reported_account_ref="0700000008")
         exactly = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * (1_500_000 - 8)).decode()
-        r = await client.post(f"/scam-reports/{report['id']}/evidence", headers=_auth(reporter),
+        r = await client.post(f"/scam-reports/{report['id']}/evidence", headers=await _auth(reporter),
                               json={"content_base64": exactly})
         assert r.status_code == 201 and r.json()["size_bytes"] == 1_500_000, r.text
 
@@ -270,7 +271,7 @@ class TestEvidenceIsPrivate:
     async def test_a_report_holds_at_most_three_files(self, client):
         reporter = await _user()
         report = await _file(client, reporter, reported_account_ref="0700000003")
-        codes = [(await client.post(f"/scam-reports/{report['id']}/evidence", headers=_auth(reporter),
+        codes = [(await client.post(f"/scam-reports/{report['id']}/evidence", headers=await _auth(reporter),
                                     json={"content_base64": PNG})).status_code for _ in range(4)]
         assert codes == [201, 201, 201, 409]
 
@@ -278,9 +279,9 @@ class TestEvidenceIsPrivate:
     async def test_an_ordinary_user_cannot_use_the_admin_evidence_route_and_an_admin_is_audited(self, client):
         reporter, rid, eid = await self._with_evidence(client)
         ordinary = await _user()
-        assert (await client.get(f"/admin/scam-reports/{rid}/evidence/{eid}", headers=_auth(ordinary))).status_code == 403
+        assert (await client.get(f"/admin/scam-reports/{rid}/evidence/{eid}", headers=await _auth(ordinary))).status_code == 403
         admin = await _user(admin=True)
-        got = await client.get(f"/admin/scam-reports/{rid}/evidence/{eid}", headers=_auth(admin))
+        got = await client.get(f"/admin/scam-reports/{rid}/evidence/{eid}", headers=await _auth(admin))
         assert got.status_code == 200 and got.headers["cache-control"] == "private, no-store"
         async with AsyncSessionLocal() as db:
             viewed = (await db.execute(select(AuditLog).where(
@@ -291,7 +292,7 @@ class TestEvidenceIsPrivate:
     async def test_evidence_is_never_in_a_listing_the_public_can_reach(self, client):
         reporter, rid, eid = await self._with_evidence(client)
         for path in (f"/feedback/{rid}", "/scam-reports/mine"):
-            assert PNG not in (await client.get(path, headers=_auth(reporter))).text
+            assert PNG not in (await client.get(path, headers=await _auth(reporter))).text
 
 
 class TestAdminReview:
@@ -301,19 +302,19 @@ class TestAdminReview:
         reporters = [await _user() for _ in range(3)]
         ids = [(await _file(client, r, reported_user_id=accused.id, reported_account_ref=None,
                             description="Never delivered after I paid a deposit."))["id"] for r in reporters]
-        assert (await client.get("/admin/scam-reports", headers=_auth(await _user()))).status_code == 403
+        assert (await client.get("/admin/scam-reports", headers=await _auth(await _user()))).status_code == 403
         admin = await _user(admin=True)
-        listed = (await client.get("/admin/scam-reports?limit=100", headers=_auth(admin))).json()["items"]
+        listed = (await client.get("/admin/scam-reports?limit=100", headers=await _auth(admin))).json()["items"]
         mine = [i for i in listed if i["reported_user_id"] == accused.id]
         assert len(mine) == 3 and all(i["different_reporters_30d"] == 3 and i["needs_attention"] for i in mine)
-        detail = (await client.get(f"/admin/scam-reports/{ids[0]}", headers=_auth(admin))).json()
+        detail = (await client.get(f"/admin/scam-reports/{ids[0]}", headers=await _auth(admin))).json()
         assert len(detail["other_reports"]) == 2 and detail["reported_user_id"] == accused.id
 
 
 class TestRestrictionsAndAppeals:
     async def _restricted(self, client):
         admin, person = await _user(admin=True), await _user(name="Restricted")
-        r = await client.post("/admin/scam-reports/restrictions", headers=_auth(admin), json={
+        r = await client.post("/admin/scam-reports/restrictions", headers=await _auth(admin), json={
             "user_id": person.id, "scopes": ["create_listing"], "days": 7,
             "internal_reason": "Four reports of the same fake escrow link in a week.",
             "public_reason": "Posting new listings is paused while we review reports."})
@@ -325,15 +326,15 @@ class TestRestrictionsAndAppeals:
         person = await _user()
         body = {"user_id": person.id, "scopes": ["create_listing"], "days": 7,
                 "internal_reason": "Reports are being reviewed here.", "public_reason": "Paused while we review."}
-        assert (await client.post("/admin/scam-reports/restrictions", headers=_auth(await _user()), json=body)).status_code == 403
+        assert (await client.post("/admin/scam-reports/restrictions", headers=await _auth(await _user()), json=body)).status_code == 403
         admin = await _user(admin=True)
         for bad in ({"days": 0}, {"days": 15}, {"days": 365}, {"scopes": ["delete_account"]}, {"scopes": []},
                     {"internal_reason": "x"}, {"public_reason": "x"}):
-            assert (await client.post("/admin/scam-reports/restrictions", headers=_auth(admin),
+            assert (await client.post("/admin/scam-reports/restrictions", headers=await _auth(admin),
                                       json={**body, **bad})).status_code == 422, bad
-        assert (await client.post("/admin/scam-reports/restrictions", headers=_auth(admin),
+        assert (await client.post("/admin/scam-reports/restrictions", headers=await _auth(admin),
                                   json={**body, "user_id": admin.id})).status_code == 422     # not yourself
-        assert (await client.post("/admin/scam-reports/restrictions", headers=_auth(admin),
+        assert (await client.post("/admin/scam-reports/restrictions", headers=await _auth(admin),
                                   json={**body, "user_id": str(uuid.uuid4())})).status_code == 404
 
     @pytest.mark.asyncio
@@ -341,7 +342,7 @@ class TestRestrictionsAndAppeals:
         before_user = await _user(name="Untouched")
         before = await _standing(before_user.id)
         admin = await _user(admin=True)
-        await client.post("/admin/scam-reports/restrictions", headers=_auth(admin), json={
+        await client.post("/admin/scam-reports/restrictions", headers=await _auth(admin), json={
             "user_id": before_user.id, "scopes": ["create_listing"], "days": 3,
             "internal_reason": "Investigating a repeated report.", "public_reason": "Paused while we review a report."})
         after = await _standing(before_user.id)
@@ -354,7 +355,7 @@ class TestRestrictionsAndAppeals:
     @pytest.mark.asyncio
     async def test_the_person_is_told_what_why_and_until_when_but_never_the_teams_notes(self, client):
         admin, person, rid = await self._restricted(client)
-        mine = (await client.get("/scam-reports/restrictions/mine", headers=_auth(person))).json()["items"]
+        mine = (await client.get("/scam-reports/restrictions/mine", headers=await _auth(person))).json()["items"]
         assert len(mine) == 1 and mine[0]["status"] == "active" and mine[0]["can_appeal"] is True
         assert mine[0]["reason"] == "Posting new listings is paused while we review reports."
         assert mine[0]["scopes"] == ["Post new listings"] and mine[0]["ends"]
@@ -398,7 +399,7 @@ class TestRestrictionsAndAppeals:
             row = await db.get(AccountRestriction, rid)
             row.expires_at = datetime.utcnow() - timedelta(minutes=1)
             await db.commit()
-        mine = (await client.get("/scam-reports/restrictions/mine", headers=_auth(person))).json()["items"]
+        mine = (await client.get("/scam-reports/restrictions/mine", headers=await _auth(person))).json()["items"]
         assert mine[0]["status"] == "expired" and mine[0]["can_appeal"] is False
         from api.domains.scam_reports import service
         async with AsyncSessionLocal() as db:
@@ -408,45 +409,45 @@ class TestRestrictionsAndAppeals:
     async def test_an_appeal_can_be_filed_once_at_a_time_and_only_by_the_person(self, client):
         admin, person, rid = await self._restricted(client)
         other = await _user()
-        assert (await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=_auth(other),
+        assert (await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=await _auth(other),
                                   json={"statement": "I am not the person restricted here."})).status_code == 404
-        assert (await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=_auth(person),
+        assert (await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=await _auth(person),
                                   json={"statement": ""})).status_code == 422
-        first = await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=_auth(person),
+        first = await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=await _auth(person),
                                   json={"statement": "These reports are from a buyer I refused to refund."})
         assert first.status_code == 201, first.text
-        again = await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=_auth(person),
+        again = await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=await _auth(person),
                                   json={"statement": "Please look at this again, I sent photos."})
         assert again.status_code == 409 and "already have an appeal" in again.text
 
     @pytest.mark.asyncio
     async def test_an_overturned_appeal_lifts_the_restriction_and_the_person_is_told(self, client):
         admin, person, rid = await self._restricted(client)
-        appeal = (await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=_auth(person),
+        appeal = (await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=await _auth(person),
                                     json={"statement": "These reports are from a buyer I refused to refund."})).json()
-        queue = (await client.get("/admin/scam-reports/appeals", headers=_auth(admin))).json()["items"]
+        queue = (await client.get("/admin/scam-reports/appeals", headers=await _auth(admin))).json()["items"]
         assert any(a["id"] == appeal["id"] for a in queue)
-        assert (await client.post(f"/admin/scam-reports/appeals/{appeal['id']}/decide", headers=_auth(await _user()),
+        assert (await client.post(f"/admin/scam-reports/appeals/{appeal['id']}/decide", headers=await _auth(await _user()),
                                   json={"outcome": "overturned", "note": "A long enough note."})).status_code == 403
-        done = await client.post(f"/admin/scam-reports/appeals/{appeal['id']}/decide", headers=_auth(admin),
+        done = await client.post(f"/admin/scam-reports/appeals/{appeal['id']}/decide", headers=await _auth(admin),
                                  json={"outcome": "overturned", "note": "The reports did not hold up; restriction removed."})
         assert done.status_code == 200 and done.json()["status"] == "overturned"
-        mine = (await client.get("/scam-reports/restrictions/mine", headers=_auth(person))).json()["items"][0]
+        mine = (await client.get("/scam-reports/restrictions/mine", headers=await _auth(person))).json()["items"][0]
         assert mine["status"] == "lifted" and mine["appeals"][0]["decision"].startswith("The reports did not hold up")
         from api.domains.scam_reports import service
         async with AsyncSessionLocal() as db:
             assert await service.is_restricted(db, person.id, "create_listing") is None
-        assert (await client.post(f"/admin/scam-reports/appeals/{appeal['id']}/decide", headers=_auth(admin),
+        assert (await client.post(f"/admin/scam-reports/appeals/{appeal['id']}/decide", headers=await _auth(admin),
                                   json={"outcome": "upheld", "note": "Changing my mind later on."})).status_code == 409
 
     @pytest.mark.asyncio
     async def test_an_upheld_appeal_leaves_it_to_run_out_and_every_step_is_audited(self, client):
         admin, person, rid = await self._restricted(client)
-        appeal = (await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=_auth(person),
+        appeal = (await client.post(f"/scam-reports/restrictions/{rid}/appeal", headers=await _auth(person),
                                     json={"statement": "I would like this looked at again please."})).json()
-        await client.post(f"/admin/scam-reports/appeals/{appeal['id']}/decide", headers=_auth(admin),
+        await client.post(f"/admin/scam-reports/appeals/{appeal['id']}/decide", headers=await _auth(admin),
                           json={"outcome": "upheld", "note": "The evidence still stands; it ends on its date."})
-        mine = (await client.get("/scam-reports/restrictions/mine", headers=_auth(person))).json()["items"][0]
+        mine = (await client.get("/scam-reports/restrictions/mine", headers=await _auth(person))).json()["items"][0]
         assert mine["status"] == "active"
         async with AsyncSessionLocal() as db:
             actions = {a.action for a in (await db.execute(select(AuditLog).where(
@@ -456,8 +457,8 @@ class TestRestrictionsAndAppeals:
     @pytest.mark.asyncio
     async def test_an_administrator_can_lift_one_with_a_reason(self, client):
         admin, person, rid = await self._restricted(client)
-        assert (await client.post(f"/admin/scam-reports/restrictions/{rid}/lift", headers=_auth(admin),
+        assert (await client.post(f"/admin/scam-reports/restrictions/{rid}/lift", headers=await _auth(admin),
                                   json={"note": "x"})).status_code == 422
-        ok = await client.post(f"/admin/scam-reports/restrictions/{rid}/lift", headers=_auth(admin),
+        ok = await client.post(f"/admin/scam-reports/restrictions/{rid}/lift", headers=await _auth(admin),
                                json={"note": "Reports were withdrawn by the reporter."})
         assert ok.status_code == 200 and ok.json()["status"] == "lifted"

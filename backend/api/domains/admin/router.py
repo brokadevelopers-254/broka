@@ -40,7 +40,8 @@ from api.core.audit import record_audit
 from api.core.client_ip import client_ip_or_none
 from api.core.money import money_decimal
 from api.core.observability import request_id_var
-from api.core.permissions import Permission, require_permission
+from api.core.permissions import Permission, require_any_permission, require_permission
+from api.core.admin_security import require_user_permission, require_actor_permission, AdminActor
 from api.core.fraud import FLAG_PENALTY, compute_trust_score, trust_band
 
 _log = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ _HEALTH_CHECK_TIMEOUT_SECONDS = 3.0
 
 class AdminActionIn(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
+    role_ids: Optional[list[str]] = Field(default=None, max_length=50)
 
 
 # ── Shared serialization / query helpers ─────────────────────────────────────
@@ -778,7 +780,7 @@ async def admin_stores(
     status: Optional[str] = Query(None),
     active: Optional[bool] = None,
     deleted: bool = False,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_STORES, Permission.MANAGE_STORES)),
     db: AsyncSession = Depends(get_db),
 ):
     """Paginated store directory. Deleted stores are excluded by default.
@@ -1082,7 +1084,7 @@ async def admin_listings(
     seller_id: Optional[str] = Query(None, max_length=64),
     store_id: Optional[str] = Query(None, max_length=64),
     search: Optional[str] = Query(None, max_length=100),
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_LISTINGS, Permission.MODERATE_LISTINGS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Paginated listings. `status_counts` is global; `total` is filtered.
@@ -1315,7 +1317,7 @@ async def admin_payments(
 
 @router.get("/finance-integrity")
 async def finance_integrity(
-    admin: User = Depends(require_permission(Permission.VIEW_TRANSACTIONS)),
+    admin: User = Depends(require_permission(Permission.VIEW_FINANCIAL_RECORDS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Read-only financial diagnostics from canonical ledger/deal records.
@@ -1799,76 +1801,84 @@ async def zeno_activity(
 async def promote_to_admin(
     user_id: str,
     request: Request,
+    response: Response,
     body: Optional[AdminActionIn] = None,
-    admin: User = Depends(require_permission(Permission.PROMOTE_ADMIN)),
+    actor: AdminActor = Depends(require_actor_permission(Permission.PROMOTE_ADMIN, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
-    r = await db.execute(select(User).where(User.id == user_id))
-    user = r.scalar_one_or_none()
+    """Stage administrator promotion for two-person approval (never executes directly).
+
+    Roles must be explicitly supplied (`role_ids`); an omitted/empty list
+    promotes with ZERO permissions, never the full administrator set. The
+    account's first administrator access still requires MFA enrollment.
+    """
+    from api.domains.admin_governance.approvals import approval_pending_body, stage_approval
+    from api.domains.admin_governance.service import _active_role_ids
+
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if user.is_admin:
-        # Already an administrator: nothing changes and no second audit row.
-        return {"ok": True, "user_id": user_id}
-    # An administrator signs in to the dashboard with this account's phone
-    # and password: a suspended account, or a storefront guest that has
-    # neither a password nor a full account, must not become one.
+        return {"ok": True, "user_id": user_id, "already_admin": True, "approval_required": False}
     if user.account_status == "suspended":
         raise HTTPException(status_code=409, detail="A suspended account cannot be made an administrator")
     if user.is_guest:
         raise HTTPException(status_code=409, detail="A storefront guest cannot be made an administrator")
-    user.is_admin = True
-    await record_audit(
-        db, admin.id, "admin_promoted", "user", user_id,
-        detail=(body.reason if body else None) or "promoted by administrator",
-        ip_address=client_ip_or_none(request),
+    role_ids = await _active_role_ids(db, body.role_ids if body and body.role_ids else [])
+    reason = ((body.reason if body else None) or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(status_code=422, detail="Give a reason (at least 3 characters) for promoting an administrator")
+    previous = {"is_admin": False, "roles": [], "roles_requested": []}
+    row = await stage_approval(
+        db, action_type="admin.promote", target_id=user_id,
+        payload={"user_id": user_id, "role_ids": role_ids},
+        reason=reason, actor=actor, previous_state=previous,
     )
     await db.commit()
-    return {"ok": True, "user_id": user_id}
+    response.status_code = 202
+    return approval_pending_body(row)
 
 
 @router.post("/users/{user_id}/revoke-admin")
 async def revoke_admin(
     user_id: str,
     request: Request,
+    response: Response,
     body: Optional[AdminActionIn] = None,
-    admin: User = Depends(require_permission(Permission.PROMOTE_ADMIN)),
+    actor: AdminActor = Depends(require_actor_permission(Permission.PROMOTE_ADMIN, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Take administrator access away - the offboarding step the dashboard
-    had no way to do. The account itself stays as it was (a buyer or seller
-    keeps using the app); every /admin route refuses it from its next
-    request, because permissions are read from the database on each one,
-    and the dashboard's sign-in check sends it back to the login page.
+    """Stage administrator offboarding for two-person approval.
 
-    Never the caller's own access (a slip would lock them out mid-task), and
-    never the last administrator (nobody could promote anyone again)."""
-    if user_id == admin.id:
+    Never the caller's own access, never the last administrator, and requires
+    a different authorised Super Admin's approval before is_admin is cleared
+    and sessions/roles are revoked.
+    """
+    from api.domains.admin_governance.approvals import approval_pending_body, stage_approval
+
+    if user_id == actor.user_id:
         raise HTTPException(status_code=409, detail="You cannot remove your own administrator access")
-    # FOR UPDATE on the administrators: two people removing each other at
-    # the same moment must not both succeed and leave nobody (PostgreSQL;
-    # SQLite serialises writers anyway).
-    admins = (await db.execute(
-        select(User.id).where(User.is_admin.is_(True)).with_for_update()
-    )).scalars().all()
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if not user.is_admin:
-        return {"ok": True, "user_id": user_id}
-    if len(admins) <= 1:
+        return {"ok": True, "user_id": user_id, "already_revoked": True, "approval_required": False}
+    admins_count = int((await db.execute(
+        select(func.count(User.id)).where(User.is_admin.is_(True))
+    )).scalar() or 0)
+    if admins_count <= 1:
         raise HTTPException(status_code=409, detail="BROKA must keep at least one administrator")
-    reason = (body.reason if body else None) or ""
-    if len(reason.strip()) < 3:
+    reason = ((body.reason if body else None) or "").strip()
+    if len(reason) < 3:
         raise HTTPException(status_code=422, detail="Give a reason (at least 3 characters)")
-    user.is_admin = False
-    await record_audit(
-        db, admin.id, "admin_revoked", "user", user_id,
-        detail=reason.strip(),
-        ip_address=client_ip_or_none(request),
+    row = await stage_approval(
+        db, action_type="admin.revoke", target_id=user_id,
+        payload={"user_id": user_id},
+        reason=reason, actor=actor, previous_state={"is_admin": True},
     )
     await db.commit()
-    return {"ok": True, "user_id": user_id}
+    response.status_code = 202
+    return approval_pending_body(row)
 
 
 @router.post("/users/{user_id}/flag")
@@ -1963,7 +1973,7 @@ async def ai_savings(admin: User = Depends(require_permission(Permission.ADMIN_S
 @router.get("/ledger-integrity")
 async def ledger_integrity(
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(require_permission(Permission.VIEW_TRANSACTIONS)),
+    admin: User = Depends(require_permission(Permission.VIEW_FINANCIAL_RECORDS)),
 ):
     """Escrow ledger health.
 
@@ -2047,7 +2057,7 @@ async def get_audit_logs(
     action: Optional[str] = Query(None, max_length=100),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.VIEW_AUDIT_LOGS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Filtered audit trail. X-Total-Count is the filtered total."""
@@ -2070,6 +2080,12 @@ async def get_audit_logs(
         .limit(limit).offset(offset)
     )).scalars().all()
     response.headers["X-Total-Count"] = str(total)
+    # Sensitive audit-trail access is itself audited (never the secrets in it).
+    await record_audit(
+        db, admin.id, "admin_audit_logs_viewed", "audit_log", "collection",
+        detail=f"filters action={action or ''} resource={resource_type or ''}/{resource_id or ''} actor={actor_id or ''} offset={offset} limit={limit}"[:500],
+    )
+    await db.commit()
     return [_audit_item(row, include_ip=True) for row in rows]
 
 
@@ -2196,7 +2212,7 @@ async def get_event_catalog(
 async def run_media_backfill(
     request: Request,
     rows_per_kind: int = Query(50, ge=1, le=500),
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_user_permission(Permission.MANAGE_SECURITY_CONFIG, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
     """Run one media backfill pass now (the 5-minute sweep runs smaller

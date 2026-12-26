@@ -78,15 +78,16 @@ async def _user(*, admin=False, name=None) -> User:
     return user
 
 
-def _auth(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _auth(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 async def _file(client, user, **fields) -> dict:
     body = {"kind": "complaint", "category": "seller_conduct", "severity": "normal",
             "subject": "Seller problem", "body": "Details of what happened."}
     body.update(fields)
-    r = await client.post("/feedback", headers=_auth(user), json=body)
+    r = await client.post("/feedback", headers=await _auth(user), json=body)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -126,7 +127,7 @@ async def test_the_queue_shows_who_filed_it_and_sorts_by_priority(client):
     admin, reporter = await _user(admin=True), await _user(name="Wanjiru Reporter")
     low = await _file(client, reporter, severity="low", subject="Low one")
     urgent = await _file(client, reporter, severity="urgent", subject="Urgent one")
-    r = await client.get("/admin/feedback?sort=priority", headers=_auth(admin))
+    r = await client.get("/admin/feedback?sort=priority", headers=await _auth(admin))
     assert r.status_code == 200, r.text
     items = r.json()["items"]
     assert [i["id"] for i in items] == [urgent["id"], low["id"]]
@@ -134,9 +135,9 @@ async def test_the_queue_shows_who_filed_it_and_sorts_by_priority(client):
     assert items[0]["reporter"]["name"] == "Wanjiru Reporter"
     assert items[0]["sla_hours"] == 4 and items[0]["sla_breached"] is False
 
-    found = await client.get("/admin/feedback?search=urgent", headers=_auth(admin))
+    found = await client.get("/admin/feedback?search=urgent", headers=await _auth(admin))
     assert [i["id"] for i in found.json()["items"]] == [urgent["id"]]
-    assert (await client.get("/admin/feedback?queue=nope", headers=_auth(admin))).status_code == 422
+    assert (await client.get("/admin/feedback?queue=nope", headers=await _auth(admin))).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -148,11 +149,11 @@ async def test_overdue_queue_and_stats_count_missed_deadlines(client):
         row = (await db.execute(select(UserFeedback).where(UserFeedback.id == old["id"]))).scalar_one()
         row.created_at = datetime.utcnow() - timedelta(hours=10)  # past the 4h urgent deadline
         await db.commit()
-    overdue = await client.get("/admin/feedback?queue=overdue", headers=_auth(admin))
+    overdue = await client.get("/admin/feedback?queue=overdue", headers=await _auth(admin))
     assert [i["id"] for i in overdue.json()["items"]] == [old["id"]]
     assert overdue.json()["items"][0]["sla_breached"] is True
 
-    stats = (await client.get("/admin/feedback/stats", headers=_auth(admin))).json()
+    stats = (await client.get("/admin/feedback/stats", headers=await _auth(admin))).json()
     assert stats["sla_breached"] == 1 and stats["sla_breached_urgent"] == 1
     assert stats["unanswered"] == 2
     assert stats["open_by_severity"] == {"urgent": 1, "normal": 1}
@@ -176,10 +177,10 @@ async def test_detail_brings_the_listing_user_deal_and_history(client):
         listing_id, deal_id = listing.id, deal.id
     filed = await _file(client, reporter, related_listing_id=listing_id,
                         related_deal_id=deal_id, related_user_id=seller.id)
-    await client.patch(f"/admin/feedback/{filed['id']}", headers=_auth(admin),
+    await client.patch(f"/admin/feedback/{filed['id']}", headers=await _auth(admin),
                        json={"status": "in_progress"})
 
-    r = await client.get(f"/admin/feedback/{filed['id']}", headers=_auth(admin))
+    r = await client.get(f"/admin/feedback/{filed['id']}", headers=await _auth(admin))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["related_listing"]["name"] == "Used phone"
@@ -191,15 +192,15 @@ async def test_detail_brings_the_listing_user_deal_and_history(client):
         ("user_feedback_triaged", "in_progress")]
     assert body["timeline"][0]["actor_id"] == admin.id
 
-    assert (await client.get("/admin/feedback/missing", headers=_auth(admin))).status_code == 404
-    assert (await client.get(f"/admin/feedback/{filed['id']}", headers=_auth(reporter))).status_code == 403
+    assert (await client.get("/admin/feedback/missing", headers=await _auth(admin))).status_code == 404
+    assert (await client.get(f"/admin/feedback/{filed['id']}", headers=await _auth(reporter))).status_code == 403
 
 
 @pytest.mark.asyncio
 async def test_a_reply_reaches_the_person_who_filed_it(client, pushes):
     admin, reporter = await _user(admin=True), await _user()
     filed = await _file(client, reporter)
-    r = await client.patch(f"/admin/feedback/{filed['id']}", headers=_auth(admin),
+    r = await client.patch(f"/admin/feedback/{filed['id']}", headers=await _auth(admin),
                            json={"admin_response": "We have spoken to the seller."})
     assert r.status_code == 200, r.text
     assert r.json()["notified_devices"] == 1
@@ -211,7 +212,7 @@ async def test_a_reply_reaches_the_person_who_filed_it(client, pushes):
 
     # A status that tells the user nothing new sends nothing.
     pushes.clear()
-    quiet = await client.patch(f"/admin/feedback/{filed['id']}", headers=_auth(admin),
+    quiet = await client.patch(f"/admin/feedback/{filed['id']}", headers=await _auth(admin),
                                json={"status": "acknowledged"})
     assert quiet.json()["notified_devices"] is None and pushes == []
 
@@ -220,7 +221,7 @@ async def test_a_reply_reaches_the_person_who_filed_it(client, pushes):
 async def test_an_explicit_status_is_kept_when_replying(client):
     admin, reporter = await _user(admin=True), await _user()
     filed = await _file(client, reporter)
-    r = await client.patch(f"/admin/feedback/{filed['id']}", headers=_auth(admin),
+    r = await client.patch(f"/admin/feedback/{filed['id']}", headers=await _auth(admin),
                            json={"status": "open", "admin_response": "Still looking."})
     # It used to come back "acknowledged": the auto-acknowledge for a reply
     # overrode the status the administrator had just chosen.
@@ -233,7 +234,7 @@ async def test_resolving_a_complaint_closes_its_alert_and_tells_the_user(client,
     filed = await _file(client, reporter, severity="urgent")
     [alert] = await _alerts()
     assert alert.status == "open"
-    r = await client.patch(f"/admin/feedback/{filed['id']}", headers=_auth(admin),
+    r = await client.patch(f"/admin/feedback/{filed['id']}", headers=await _auth(admin),
                            json={"status": "resolved"})
     assert r.status_code == 200
     [alert] = await _alerts()
@@ -249,12 +250,12 @@ async def test_search_finds_the_reference_the_app_shows_and_treats_wildcards_lit
     # The app shows the reporter "#" + the first six hex digits, upper case.
     reference = "#" + target["id"].replace("-", "")[:6].upper()
 
-    r = await client.get("/admin/feedback", params={"search": reference}, headers=_auth(admin))
+    r = await client.get("/admin/feedback", params={"search": reference}, headers=await _auth(admin))
     assert r.status_code == 200, r.text
     assert [i["id"] for i in r.json()["items"]] == [target["id"]]
-    r = await client.get("/admin/feedback", params={"search": reference[1:].lower()}, headers=_auth(admin))
+    r = await client.get("/admin/feedback", params={"search": reference[1:].lower()}, headers=await _auth(admin))
     assert [i["id"] for i in r.json()["items"]] == [target["id"]]
 
     # "%" is a character to find, not "match everything".
-    r = await client.get("/admin/feedback", params={"search": "%"}, headers=_auth(admin))
+    r = await client.get("/admin/feedback", params={"search": "%"}, headers=await _auth(admin))
     assert [i["id"] for i in r.json()["items"]] == [percent["id"]]

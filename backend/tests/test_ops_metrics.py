@@ -251,6 +251,7 @@ async def test_every_sweep_task_reports_its_failure(monkeypatch):
         label
         for label, _ in (*workers._PERIODIC_CRITICAL_TASKS, *workers._PERIODIC_MAINTENANCE_TASKS)
     }
-    assert len(expected) == 20
+    # 7 critical + 16 maintenance tasks registered in workers.py (23 distinct labels).
+    assert len(expected) == 23
     assert {task for _, task in failed} == expected
-    assert len(failed) == 20
+    assert len(failed) == 23

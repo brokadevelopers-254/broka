@@ -53,3 +53,15 @@ class AdminAlert(Base):
     # column must never block a write on a missing row (AGENTS.md rule).
     acknowledged_by = sa.Column(sa.String, nullable=True)
     resolved_at = sa.Column(sa.DateTime, nullable=True)
+    # Phase 4 alerting metadata (all nullable / defaulted so existing rows
+    # and fresh create_all tables migrate cleanly on SQLite and Postgres).
+    source = sa.Column(sa.String(64), nullable=True, index=True)
+    first_detected_at = sa.Column(sa.DateTime, nullable=True)
+    last_detected_at = sa.Column(sa.DateTime, nullable=True)
+    occurrence_count = sa.Column(
+        sa.Integer, nullable=False, default=1, server_default="1"
+    )
+    # Assignee user id as a plain string (never an FK — see AGENTS.md).
+    assigned_to = sa.Column(sa.String, nullable=True, index=True)
+    resolution_notes = sa.Column(sa.Text, nullable=True)
+    escalated_at = sa.Column(sa.DateTime, nullable=True)

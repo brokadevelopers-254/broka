@@ -63,8 +63,9 @@ async def client():
         yield c
 
 
-def _h(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _h(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 def _user(uid: str, *, admin: bool = False, seller: bool = False) -> User:
@@ -309,7 +310,7 @@ class TestRules:
 @pytest.mark.asyncio
 class TestRoutes:
     async def test_a_custom_range_and_a_county_over_http(self, client, market):
-        r = await client.get("/admin/intelligence/market/rankings", headers=_h("u-admin"), params={
+        r = await client.get("/admin/intelligence/market/rankings", headers=await _h("u-admin"), params={
             "from": "2025-06-11T12:00:00Z", "to": "2025-06-18T12:00:00Z", "county": "Mombasa"})
         assert r.status_code == 200, r.text
         body = r.json()
@@ -322,11 +323,11 @@ class TestRoutes:
                        {"from": "2025-01-01T00:00:00Z", "to": "2025-06-01T00:00:00Z"},
                        {"from": "2999-01-01T00:00:00Z", "to": "2999-01-02T00:00:00Z"},
                        {"from": "yesterday", "to": "today"}):
-            r = await client.get("/admin/intelligence/market/rankings", headers=_h("u-admin"), params=params)
+            r = await client.get("/admin/intelligence/market/rankings", headers=await _h("u-admin"), params=params)
             assert r.status_code == 422, params
 
     async def test_demand_is_for_administrators(self, client, market):
-        ok = await client.get("/admin/intelligence/market/demand", headers=_h("u-admin"))
+        ok = await client.get("/admin/intelligence/market/demand", headers=await _h("u-admin"))
         assert ok.status_code == 200, ok.text
         assert {"categories", "counties", "growth", "window"} <= set(ok.json())
-        assert (await client.get("/admin/intelligence/market/demand", headers=_h("u-b1"))).status_code == 403
+        assert (await client.get("/admin/intelligence/market/demand", headers=await _h("u-b1"))).status_code == 403

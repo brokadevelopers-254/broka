@@ -149,7 +149,16 @@ def is_live(sub: Optional[StoreSubscription], now: Optional[datetime] = None) ->
 
 
 async def store_live(db: AsyncSession, store: Store, now: Optional[datetime] = None) -> bool:
-    """Both halves together: the store is open and its plan is paid up."""
+    """Both halves together: the store is open and its plan is paid up.
+
+    An administrative suspension also closes the shop to buyers; it is
+    separate from the owner's own is_active toggle, which suspension never
+    changes, so an admin reinstatement does not undo a shop the owner had
+    closed themselves."""
+    if getattr(store, "admin_status", None) == "suspended":
+        until = getattr(store, "admin_suspended_until", None)
+        if until is None or until > (now or datetime.utcnow()):
+            return False
     if not store.is_active:
         return False
     if not enabled():

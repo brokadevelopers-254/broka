@@ -62,8 +62,9 @@ async def _user(*, admin: bool = False) -> User:
     return user
 
 
-def _headers(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _headers(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 async def _open_count() -> int:
@@ -101,7 +102,7 @@ async def test_event_creates_alert_and_dedups(client):
         },
     )
     assert await _open_count() == before + 1
-    r = await client.get("/admin/alerts", headers=_headers(admin))
+    r = await client.get("/admin/alerts", headers=await _headers(admin))
     assert r.status_code == 200
     body = r.json()
     assert body["total"] >= 1 and body["unread"] >= 1
@@ -136,7 +137,7 @@ async def test_fraud_and_payment_events_create_alerts():
 async def test_list_filters_and_unread(client):
     admin = await _user(admin=True)
     r = await client.get(
-        "/admin/alerts?kind=fraud_flagged", headers=_headers(admin)
+        "/admin/alerts?kind=fraud_flagged", headers=await _headers(admin)
     )
     assert r.status_code == 200
     body = r.json()
@@ -145,24 +146,24 @@ async def test_list_filters_and_unread(client):
     # unread honours the kind filter
     r2 = await client.get(
         "/admin/alerts?kind=fraud_flagged&status=all",
-        headers=_headers(admin),
+        headers=await _headers(admin),
     )
     assert r2.json()["unread"] == body["unread"]
     # bad status is a 422, not a silent empty page
     r3 = await client.get(
-        "/admin/alerts?status=bogus", headers=_headers(admin)
+        "/admin/alerts?status=bogus", headers=await _headers(admin)
     )
     assert r3.status_code == 422
     # non-admins cannot read
     ordinary = await _user()
-    r4 = await client.get("/admin/alerts", headers=_headers(ordinary))
+    r4 = await client.get("/admin/alerts", headers=await _headers(ordinary))
     assert r4.status_code == 403
 
 
 @pytest.mark.asyncio
 async def test_ack_resolve_idempotent(client):
     admin = await _user(admin=True)
-    h = _headers(admin)
+    h = await _headers(admin)
     created = await client.post(
         "/admin/alerts",
         json={"kind": "ops_note", "severity": "info", "title": "note"},
@@ -199,7 +200,7 @@ async def test_ack_resolve_idempotent(client):
 @pytest.mark.asyncio
 async def test_manual_create_validation_and_404s(client):
     admin = await _user(admin=True)
-    h = _headers(admin)
+    h = await _headers(admin)
     bad = await client.post(
         "/admin/alerts",
         json={"kind": "x", "severity": "extreme", "title": "t"},
@@ -226,7 +227,7 @@ async def test_manual_create_validation_and_404s(client):
     denied = await client.post(
         "/admin/alerts",
         json={"kind": "x", "severity": "info", "title": "t"},
-        headers=_headers(ordinary),
+        headers=await _headers(ordinary),
     )
     assert denied.status_code == 403
 
@@ -234,7 +235,7 @@ async def test_manual_create_validation_and_404s(client):
 @pytest.mark.asyncio
 async def test_auto_resolve_on_dispute_resolved(client):
     admin = await _user(admin=True)
-    h = _headers(admin)
+    h = await _headers(admin)
     await emit(
         EventType.DISPUTE_OPENED,
         aggregate="dispute",
@@ -275,7 +276,8 @@ async def test_sse_smoke():
     # plus the first stats frame, then sends http.disconnect; the
     # generator must observe it and end the response promptly.
     admin = await _user(admin=True)
-    token = create_access_token({"sub": admin.id})
+    headers = await _headers(admin)
+    token = headers["Authorization"].split(" ", 1)[1]
     received: list[dict] = []
 
     async def receive():

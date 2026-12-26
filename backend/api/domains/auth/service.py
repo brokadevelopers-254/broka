@@ -811,12 +811,22 @@ class AuthService:
 
     # ── Login: phone + password/biometric ────────────────────────────────────
 
-    async def login(self, phone: str, password: str) -> dict:
+    async def login(self, phone: str, password: str, ip_address: Optional[str] = None) -> dict:
         phone = _normalize_phone(phone)
         user = await self.repo.get_by_phone(phone)
         # Checked even when there is no such account - see verify_login_password.
         password_ok = await verify_login_password(password, user.password_hash if user else None)
         if not user or not password_ok:
+            if user is not None and user.is_admin:
+                # Audit failed administrator password attempts (never log the
+                # attempted password) without changing the generic 401 body.
+                from api.core.audit import record_audit
+                await record_audit(
+                    self.db, user.id, "admin_login_failed", "user", user.id,
+                    detail="Invalid password on administrator sign-in attempt",
+                    ip_address=ip_address,
+                )
+                await self.db.commit()
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid phone number or password",
@@ -825,6 +835,33 @@ class AuthService:
         ensure_not_suspended(user.account_status, user.suspended_until)
         user.last_seen = datetime.utcnow()
         session_id = await activity.open_session(self.db, user.id)
+        if user.is_admin:
+            from api.core.audit import record_audit
+            from api.core.admin_alerts import create_alert
+            from api.models.user_activity import UserSession
+            from sqlalchemy import select as _select
+            prior_ips = set((await self.db.execute(
+                _select(UserSession.ip_address).where(
+                    UserSession.user_id == user.id,
+                    UserSession.id != session_id,
+                    UserSession.ip_address.is_not(None),
+                ).limit(20)
+            )).scalars().all())
+            prior_ips.discard(None)
+            await record_audit(
+                self.db, user.id, "admin_login_succeeded", "user_session", session_id,
+                detail="Administrator password sign-in completed; MFA verification still required for admin tools",
+                ip_address=ip_address,
+                after={"session_id": session_id},
+            )
+            if ip_address and prior_ips and ip_address not in prior_ips:
+                await create_alert(
+                    self.db, kind="admin_auth_unusual", severity="medium",
+                    title="Administrator sign-in from an unfamiliar IP address",
+                    body=f"Administrator {user.name} ({user.id}) signed in from new IP {ip_address} (MFA still required).",
+                    href="/settings?tab=security",
+                    meta={"dedupe": f"admin_login_ip:{user.id}:{ip_address}", "user_id": user.id, "ip": ip_address},
+                )
         await self.db.commit()
 
         token = create_access_token(access_claims(user.id, session_id, is_guest=user.is_guest))
@@ -939,7 +976,15 @@ class AuthService:
         from api.domains.reviews.stats import seller_review_figures
         review = (await seller_review_figures(self.db, [user.id])).get(
             user.id, (0, None))
-        return self._user_dict(user, review)
+        data = self._user_dict(user, review)
+        if user.is_admin:
+            # Additive fields for admin clients: exact DB-resolved RBAC grants
+            # and roles, never a hardcoded all-permissions shortcut.
+            from api.core.permissions import get_effective_admin_permission_values
+            from api.core.admin_security import get_user_role_slugs
+            data["admin_permissions"] = sorted(await get_effective_admin_permission_values(self.db, user.id))
+            data["admin_roles"] = await get_user_role_slugs(self.db, user.id)
+        return data
 
     async def update_profile(
         self,

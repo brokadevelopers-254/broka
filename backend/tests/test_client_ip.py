@@ -278,7 +278,8 @@ class TestDiagnostics:
             db.add_all([user, admin])
             await db.commit()
         as_user = {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
-        as_admin = {"Authorization": f"Bearer {create_access_token({'sub': admin.id})}"}
+        from tests.admin_support import make_admin_session_headers
+        as_admin = await make_admin_session_headers(admin)
         path = "/admin/diagnostics/client-ip"
 
         assert (await client.get(path)).status_code == 401

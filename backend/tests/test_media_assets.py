@@ -93,7 +93,8 @@ async def _user(name="Seller", **extra) -> tuple[User, dict]:
         db.add(u)
         await db.commit()
         await db.refresh(u)
-    return u, {"Authorization": f"Bearer {create_access_token({'sub': u.id})}"}
+    from tests.admin_support import make_admin_session_headers
+    return u, await make_admin_session_headers(u)
 
 
 async def _store_owner() -> tuple[User, dict]:

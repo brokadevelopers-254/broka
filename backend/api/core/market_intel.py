@@ -584,6 +584,79 @@ async def first_reply_minutes(db: AsyncSession, start: datetime, end: datetime) 
     return compute_response_times([tuple(r) for r in rows], end), False
 
 
+async def overview(
+    db: AsyncSession, *, window_days: int = 7,
+    start: Optional[datetime] = None, end: Optional[datetime] = None,
+    now: Optional[datetime] = None,
+) -> dict:
+    """Headline marketplace KPI strip for /intelligence/market/overview.
+
+    Uses the same deal-agreement, completion, staff-exclusion and live-listing
+    definitions as performance() and _live_listings() so the strip never
+    disagrees with the panels below it.
+    """
+    from api.database import Dispute
+    from api.models.store import Store
+    from api.domains.listings.paid import live_clause
+
+    now = now or datetime.utcnow()
+    if start is None or end is None:
+        end, start = now, now - timedelta(days=window_days)
+    days = max(1, int(round((end - start).total_seconds() / 86400.0)))
+    staff = _staff()
+
+    live_listings = int((await db.execute(
+        select(func.count(Listing.id)).where(
+            Listing.status == ListingStatus.active, live_clause(now))
+    )).scalar() or 0)
+
+    new_listings = int((await db.execute(
+        select(func.count(Listing.id)).where(
+            Listing.created_at >= start, Listing.created_at < end)
+    )).scalar() or 0)
+
+    agreed_conds = (
+        Deal.created_at >= start, Deal.created_at < end,
+        Deal.status.in_(list(_AGREED_STATES)),
+        Deal.seller_id.not_in(staff), Deal.buyer_id.not_in(staff),
+    )
+    agreed_row = (await db.execute(
+        select(func.count(Deal.id), func.coalesce(func.sum(Deal.agreed_price), 0.0)).where(*agreed_conds)
+    )).one()
+    deals_agreed = int(agreed_row[0] or 0)
+    gmv_kes = round(float(agreed_row[1] or 0.0), 2)
+    avg_deal_kes = round(gmv_kes / deals_agreed, 2) if deals_agreed > 0 else None
+
+    deals_completed = int((await db.execute(
+        select(func.count(Deal.id)).where(
+            Deal.released_at >= start, Deal.released_at < end,
+            Deal.status == DealStatus.released,
+            Deal.seller_id.not_in(staff), Deal.buyer_id.not_in(staff))
+    )).scalar() or 0)
+
+    disputes_opened = int((await db.execute(
+        select(func.count(Dispute.id)).where(
+            Dispute.created_at >= start, Dispute.created_at < end)
+    )).scalar() or 0)
+
+    active_stores = int((await db.execute(
+        select(func.count(Store.id)).where(Store.deleted_at.is_(None))
+    )).scalar() or 0)
+
+    return {
+        "window": {"start": start.isoformat() + "Z", "end": end.isoformat() + "Z", "days": days},
+        "live_listings": live_listings,
+        "new_listings": new_listings,
+        "deals_agreed": deals_agreed,
+        "deals_completed": deals_completed,
+        "gmv_kes": gmv_kes,
+        "avg_deal_kes": avg_deal_kes,
+        "disputes_opened": disputes_opened,
+        "active_stores": active_stores,
+        "generated_at": now.isoformat() + "Z",
+    }
+
+
 async def _live_listings(db: AsyncSession, seller_ids: list[str], now: datetime) -> dict[str, int]:
     from api.domains.listings.paid import live_clause
 

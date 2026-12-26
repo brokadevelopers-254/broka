@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core import account_status
 from api.core.observability import request_id_var
-from api.core.permissions import Permission, require_permission
+from api.core.permissions import Permission, require_any_permission, require_permission
 from api.database import User, get_db
 from api.models.account_moderation import AccountModerationEvent
 
@@ -120,7 +120,7 @@ async def _apply(
 @router.get("/users/{user_id}/moderation")
 async def account_moderation_history(
     user_id: str,
-    admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_USERS, Permission.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db),
 ):
     """The account's status and its history of changes, newest first."""

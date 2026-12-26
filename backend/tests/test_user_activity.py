@@ -518,14 +518,22 @@ class TestEngagementFigures:
 
 @pytest.mark.asyncio
 class TestAdminReads:
+    @staticmethod
+    async def _admin_headers(admin):
+        # AdminSecurityMiddleware requires a live MFA-verified server session (sid)
+        # on /admin/* requests; bare JWTs without a UserSession are refused with 401.
+        from tests.admin_support import make_admin_session_headers
+        return await make_admin_session_headers(admin)
+
     async def test_live_counts_an_open_session_with_a_recent_heartbeat(self, client):
         admin = await _user(admin=True)
+        ah = await self._admin_headers(admin)
         member = await _user()
         now = datetime.utcnow()
         await _session(member.id, started_at=now - timedelta(minutes=2),
                        last_active_at=now - timedelta(minutes=1))
 
-        r = await client.get("/admin/activity/live", headers=_auth(admin.id))
+        r = await client.get("/admin/activity/live", headers=ah)
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["active_users_now"] >= 1
@@ -550,6 +558,7 @@ class TestAdminReads:
 
     async def test_the_user_table_and_profile_show_recent_activity(self, client):
         admin = await _user(admin=True)
+        ah = await self._admin_headers(admin)
         member = await _user(name="Table Member")
         now = datetime.utcnow()
         await _session(member.id, started_at=now - timedelta(hours=2),
@@ -558,7 +567,7 @@ class TestAdminReads:
         await _activity_day(member.id, now.date(), seconds=300)
 
         r = await client.get(
-            "/admin/activity/users", params={"search": "Table Member"}, headers=_auth(admin.id),
+            "/admin/activity/users", params={"search": "Table Member"}, headers=ah,
         )
         assert r.status_code == 200, r.text
         assert r.headers["X-Total-Count"] == "1"
@@ -569,31 +578,33 @@ class TestAdminReads:
         assert row["foreground_seconds_30d"] == 300
         assert "phone" not in row and "email" not in row
 
-        profile = await client.get(f"/admin/activity/users/{member.id}", headers=_auth(admin.id))
+        profile = await client.get(f"/admin/activity/users/{member.id}", headers=ah)
         assert profile.status_code == 200, profile.text
         body = profile.json()
         assert body["totals"]["sessions"] == 1
         assert body["last_30_days"]["foreground_seconds"] == 300
         assert body["recent_sessions"][0]["end_reason"] == "inactive"
 
-        missing = await client.get("/admin/activity/users/no-such-user", headers=_auth(admin.id))
+        missing = await client.get("/admin/activity/users/no-such-user", headers=ah)
         assert missing.status_code == 404
 
     async def test_retention_refuses_a_range_longer_than_its_limit(self, client):
         admin = await _user(admin=True)
+        ah = await self._admin_headers(admin)
         r = await client.get(
             "/admin/activity/retention",
             params={"from": "2023-01-01T00:00:00Z", "to": "2024-01-01T00:00:00Z"},
-            headers=_auth(admin.id),
+            headers=ah,
         )
         assert r.status_code == 422
 
     async def test_engagement_answers_for_a_range(self, client):
         admin = await _user(admin=True)
+        ah = await self._admin_headers(admin)
         r = await client.get(
             "/admin/activity/engagement",
             params={"from": "2024-01-01T00:00:00Z", "to": "2024-01-08T00:00:00Z"},
-            headers=_auth(admin.id),
+            headers=ah,
         )
         assert r.status_code == 200, r.text
         body = r.json()

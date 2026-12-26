@@ -203,7 +203,7 @@ async def report_catalog(
 @router.post("/preview")
 async def report_preview(
     body: SpecIn,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Build a report without storing it."""
@@ -219,7 +219,7 @@ async def report_preview(
 async def create_run(
     body: RunIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Build a report and store it in the archive."""
@@ -271,7 +271,7 @@ async def get_run(
 async def regenerate_run(
     run_id: str,
     request: Request,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Build the same spec over the same period again, as a new run. The old
@@ -307,6 +307,10 @@ async def run_pdf(
         raise HTTPException(status_code=409, detail="This report failed to build; regenerate it first.")
     meta = rb.run_meta(run)
     pdf = render_pdf(run.payload)
+    from api.core.audit import record_audit
+    await record_audit(db, admin.id, "report_pdf_exported", "report_run", run.id,
+                       detail=f"Report PDF export: {str(meta.get('title') or '')[:120]}")
+    await db.commit()
     return Response(content=pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{pdf_filename(meta)}"',
         "Cache-Control": "no-store",
@@ -330,7 +334,7 @@ async def list_definitions(
 async def create_definition(
     body: DefinitionIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Save a report, optionally on a schedule."""
@@ -364,7 +368,7 @@ async def update_definition(
     definition_id: str,
     body: DefinitionPatch,
     request: Request,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Change a saved report. `expected_version` must be the version read:
@@ -415,7 +419,7 @@ async def update_definition(
 async def delete_definition(
     definition_id: str,
     request: Request,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Remove a saved report and stop its schedule. Its runs stay in the archive."""
@@ -434,7 +438,7 @@ async def delete_definition(
 async def run_definition(
     definition_id: str,
     request: Request,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Run a saved report now: over its own dates, or, when it is scheduled,

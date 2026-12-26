@@ -41,7 +41,15 @@ async def client():
 @pytest_asyncio.fixture(autouse=True)
 async def clean():
     async with AsyncSessionLocal() as db:
-        for model in (AuditLog, AdminAlert, UserFeedback, Store, User):
+        # audit_logs is append-only; never deleted between tests
+        from api.models.admin_governance import (
+            AdminSecurityProfile, AdminUserPermission, AdminUserRole,
+        )
+        from api.models.user_activity import UserSession
+        for model in (
+            UserSession, AdminUserPermission, AdminUserRole, AdminSecurityProfile,
+            AdminAlert, UserFeedback, Store, User,
+        ):
             await db.execute(delete(model))
         await db.commit()
     yield
@@ -72,8 +80,9 @@ async def _store(owner: User) -> Store:
     return store
 
 
-def _auth(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _auth(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 @pytest.mark.asyncio
@@ -83,7 +92,7 @@ async def test_a_store_report_reaches_admin_with_store_owner_context_and_triage(
     description = "The owner asked me to pay outside BROKA. SECRET-DETAILS"
 
     response = await client.post(
-        f"/stores/{store.id}/reports", headers=_auth(reporter),
+        f"/stores/{store.id}/reports", headers=await _auth(reporter),
         json={"category": "safety", "description": description},
     )
     assert response.status_code == 201, response.text
@@ -108,13 +117,13 @@ async def test_a_store_report_reaches_admin_with_store_owner_context_and_triage(
         assert [a.meta for a in alerts] == [{"feedback_id": report_id}]
 
     queue = await client.get(
-        f"/admin/feedback?related_store_id={store.id}", headers=_auth(admin),
+        f"/admin/feedback?related_store_id={store.id}", headers=await _auth(admin),
     )
     assert queue.status_code == 200, queue.text
     assert [item["id"] for item in queue.json()["items"]] == [report_id]
     assert queue.json()["items"][0]["related_store_id"] == store.id
 
-    detail = await client.get(f"/admin/feedback/{report_id}", headers=_auth(admin))
+    detail = await client.get(f"/admin/feedback/{report_id}", headers=await _auth(admin))
     assert detail.status_code == 200, detail.text
     body = detail.json()
     assert body["related_store"]["name"] == store.name
@@ -122,7 +131,7 @@ async def test_a_store_report_reaches_admin_with_store_owner_context_and_triage(
     assert body["related_user"]["id"] == owner.id
 
     resolved = await client.patch(
-        f"/admin/feedback/{report_id}", headers=_auth(admin),
+        f"/admin/feedback/{report_id}", headers=await _auth(admin),
         json={"status": "resolved", "admin_response": "We reviewed the report with the owner."},
     )
     assert resolved.status_code == 200, resolved.text
@@ -135,13 +144,13 @@ async def test_an_owner_cannot_report_their_own_store_and_unknown_stores_404(cli
     store = await _store(owner)
 
     own = await client.post(
-        f"/stores/{store.id}/reports", headers=_auth(owner),
+        f"/stores/{store.id}/reports", headers=await _auth(owner),
         json={"description": "This is my own store report."},
     )
     assert own.status_code == 422
 
     missing = await client.post(
-        "/stores/not-a-store/reports", headers=_auth(reporter),
+        "/stores/not-a-store/reports", headers=await _auth(reporter),
         json={"description": "This store does not exist."},
     )
     assert missing.status_code == 404
@@ -161,13 +170,13 @@ async def test_reporting_requires_auth_and_a_real_description(client):
     assert anonymous.status_code == 401
 
     short = await client.post(
-        f"/stores/{other_store.id}/reports", headers=_auth(reporter),
+        f"/stores/{other_store.id}/reports", headers=await _auth(reporter),
         json={"description": "too short"},
     )
     assert short.status_code == 422
 
     invalid = await client.post(
-        f"/stores/{other_store.id}/reports", headers=_auth(reporter),
+        f"/stores/{other_store.id}/reports", headers=await _auth(reporter),
         json={"category": "not-a-category", "description": "A valid report description."},
     )
     assert invalid.status_code == 422

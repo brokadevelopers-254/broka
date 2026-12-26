@@ -59,8 +59,9 @@ async def client():
         yield c
 
 
-def _h(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _h(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 @pytest_asyncio.fixture(scope="module")
@@ -131,7 +132,7 @@ async def market():
 
 @pytest.mark.asyncio
 async def test_pulse_counts_the_week_against_the_one_before(client, market):
-    r = await client.get("/admin/intelligence/pulse?window_days=7", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/pulse?window_days=7", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     body = r.json()
     m = body["metrics"]
@@ -172,7 +173,7 @@ async def test_pulse_counts_the_week_against_the_one_before(client, market):
 
 @pytest.mark.asyncio
 async def test_categories_weigh_demand_against_supply(client, market):
-    r = await client.get("/admin/intelligence/categories?window_days=30", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/categories?window_days=30", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     by_key = {c["key"]: c for c in r.json()["categories"]}
     electronics, fashion, phones = by_key["electronics"], by_key["fashion"], by_key["phones"]
@@ -187,7 +188,7 @@ async def test_categories_weigh_demand_against_supply(client, market):
 
 @pytest.mark.asyncio
 async def test_geography_groups_by_county(client, market):
-    r = await client.get("/admin/intelligence/geography", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/geography", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     by_key = {c["key"]: c for c in r.json()["counties"]}
     assert by_key["nairobi"]["supply_live"] == 3  # L1, L2, L7 - not the admin's L4
@@ -197,7 +198,7 @@ async def test_geography_groups_by_county(client, market):
 
 @pytest.mark.asyncio
 async def test_sellers_shows_waiting_buyers_and_stale_listings(client, market):
-    r = await client.get("/admin/intelligence/sellers", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/sellers", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["waiting_total"] == 1
@@ -215,7 +216,7 @@ async def test_funnel_follows_signups_through_both_journeys(client, market):
     r = await client.get(
         "/admin/intelligence/funnel",
         params={"from": (now - timedelta(days=30)).isoformat() + "Z", "to": now.isoformat() + "Z"},
-        headers=_h(market["admin"]),
+        headers=await _h(market["admin"]),
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -225,13 +226,13 @@ async def test_funnel_follows_signups_through_both_journeys(client, market):
                       "got_buyer_contact": 2, "agreed_deal": 1}
     assert buyer == {"signed_up": 4, "engaged": 2, "messaged_seller": 2, "agreed_deal": 1}
     assert body["seller_journey"][1]["pct_of_start"] == 50.0
-    bad = await client.get("/admin/intelligence/funnel?from=nonsense", headers=_h(market["admin"]))
+    bad = await client.get("/admin/intelligence/funnel?from=nonsense", headers=await _h(market["admin"]))
     assert bad.status_code == 422
 
 
 @pytest.mark.asyncio
 async def test_cohorts_have_one_row_per_week(client, market):
-    r = await client.get("/admin/intelligence/cohorts?weeks=4", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/cohorts?weeks=4", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     rows = r.json()["cohorts"]
     assert len(rows) == 4
@@ -244,7 +245,7 @@ async def test_cohorts_have_one_row_per_week(client, market):
 
 @pytest.mark.asyncio
 async def test_insights_endpoint_points_at_what_to_do(client, market):
-    r = await client.get("/admin/intelligence/insights", headers=_h(market["admin"]))
+    r = await client.get("/admin/intelligence/insights", headers=await _h(market["admin"]))
     assert r.status_code == 200, r.text
     body = r.json()
     ids = [i["id"] for i in body["insights"]]
@@ -260,16 +261,16 @@ async def test_insights_endpoint_points_at_what_to_do(client, market):
 @pytest.mark.asyncio
 async def test_intelligence_is_admin_only(client, market):
     for path in ("pulse", "insights", "categories", "geography", "funnel", "cohorts", "sellers"):
-        r = await client.get(f"/admin/intelligence/{path}", headers=_h(market["buyer1"]))
+        r = await client.get(f"/admin/intelligence/{path}", headers=await _h(market["buyer1"]))
         assert r.status_code == 403, path
-    assert (await client.get("/admin/reports", headers=_h(market["buyer1"]))).status_code == 403
+    assert (await client.get("/admin/reports", headers=await _h(market["buyer1"]))).status_code == 403
 
 
 # ── Reports ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_generate_list_read_and_regenerate_a_report(client, market):
-    h = _h(market["admin"])
+    h = await _h(market["admin"])
     first = await client.post("/admin/reports/generate", json={"kind": "weekly"}, headers=h)
     assert first.status_code == 200, first.text
     report = first.json()
@@ -302,7 +303,7 @@ async def test_generate_list_read_and_regenerate_a_report(client, market):
 
 @pytest.mark.asyncio
 async def test_preview_is_computed_not_stored(client, market):
-    h = _h(market["admin"])
+    h = await _h(market["admin"])
     async with AsyncSessionLocal() as db:
         before = len((await db.execute(select(AdminReport.id))).all())
     r = await client.get("/admin/reports/preview?kind=daily", headers=h)

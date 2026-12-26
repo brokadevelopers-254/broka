@@ -75,7 +75,8 @@ def _runtime_stats_reset() -> dict:
         "recipients_claimed": 0,
         "messages_attempted": 0,
         "provider_accepted": 0,
-        "confirmed_delivered": 0,
+        "in_app_available": 0,
+        "device_confirmed": 0,
         "failures": 0,
         "retries_scheduled": 0,
         "retries_exhausted": 0,
@@ -102,7 +103,8 @@ class PassResult:
     recipients_claimed: int = 0
     messages_attempted: int = 0
     provider_accepted: int = 0
-    confirmed_delivered: int = 0
+    in_app_available: int = 0
+    device_confirmed: int = 0
     failures: int = 0
     retries_scheduled: int = 0
     retries_exhausted: int = 0
@@ -1055,23 +1057,47 @@ async def deliver_recipient(
 
 
 async def complete_published_communications(db: AsyncSession, *, now: datetime) -> int:
+    """Settle delivery campaigns whose recipient rows are all terminal.
+
+    Non-incident communications (announcement, maintenance, product_update)
+    transition to status="completed". INCIDENT communications NEVER infer
+    operational resolution from recipient delivery: they only receive
+    `delivery_settled_at`, remain status="published", and stay open until an
+    authorised administrator explicitly resolves them via resolve-incident.
+    """
     pending = exists().where(
         and_(
             ServiceCommunicationRecipient.communication_id == ServiceCommunication.id,
             ServiceCommunicationRecipient.status.in_(("queued", "sending", "retry_scheduled")),
         )
     )
+    settled_where = and_(
+        ServiceCommunication.status == "published",
+        ServiceCommunication.published_at.is_not(None),
+        ~pending,
+    )
     result = await db.execute(
         update(ServiceCommunication)
         .where(
-            ServiceCommunication.status == "published",
-            ServiceCommunication.published_at.is_not(None),
-            ~pending,
+            settled_where,
+            ServiceCommunication.communication_type != "incident",
         )
-        .values(status="completed", completed_at=now, updated_at=now)
+        .values(
+            status="completed", completed_at=now,
+            delivery_settled_at=now, updated_at=now,
+        )
+    )
+    inc_result = await db.execute(
+        update(ServiceCommunication)
+        .where(
+            settled_where,
+            ServiceCommunication.communication_type == "incident",
+            ServiceCommunication.delivery_settled_at.is_(None),
+        )
+        .values(delivery_settled_at=now, updated_at=now)
     )
     await db.commit()
-    return int(result.rowcount or 0)
+    return int(result.rowcount or 0) + int(inc_result.rowcount or 0)
 
 
 async def run_service_communications_pass(
@@ -1136,8 +1162,10 @@ async def run_service_communications_pass(
         result.messages_attempted += int(item.get("attempted") or 0)
         if status == "provider_accepted":
             result.provider_accepted += 1
-        elif status == "delivered":
-            result.confirmed_delivered += 1
+        elif status == "delivered" and item.get("channel") == "in_app":
+            # deliver_recipient returns channel="in_app" status="delivered"
+            # ONLY for in-app feed availability - never a push receipt.
+            result.in_app_available += 1
         elif status == "retry_scheduled":
             result.retries_scheduled += 1
         elif status == "failed":
@@ -1162,7 +1190,8 @@ async def run_service_communications_pass(
         "recipients_claimed": result.recipients_claimed,
         "messages_attempted": result.messages_attempted,
         "provider_accepted": result.provider_accepted,
-        "confirmed_delivered": result.confirmed_delivered,
+        "in_app_available": result.in_app_available,
+        "device_confirmed": result.device_confirmed,
         "failures": result.failures,
         "retries_scheduled": result.retries_scheduled,
         "retries_exhausted": result.retries_exhausted,
@@ -1170,10 +1199,10 @@ async def run_service_communications_pass(
     if result.communications_claimed or result.recipients_claimed:
         logger.info(
             "[service_communications] event=pass claimed=%d published=%d recipients=%d "
-            "attempted=%d accepted=%d delivered=%d retries=%d failed=%d elapsed=%.2fs",
+            "attempted=%d accepted=%d in_app=%d device_confirmed=%d retries=%d failed=%d elapsed=%.2fs",
             result.communications_claimed, result.communications_published,
             result.recipients_claimed, result.messages_attempted, result.provider_accepted,
-            result.confirmed_delivered, result.retries_scheduled,
+            result.in_app_available, result.device_confirmed, result.retries_scheduled,
             result.failures, elapsed,
         )
     return result

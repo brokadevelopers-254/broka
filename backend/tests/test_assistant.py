@@ -38,8 +38,9 @@ async def client():
         yield c
 
 
-def _h(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _h(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 def _user(uid: str, phone: str, *, admin: bool, created: datetime = NOW) -> User:
@@ -178,10 +179,10 @@ async def test_only_administrators_can_ask_and_unknown_fields_are_refused(client
     async with AsyncSessionLocal() as db:
         db.add_all([_user("ast-admin", "+254711000401", admin=True), _user("ast-buyer", "+254711000402", admin=False)])
         await db.commit()
-    ok = await client.post("/admin/assistant/ask", json={"question": "Tell me a joke"}, headers=_h("ast-admin"))
+    ok = await client.post("/admin/assistant/ask", json={"question": "Tell me a joke"}, headers=await _h("ast-admin"))
     assert ok.status_code == 200
     assert ok.json()["intent"] == "help"
-    refused = await client.post("/admin/assistant/ask", json={"question": "Tell me a joke"}, headers=_h("ast-buyer"))
+    refused = await client.post("/admin/assistant/ask", json={"question": "Tell me a joke"}, headers=await _h("ast-buyer"))
     assert refused.status_code == 403
-    extra = await client.post("/admin/assistant/ask", json={"question": "x", "sql": "drop"}, headers=_h("ast-admin"))
+    extra = await client.post("/admin/assistant/ask", json={"question": "x", "sql": "drop"}, headers=await _h("ast-admin"))
     assert extra.status_code == 422

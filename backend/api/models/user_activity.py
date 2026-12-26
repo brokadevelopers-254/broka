@@ -40,6 +40,15 @@ class UserSession(Base):
     # logout | revoked | suspended | inactive. "inactive" is the only reason
     # a later heartbeat may reopen a session.
     end_reason = Column(String(32), nullable=True)
+    # Administrator security state (admin_governance): held on the server-side
+    # session, never trusted from a client-supplied header or cookie value.
+    # Ending the session immediately stops both new admin API calls and
+    # refresh-token exchanges that reference it.
+    mfa_verified_at = Column(DateTime, nullable=True)
+    reauthenticated_at = Column(DateTime, nullable=True)
+    device_label = Column(String(120), nullable=True)
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(300), nullable=True)
 
     __table_args__ = (
         Index("ix_user_sessions_last_active", "last_active_at"),

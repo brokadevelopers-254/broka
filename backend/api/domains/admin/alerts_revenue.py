@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.audit import record_audit
 from api.core.client_ip import client_ip_or_none
-from api.core.permissions import Permission, require_permission
+from api.core.permissions import Permission, require_any_permission, require_permission
 from api.database import Deal, Dispute, DisputeStatus, Listing, User, get_db
 from api.domains.admin.router import (
     _deal_item,
@@ -42,6 +42,11 @@ router = APIRouter()
 
 class AdminActionIn(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class AlertAssignIn(BaseModel):
+    assignee_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class AlertCreateIn(BaseModel):
@@ -60,13 +65,15 @@ async def list_alerts(
     status: str = Query("open"),
     severity: Optional[str] = Query(None),
     kind: Optional[str] = Query(None, max_length=64),
+    source: Optional[str] = Query(None, max_length=64),
+    assigned_to: Optional[str] = Query(None, max_length=64),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
     db: AsyncSession = Depends(get_db),
 ):
     from api.core.admin_alerts import list_alerts as _list
-    from api.models.admin_alert import AlertSeverity, AlertStatus
+    from api.models.admin_alert import AlertSeverity
 
     if status not in ("open", "acknowledged", "resolved", "all"):
         raise HTTPException(
@@ -77,12 +84,26 @@ async def list_alerts(
         raise HTTPException(status_code=422, detail="unknown severity")
     rows, total, unread = await _list(
         db, status=status, severity=severity, kind=kind,
+        source=source, assigned_to=assigned_to,
         limit=limit, offset=offset,
     )
     from api.core.admin_alerts import alert_to_dict
 
+    # One batched lookup for assignee display names (no N+1 queries).
+    assignee_ids = sorted({r.assigned_to for r in rows if r.assigned_to})
+    names: dict[str, str] = {}
+    if assignee_ids:
+        for uid, name, nick in (await db.execute(
+            select(User.id, User.name, User.nickname).where(User.id.in_(assignee_ids))
+        )).all():
+            names[uid] = (nick or name or uid)
+    items = []
+    for row in rows:
+        d = alert_to_dict(row)
+        d["assigned_to_name"] = names.get(row.assigned_to) if row.assigned_to else None
+        items.append(d)
     return {
-        "items": [alert_to_dict(row) for row in rows],
+        "items": items,
         "total": total,
         "unread": unread,
     }
@@ -137,12 +158,15 @@ async def _transition(
     from api.core.admin_alerts import acknowledge, alert_to_dict, resolve
 
     fn = acknowledge if action == "acknowledge" else resolve
-    row = await fn(db, alert_id, admin.id, (body.reason if body else None))
+    note_arg = None
+    if body is not None:
+        note_arg = body.notes or body.reason if action == "resolve" else body.reason
+    row = await fn(db, alert_id, admin.id, note_arg)
     if row is None:
         raise HTTPException(status_code=404, detail="Alert not found")
     await record_audit(
         db, admin.id, f"admin_alert_{action}d", "admin_alert", str(row.id),
-        detail=(body.reason if body else None) or f"{action}d by administrator",
+        detail=note_arg or f"{action}d by administrator",
         ip_address=client_ip_or_none(request),
     )
     await db.commit()
@@ -174,10 +198,71 @@ async def resolve_alert(
     return await _transition(alert_id, body, request, admin, db, "resolve")
 
 
+@router.post("/alerts/{alert_id}/assign")
+async def assign_alert(
+    alert_id: int,
+    body: AlertAssignIn,
+    request: Request,
+    admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
+    db: AsyncSession = Depends(get_db),
+):
+    from api.core.admin_alerts import alert_to_dict, assign as _assign
+
+    assignee_id = (body.assignee_id or "").strip() or None
+    assignee_name = None
+    if assignee_id is not None:
+        target = (await db.execute(
+            select(User).where(User.id == assignee_id, User.is_admin == True)  # noqa: E712
+        )).scalar_one_or_none()
+        if target is None:
+            raise HTTPException(status_code=422, detail="assignee_id must be an administrator user")
+        assignee_name = target.nickname or target.name
+    row = await _assign(db, alert_id, assignee_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    await record_audit(
+        db, admin.id, "admin_alert_assigned", "admin_alert", str(row.id),
+        detail=f"assignee_id={assignee_id or 'unassigned'}",
+        ip_address=client_ip_or_none(request),
+    )
+    await db.commit()
+    await db.refresh(row)
+    out = alert_to_dict(row)
+    out["assigned_to_name"] = assignee_name
+    return out
+
+
+@router.post("/alerts/evaluate")
+async def evaluate_alerts_now(
+    request: Request,
+    admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Run operational alert checks immediately (also scheduled every 5 min).
+
+    Deduplicates active alerts, updates detection times and occurrence counts,
+    and auto-resolves checks that have returned within normal thresholds.
+    """
+    from api.core.alert_evaluator import run_alert_checks
+
+    summary = await run_alert_checks(db=db, trigger="manual")
+    await record_audit(
+        db, admin.id, "admin_alert_evaluation_run", "admin_alert", "batch",
+        detail=(
+            f"checked={summary['rules_checked']} raised={len(summary['raised_or_updated'])} "
+            f"resolved={summary['auto_resolved']}"
+        ),
+        ip_address=client_ip_or_none(request),
+    )
+    await db.commit()
+    return summary
+
+
 @router.get("/alerts/stream")
 async def alerts_stream(
     request: Request,
     admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    db: AsyncSession = Depends(get_db),
 ):
     """Server-Sent Events: new alerts, unread stats, and heartbeats.
 
@@ -186,8 +271,16 @@ async def alerts_stream(
     and a `: ping` comment heartbeat every 15s so idle proxies do not cut
     the stream. Stops promptly when the client disconnects.
     """
-    from api.database import AsyncSessionLocal
+    from api.database import AsyncSessionLocal, release_connection
     from api.models.admin_alert import AdminAlert, AlertStatus
+
+    # FastAPI keeps Depends(get_db) open for the entire lifetime of a
+    # StreamingResponse. _load_user ran SELECT queries on this session, leaving a
+    # read transaction open; without releasing it here, every connected SSE client
+    # pins a pooled DB connection (pool ceiling 3+2 per process) for the entire
+    # life of the browser tab, starving /auth/me and normal API requests.
+    # End the read transaction now so the connection returns to the pool.
+    await release_connection(db, before="alerts_stream.loop")
 
     try:
         last_id = int(request.headers.get("Last-Event-ID", "0") or 0)
@@ -226,18 +319,23 @@ async def alerts_stream(
         while True:
             if await request.is_disconnected():
                 break
-            async with AsyncSessionLocal() as db:
-                rows = await _new_since(db, cursor)
+            frames: list[str] = []
+            async with AsyncSessionLocal() as poll_db:
+                rows = await _new_since(poll_db, cursor)
                 from api.core.admin_alerts import alert_to_dict
 
                 for row in rows:
                     cursor = max(cursor, int(row.id))
-                    yield f"event: alert\ndata: {json.dumps(alert_to_dict(row))}\n\n"
+                    frames.append(f"event: alert\ndata: {json.dumps(alert_to_dict(row))}\n\n")
                 now = time.monotonic()
                 if now - stats_at >= 15:
                     stats_at = now
-                    yield f"event: stats\ndata: {json.dumps({'unread': await _unread(db)})}\n\n"
-                    yield ": ping\n\n"
+                    frames.append(f"event: stats\ndata: {json.dumps({'unread': await _unread(poll_db)})}\n\n")
+                    frames.append(": ping\n\n")
+            # poll_db is closed before yielding, and sleeps run with zero DB
+            # sessions checked out. Yielding frames buffers only tiny strings.
+            for frame in frames:
+                yield frame
             for _ in range(50):  # 5s in 100ms slices, abortable on disconnect
                 await asyncio.sleep(0.1)
                 if await request.is_disconnected():
@@ -260,7 +358,7 @@ async def admin_revenue(
     from_: Optional[str] = Query(None, alias="from"),
     to: Optional[str] = Query(None),
     bucket: str = Query("day"),
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.VIEW_FINANCIAL_RECORDS)),
     db: AsyncSession = Depends(get_db),
 ):
     """BROKA income vs platform costs. Reads finance permission; never
@@ -321,7 +419,7 @@ def _listing_item(listing: Listing) -> dict:
 @router.get("/listings/{listing_id}")
 async def admin_listing_detail(
     listing_id: str,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_LISTINGS, Permission.MODERATE_LISTINGS)),
     db: AsyncSession = Depends(get_db),
 ):
     listing = (
@@ -380,7 +478,7 @@ async def admin_dispute_detail(
 @router.get("/stores/{store_id}")
 async def admin_store_detail(
     store_id: str,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_STORES, Permission.MANAGE_STORES)),
     db: AsyncSession = Depends(get_db),
 ):
     store = (

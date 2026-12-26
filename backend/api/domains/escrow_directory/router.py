@@ -12,7 +12,8 @@ PUBLIC (no sign-in; a buyer reads this before deciding to deal), mounted at
   GET /escrow-providers/{id}         one provider, in full (or its notice, when
                                      it is not listed and has one)
 
-ADMIN (MANAGE_ESCROW_PROVIDERS), mounted at /admin/escrow-providers:
+ADMIN (VIEW_ESCROW_PROVIDERS / MANAGE_ESCROW_PROVIDERS for reads and edits;
+APPROVE_ESCROW_PROVIDERS + two-person approval for approve/suspend/reject), mounted at /admin/escrow-providers:
 
   GET   /                      every provider, whatever its status, with what
                                blocks approval and what is out of date
@@ -41,9 +42,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.core.audit import record_audit
 from api.core.client_ip import client_ip, client_ip_or_none
 from api.core.config import settings
-from api.core.permissions import Permission, require_permission
+from api.core.permissions import Permission, require_any_permission, require_permission
+from api.core.admin_security import (
+    AdminActor, get_security_settings, require_admin_actor, require_actor_permission,
+    require_reauthenticated, require_user_permission,
+)
+from api.core.db_idempotency import execute_idempotent
+from api.domains.admin_governance.approvals import (
+    ExecutionResult, approval_pending_body, register_approval_spec, stage_approval,
+)
 from api.core.rate_limit import escrow_directory_limiter
-from api.database import User, get_db
+from api.database import AsyncSessionLocal, User, get_db
 
 from . import catalogue, fees, projection, repository, schema
 
@@ -181,7 +190,9 @@ def _admin(record: dict, version: int) -> dict:
 
 @admin_router.get("")
 async def admin_list(
-    admin: User = Depends(require_permission(Permission.MANAGE_ESCROW_PROVIDERS)),
+    admin: User = Depends(require_any_permission(
+        Permission.VIEW_ESCROW_PROVIDERS, Permission.MANAGE_ESCROW_PROVIDERS, Permission.APPROVE_ESCROW_PROVIDERS,
+    )),
     db: AsyncSession = Depends(get_db),
 ):
     records = await repository.all_records(db)
@@ -199,7 +210,9 @@ async def admin_list(
 @admin_router.get("/{provider_id}")
 async def admin_get(
     provider_id: str,
-    admin: User = Depends(require_permission(Permission.MANAGE_ESCROW_PROVIDERS)),
+    admin: User = Depends(require_any_permission(
+        Permission.VIEW_ESCROW_PROVIDERS, Permission.MANAGE_ESCROW_PROVIDERS, Permission.APPROVE_ESCROW_PROVIDERS,
+    )),
     db: AsyncSession = Depends(get_db),
 ):
     record = await repository.get_record(db, provider_id)
@@ -211,24 +224,40 @@ async def admin_get(
 
 @admin_router.post("", status_code=201)
 async def admin_create(
-    body: CreateIn, request: Request,
-    admin: User = Depends(require_permission(Permission.MANAGE_ESCROW_PROVIDERS)),
+    body: CreateIn, request: Request, response: Response,
+    admin: User = Depends(require_user_permission(Permission.MANAGE_ESCROW_PROVIDERS, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
-    try:
-        result = await repository.create_provider(db, body.record, actor_id=admin.id, reason=body.reason)
-    except repository.DirectoryError as error:
-        _fail(error)
-    await record_audit(db, admin.id, "escrow_provider_created", "escrow_provider", result["record"]["id"],
-                       detail=body.reason, ip_address=client_ip_or_none(request))
-    await db.commit()
-    return _admin(result["record"], result["version"])
+    """Create a draft escrow provider with DB-transactional idempotency (X-Idempotency-Key)."""
+    async def _create():
+        try:
+            result = await repository.create_provider(
+                db, body.record, actor_id=admin.id, reason=body.reason,
+            )
+        except repository.DirectoryError as error:
+            _fail(error)
+            raise
+        await record_audit(
+            db, admin.id, "escrow_provider_created", "escrow_provider", result["record"]["id"],
+            detail=body.reason, ip_address=client_ip_or_none(request),
+        )
+        return _admin(result["record"], result["version"]), result["record"]["id"]
+
+    outcome = await execute_idempotent(
+        db, scope="escrow_directory:create", actor_id=admin.id,
+        key=request.headers.get("x-idempotency-key"),
+        payload=body.model_dump(mode="json"), default_status=201, fn=_create,
+    )
+    response.status_code = outcome.status_code
+    if outcome.replayed:
+        response.headers["X-Idempotent-Replay"] = "true"
+    return outcome.body
 
 
 @admin_router.patch("/{provider_id}")
 async def admin_edit(
     provider_id: str, body: EditIn, request: Request,
-    admin: User = Depends(require_permission(Permission.MANAGE_ESCROW_PROVIDERS)),
+    admin: User = Depends(require_user_permission(Permission.MANAGE_ESCROW_PROVIDERS, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -249,7 +278,7 @@ async def admin_edit(
 @admin_router.post("/{provider_id}/review")
 async def admin_review(
     provider_id: str, body: ReviewIn, request: Request,
-    admin: User = Depends(require_permission(Permission.MANAGE_ESCROW_PROVIDERS)),
+    admin: User = Depends(require_user_permission(Permission.MANAGE_ESCROW_PROVIDERS)),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -266,19 +295,107 @@ async def admin_review(
     return _admin(result["record"], result["version"])
 
 
-@admin_router.post("/{provider_id}/status")
-async def admin_status(
-    provider_id: str, body: StatusIn, request: Request,
-    admin: User = Depends(require_permission(Permission.MANAGE_ESCROW_PROVIDERS)),
-    db: AsyncSession = Depends(get_db),
-):
+@register_approval_spec("escrow.provider_status", Permission.APPROVE_ESCROW_PROVIDERS, target_type="escrow_provider")
+async def _exec_escrow_status(db: AsyncSession, payload: dict, actor: AdminActor, reason: str, ip: str) -> ExecutionResult:
+    provider_id = payload["provider_id"]
+    target_status = payload["status"]
+    record_before = await repository.get_record(db, provider_id)
+    if record_before is None:
+        raise HTTPException(status_code=404, detail="No such provider")
+    v_before = await repository.stored_version(db, provider_id)
+    before = {"status": record_before["status"], "version": v_before}
     try:
         result = await repository.change_status(
-            db, provider_id, body.status, actor_id=admin.id, reason=body.reason,
-            public_notice=body.public_notice, expected_version=body.expected_version)
+            db, provider_id, target_status,
+            actor_id=payload.get("_initiator_id") or actor.user_id,
+            reason=reason, public_notice=payload.get("public_notice"),
+            expected_version=payload.get("expected_version"),
+        )
     except repository.DirectoryError as error:
         _fail(error)
-    await record_audit(db, admin.id, f"escrow_provider_{body.status}", "escrow_provider", provider_id,
-                       detail=body.reason, ip_address=client_ip_or_none(request))
+        raise
+    # Refresh catalogue snapshot after commit via post_commit so public listing
+    # and other workers see the status without waiting for cache TTL.
+    after = {"status": result["record"]["status"], "version": result["version"]}
+    await record_audit(
+        db, payload.get("_initiator_id") or actor.user_id,
+        f"escrow_provider_{target_status}", "escrow_provider", provider_id,
+        detail=f"{reason} (initiated by {payload.get('_initiator_id')}, approved by {actor.user_id})",
+        ip_address=ip or None, before=before, after=after,
+    )
+
+    async def _refresh_catalogue() -> None:
+        async with AsyncSessionLocal() as fresh_db:
+            await _records(fresh_db)
+
+    return ExecutionResult(
+        result={**_admin(result["record"], result["version"]), "approval_status": "executed"},
+        previous_state=before, resulting_state=after, post_commit=_refresh_catalogue,
+    )
+
+
+@admin_router.post("/{provider_id}/status")
+async def admin_status(
+    provider_id: str, body: StatusIn, request: Request, response: Response,
+    actor: AdminActor = Depends(require_admin_actor),
+    db: AsyncSession = Depends(get_db),
+):
+    """Submit for review (`under_review`) runs with MANAGE_ESCROW_PROVIDERS.
+
+    `approved` / `rejected` / `suspended` require APPROVE_ESCROW_PROVIDERS, fresh
+    re-authentication, and a second administrator's approval (HTTP 202). BROKA
+    never touches escrowed funds here — these are directory listing statuses.
+    """
+    if not actor.session.mfa_verified_at:
+        raise HTTPException(status_code=403, detail="Multi-factor authentication verification is required.",
+                            headers={"X-Error-Code": "MFA_REQUIRED"})
+    record = await repository.get_record(db, provider_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="No such provider")
+
+    if body.status == "under_review":
+        if not actor.has_permission(Permission.MANAGE_ESCROW_PROVIDERS):
+            raise HTTPException(status_code=403, detail=f"Missing permission: {Permission.MANAGE_ESCROW_PROVIDERS.value}")
+        try:
+            result = await repository.change_status(
+                db, provider_id, body.status, actor_id=actor.user_id, reason=body.reason,
+                public_notice=body.public_notice, expected_version=body.expected_version)
+        except repository.DirectoryError as error:
+            _fail(error)
+        await record_audit(db, actor.user_id, f"escrow_provider_{body.status}", "escrow_provider", provider_id,
+                           detail=body.reason, ip_address=client_ip_or_none(request))
+        await db.commit()
+        async with AsyncSessionLocal() as fresh_db:
+            await _records(fresh_db)
+        return _admin(result["record"], result["version"])
+
+    if not actor.has_permission(Permission.APPROVE_ESCROW_PROVIDERS):
+        raise HTTPException(status_code=403, detail=f"Missing permission: {Permission.APPROVE_ESCROW_PROVIDERS.value}")
+    settings_row = await get_security_settings(db)
+    require_reauthenticated(actor, int(settings_row.reauth_window_seconds or 300))
+
+    v_before = await repository.stored_version(db, provider_id)
+    # Validate the transition and approval blockers NOW so an invalid move is
+    # refused immediately (409/422) instead of staging an unexecutable
+    # approval that would only fail after a second administrator signs off.
+    if body.expected_version is not None and body.expected_version != v_before:
+        _fail(repository.DirectoryError(409, ["this provider changed since you loaded it"]))
+    bad = schema.transition_error(record["status"], body.status)
+    if bad:
+        _fail(repository.DirectoryError(409, [bad]))
+    if body.status == "approved":
+        blockers = schema.approval_blockers(record)
+        if blockers:
+            _fail(repository.DirectoryError(422, ["cannot be approved yet: " + "; ".join(blockers)]))
+    row = await stage_approval(
+        db, action_type="escrow.provider_status", target_id=provider_id,
+        payload={
+            "provider_id": provider_id, "status": body.status,
+            "public_notice": body.public_notice, "expected_version": body.expected_version,
+        },
+        reason=body.reason, actor=actor,
+        previous_state={"status": record["status"], "version": v_before},
+    )
     await db.commit()
-    return _admin(result["record"], result["version"])
+    response.status_code = 202
+    return approval_pending_body(row)

@@ -192,6 +192,12 @@ async def _user(tier=SellerTier.short_term, admin=False) -> tuple[User, dict]:
         db.add(u)
         await db.commit()
         await db.refresh(u)
+    if admin:
+        from api.core.permissions import Permission
+        from tests.admin_support import make_admin_session_headers
+        # require_user_permission(MANAGE_FINANCIAL_CONFIG, reauth=True) needs a live
+        # MFA-verified, recently-reauthenticated server session.
+        return u, await make_admin_session_headers(u, permissions=[Permission.MANAGE_FINANCIAL_CONFIG, Permission.VIEW_FINANCIAL_RECORDS])
     return u, {"Authorization": f"Bearer {create_access_token({'sub': u.id})}"}
 
 

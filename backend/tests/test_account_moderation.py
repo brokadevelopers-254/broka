@@ -60,8 +60,9 @@ async def _user_row(user_id: str) -> User:
         return (await db.execute(select(User).where(User.id == user_id))).scalar_one()
 
 
-def _auth(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _auth(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 async def _login(client, user: User) -> dict:
@@ -71,14 +72,14 @@ async def _login(client, user: User) -> dict:
 
 
 async def _version(client, admin: User, target: User) -> int:
-    r = await client.get(f"/admin/users/{target.id}/moderation", headers=_auth(admin.id))
+    r = await client.get(f"/admin/users/{target.id}/moderation", headers=await _auth(admin.id))
     assert r.status_code == 200, r.text
     return r.json()["status_version"]
 
 
 async def _change(client, admin: User, target: User, action: str, **extra):
     body = {"reason": "Coordinated refund abuse", "expected_version": await _version(client, admin, target), **extra}
-    return await client.post(f"/admin/users/{target.id}/{action}", json=body, headers=_auth(admin.id))
+    return await client.post(f"/admin/users/{target.id}/{action}", json=body, headers=await _auth(admin.id))
 
 
 # ── suspension ───────────────────────────────────────────────────────────────
@@ -139,7 +140,7 @@ class TestSuspension:
         expired = await account_status.expire_due_suspensions()
         assert expired >= 1
 
-        history = (await client.get(f"/admin/users/{target.id}/moderation", headers=_auth(admin.id))).json()
+        history = (await client.get(f"/admin/users/{target.id}/moderation", headers=await _auth(admin.id))).json()
         assert history["status"] == "active"
         assert any(event["action"] == "suspension_expired" for event in history["history"])
 
@@ -164,7 +165,7 @@ class TestSuspension:
         assert reinstated.json()["status"] == "active"
         assert (await _login(client, target))["access_token"]
 
-        history = (await client.get(f"/admin/users/{target.id}/moderation", headers=_auth(admin.id))).json()
+        history = (await client.get(f"/admin/users/{target.id}/moderation", headers=await _auth(admin.id))).json()
         assert [event["action"] for event in history["history"]][:2] == ["reinstated", "suspended"]
 
 
@@ -202,7 +203,7 @@ class TestWhoMayAct:
         r = await client.post(
             f"/admin/users/{target.id}/suspend",
             json={"reason": "not my call", "expected_version": 0, "duration": "24h"},
-            headers=_auth(ordinary.id),
+            headers=await _auth(ordinary.id),
         )
         assert r.status_code == 403
         assert (await _user_row(target.id)).account_status == "active"
@@ -212,7 +213,7 @@ class TestWhoMayAct:
         r = await client.post(
             f"/admin/users/{admin.id}/suspend",
             json={"reason": "a mistake", "expected_version": 0, "duration": "24h"},
-            headers=_auth(admin.id),
+            headers=await _auth(admin.id),
         )
         assert r.status_code == 403
 
@@ -222,7 +223,7 @@ class TestWhoMayAct:
         r = await client.post(
             f"/admin/users/{other_admin.id}/suspend",
             json={"reason": "a dispute between admins", "expected_version": 0, "duration": "24h"},
-            headers=_auth(admin.id),
+            headers=await _auth(admin.id),
         )
         assert r.status_code == 409
         assert (await _user_row(other_admin.id)).account_status == "active"
@@ -233,7 +234,7 @@ class TestWhoMayAct:
         r = await client.post(
             f"/admin/users/{target.id}/suspend",
             json={"reason": "too late", "expected_version": 99, "duration": "24h"},
-            headers=_auth(admin.id),
+            headers=await _auth(admin.id),
         )
         assert r.status_code == 409
         assert (await _user_row(target.id)).account_status == "active"
@@ -243,7 +244,7 @@ class TestWhoMayAct:
         r = await client.post(
             "/admin/users/no-such-user/restrict",
             json={"reason": "no such person", "expected_version": 0},
-            headers=_auth(admin.id),
+            headers=await _auth(admin.id),
         )
         assert r.status_code == 404
 
@@ -264,7 +265,7 @@ class TestRecord:
                 "duration": "7d",
                 "evidence_refs": ["case-2291"],
             },
-            headers=_auth(admin.id),
+            headers=await _auth(admin.id),
         )
         assert r.status_code == 200, r.text
         async with AsyncSessionLocal() as db:
@@ -282,7 +283,7 @@ class TestRecord:
         assert events[0].from_status == "active" and events[0].to_status == "suspended"
         assert events[0].evidence_refs == '["case-2291"]'
 
-        history = (await client.get(f"/admin/users/{target.id}/moderation", headers=_auth(admin.id))).json()
+        history = (await client.get(f"/admin/users/{target.id}/moderation", headers=await _auth(admin.id))).json()
         assert history["status_changed_by"] == admin.id
         assert history["history"][0]["reason"] == "Chargeback pattern across three accounts"
 

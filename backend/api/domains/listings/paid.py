@@ -54,6 +54,17 @@ def live_clause(now: Optional[datetime] = None, include_reported: bool = False):
     # offline - the store clause below is its only clock.
     paid = or_(Listing.store_id.is_not(None),
                Listing.paid_until.is_(None), Listing.paid_until > now)
+    # Administrative visibility (Phase 2): a listing hidden by moderation,
+    # or under a temporary restriction whose end has not passed, is absent
+    # from every buyer-facing list. Kept separate from Listing.status so a
+    # restriction never rewrites the seller's own lifecycle. `is not False`
+    # would exclude NULL on SQL, so use coalesce-style OR with IS NULL.
+    expired_restriction = and_(Listing.restricted_until.is_not(None), Listing.restricted_until <= now)
+    not_hidden = or_(
+        Listing.admin_hidden.is_(None), Listing.admin_hidden.is_(False), expired_restriction,
+    )
+    not_restricted = or_(Listing.restricted_until.is_(None), Listing.restricted_until <= now)
+    paid = and_(paid, not_hidden, not_restricted)
     # Reported sold out by a buyer (listings/sold_out.py) rides here for the
     # same reason: out of every list until its seller says it is still there.
     if not include_reported:
@@ -90,10 +101,16 @@ def is_live(listing: Listing, now: Optional[datetime] = None) -> bool:
     # Listing-level check only: a store listing's real gate is its store's
     # subscription (stores/billing.store_live), which callers serving store
     # products check separately.
+    now = now or datetime.utcnow()
+    restricted_until = getattr(listing, "restricted_until", None)
+    if restricted_until is not None and restricted_until > now:
+        return False
+    if getattr(listing, "admin_hidden", False) and restricted_until is None:
+        return False
     if getattr(listing, "store_id", None):
         return True
     paid_until = getattr(listing, "paid_until", None)
-    return paid_until is None or paid_until > (now or datetime.utcnow())
+    return paid_until is None or paid_until > now
 
 
 def fee_applies(listing: Listing) -> bool:

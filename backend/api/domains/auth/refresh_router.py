@@ -131,7 +131,7 @@ async def refresh_access_token(body: RefreshRequest, db: AsyncSession = Depends(
     # A suspended account keeps no session: refreshing it is refused, and the
     # tokens stay revoked (the suspension revoked them when it was applied).
     account = (await db.execute(
-        select(User.account_status, User.suspended_until, User.is_guest).where(User.id == user_id)
+        select(User.account_status, User.suspended_until, User.is_guest, User.is_admin).where(User.id == user_id)
     )).first()
     if account is not None:
         ensure_not_suspended(account[0], account[1])
@@ -139,6 +139,7 @@ async def refresh_access_token(body: RefreshRequest, db: AsyncSession = Depends(
     # registered since is a full account at their next renewal, and a guest
     # stays a guest however the session is renewed.
     is_guest = bool(account is not None and account[2])
+    is_admin_user = bool(account is not None and account[3])
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if _naive_utc(stored.expires_at) < now:
@@ -148,6 +149,26 @@ async def refresh_access_token(body: RefreshRequest, db: AsyncSession = Depends(
     # it on the token, so the session survives rotation like any other.
     session_id = stored.session_id
     backfilled = session_id is None
+    if is_admin_user:
+        # Administrator tokens may ONLY be renewed from a live, non-idle
+        # server-side session. A revoked, logged-out or idle-expired admin
+        # session can never be resurrected by presenting a refresh token, and
+        # background refresh never touches last_active_at (so a token refresh
+        # timer cannot defeat idle session expiry).
+        from api.core.admin_security import load_live_admin_session
+        from api.database import User as _UserModel
+        _admin_user = (await db.execute(select(_UserModel).where(_UserModel.id == user_id))).scalar_one_or_none()
+        if _admin_user is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account not found")
+        _sess, _problem = await load_live_admin_session(db, _admin_user, session_id, touch=False)
+        if _problem is not None:
+            stored.revoked_at = now
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=_problem[2],
+                headers={"X-Error-Code": _problem[1]},
+            )
     if backfilled:
         session_id = await activity_sessions.open_session(db, user_id, now=now)
         stored.session_id = session_id
@@ -197,6 +218,15 @@ async def revoke_token(body: RevokeRequest, db: AsyncSession = Depends(get_db)):
     # with its replacement, so revoking the old one must not end it.
     if stored.session_id and stored.rotated_at is None:
         await activity_sessions.end_session(db, stored.session_id, "logout")
+    is_admin_flag = (await db.execute(
+        select(User.is_admin).where(User.id == stored.user_id)
+    )).scalar_one_or_none()
+    if is_admin_flag:
+        from api.core.audit import record_audit
+        await record_audit(
+            db, stored.user_id, "admin_session_logout", "user_session", stored.session_id or stored.id,
+            detail="Administrator session signed out (refresh token revoked)",
+        )
     await db.commit()
 
 

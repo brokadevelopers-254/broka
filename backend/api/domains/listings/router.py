@@ -266,7 +266,7 @@ async def list_listings(
             parsed_attributes = json.loads(attributes)
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="attributes must be valid JSON")
-    return await svc.list_listings(
+    result = await svc.list_listings(
         category=category,
         category_id=category_id,
         subcategory_id=subcategory_id,
@@ -289,6 +289,18 @@ async def list_listings(
         lean=lean,
         viewer_id=viewer["id"] if viewer else None,
     )
+    from api.core.search_metrics import record_search_observation, should_record_search
+
+    if should_record_search(offset=offset, seller_id=seller_id, store_id=store_id):
+        if isinstance(result, dict):
+            items = result.get("items") or []
+            count = int(result.get("total") if result.get("total") is not None else len(items))
+        else:
+            items = result or []
+            count = len(items)
+        # Records in its own short session with a 2s timeout and swallows errors.
+        await record_search_observation(search=search, category=category, result_count=count)
+    return result
 
 
 @router.post("/", status_code=201)

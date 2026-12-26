@@ -278,6 +278,9 @@ services:
                              # period closes (api/core/admin_reports.py).
       - key: REPORT_TZ_OFFSET_HOURS
         value: "3"           # Report days and weeks start at local midnight: Kenya, EAT = UTC+3.
+      - key: ADMIN_BOOTSTRAP_TOKEN
+        sync: false          # Optional one-time bootstrap secret. Set only during initial
+                             # Super Admin setup; clear after bootstrap closes. Never committed.
       - key: ADMIN_DASHBOARD_URL
         value: ""            # The admin dashboard's address, for the link in scheduled
                              # report-builder emails (api/core/report_builder.py). Empty: no link.

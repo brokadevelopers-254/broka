@@ -68,14 +68,14 @@ async def clean_communications():
         await db.execute(delete(ServiceCommunicationRecipient))
         await db.execute(delete(ServiceCommunicationVersion))
         await db.execute(delete(ServiceCommunication))
-        await db.execute(delete(AuditLog).where(
-            AuditLog.resource_type == "service_communication",
-        ))
+        # audit_logs is append-only (blocked in app + DB trigger); assertions
+        # below filter by resource_id of rows created inside each test.
         await db.commit()
 
 
-def _auth(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _auth(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 async def _user(
@@ -126,13 +126,15 @@ async def _create(client: AsyncClient, admin: User, **overrides) -> dict:
         "channels": ["in_app"],
     }
     payload.update(overrides)
-    response = await client.post("/admin/communications", headers=_auth(admin), json=payload)
+    headers = await _auth(admin)
+    headers["X-Idempotency-Key"] = overrides.pop("idempotency_key", None) or f"test-{uuid.uuid4().hex}"
+    response = await client.post("/admin/communications", headers=headers, json=payload)
     assert response.status_code == 201, response.text
     return response.json()
 
 
 async def _publish(client: AsyncClient, admin: User, communication_id: str, key: str | None = None):
-    headers = _auth(admin)
+    headers = await _auth(admin)
     if key:
         headers["X-Idempotency-Key"] = key
     return await client.post(
@@ -234,7 +236,7 @@ async def test_management_routes_require_admin_and_customer_routes_require_user(
         ("get", "/admin/communications/missing/stats", None),
     ):
         kwargs = {"json": body} if body is not None else {}
-        response = await getattr(client, method)(path, headers=_auth(ordinary), **kwargs)
+        response = await getattr(client, method)(path, headers=await _auth(ordinary), **kwargs)
         assert response.status_code == 403, response.text
     assert (await client.get("/communications")).status_code == 401
 
@@ -249,7 +251,7 @@ async def test_draft_create_and_update_append_version_history(client):
 
     updated = await client.patch(
         f"/admin/communications/{created['id']}",
-        headers=_auth(admin),
+        headers=await _auth(admin),
         json={
             "expected_version": 1,
             "title": "Updated maintenance",
@@ -263,7 +265,7 @@ async def test_draft_create_and_update_append_version_history(client):
 
     stale = await client.patch(
         f"/admin/communications/{created['id']}",
-        headers=_auth(admin), json={"expected_version": 1, "title": "Stale edit"},
+        headers=await _auth(admin), json={"expected_version": 1, "title": "Stale edit"},
     )
     assert stale.status_code == 409
 
@@ -277,7 +279,7 @@ async def test_draft_create_and_update_append_version_history(client):
 
     null_title = await client.patch(
         f"/admin/communications/{created['id']}",
-        headers=_auth(admin), json={"title": None},
+        headers=await _auth(admin), json={"title": None},
     )
     assert null_title.status_code == 422
 
@@ -289,7 +291,7 @@ async def test_edit_after_publication_starts_is_refused(client):
     assert (await _publish(client, admin, created["id"], "edit-after-publish")).status_code == 202
     response = await client.patch(
         f"/admin/communications/{created['id']}",
-        headers=_auth(admin), json={"title": "Too late"},
+        headers=await _auth(admin), json={"title": "Too late"},
     )
     assert response.status_code == 409
 
@@ -331,7 +333,7 @@ async def test_audience_preview_matches_database_and_excludes_ineligible_users(c
         ({"kind": "user_ids", "user_ids": [buyer.id]}, selected),
     ):
         response = await client.post(
-            "/admin/communications/preview", headers=_auth(admin),
+            "/admin/communications/preview", headers=await _auth(admin),
             json={"audience": audience},
         )
         assert response.status_code == 200, response.text
@@ -339,7 +341,7 @@ async def test_audience_preview_matches_database_and_excludes_ineligible_users(c
     assert blocked_count == 0
 
     invalid = await client.post(
-        "/admin/communications/preview", headers=_auth(admin),
+        "/admin/communications/preview", headers=await _auth(admin),
         json={"audience": {"kind": "user_ids", "user_ids": [blocked.id]}},
     )
     assert invalid.status_code == 422
@@ -349,7 +351,7 @@ async def test_audience_preview_matches_database_and_excludes_ineligible_users(c
 async def test_unsupported_channels_and_unsafe_deep_links_are_refused(client):
     admin = await _user(admin=True)
     unsupported = await client.post(
-        "/admin/communications", headers=_auth(admin),
+        "/admin/communications", headers=await _auth(admin),
         json={
             "title": "Email attempt", "body": "Must not silently succeed",
             "communication_type": "announcement", "audience": {"kind": "all"},
@@ -358,7 +360,7 @@ async def test_unsupported_channels_and_unsafe_deep_links_are_refused(client):
     )
     assert unsupported.status_code == 422
     unsafe = await client.post(
-        "/admin/communications", headers=_auth(admin),
+        "/admin/communications", headers=await _auth(admin),
         json={
             "title": "Unsafe", "body": "Body", "communication_type": "announcement",
             "audience": {"kind": "all"}, "channels": ["in_app"],
@@ -367,7 +369,7 @@ async def test_unsupported_channels_and_unsafe_deep_links_are_refused(client):
     )
     assert unsafe.status_code == 422
     too_large_for_push = await client.post(
-        "/admin/communications", headers=_auth(admin),
+        "/admin/communications", headers=await _auth(admin),
         json={
             "title": "Large push", "body": "x" * 4_000,
             "communication_type": "announcement", "audience": {"kind": "all"},
@@ -387,12 +389,12 @@ async def test_configured_explicit_recipient_limit_is_enforced(client):
     try:
         audience = {"kind": "user_ids", "user_ids": [first.id, second.id]}
         preview = await client.post(
-            "/admin/communications/preview", headers=_auth(admin),
+            "/admin/communications/preview", headers=await _auth(admin),
             json={"audience": audience},
         )
         assert preview.status_code == 422
         created = await client.post(
-            "/admin/communications", headers=_auth(admin),
+            "/admin/communications", headers=await _auth(admin),
             json={
                 "title": "Too many selected users", "body": "Body",
                 "communication_type": "announcement", "audience": audience,
@@ -435,7 +437,7 @@ async def test_immediate_publish_is_durable_idempotent_and_reaches_in_app(client
     # instead of living forever.
     assert sender.calls[0]["ttl_seconds"] == 28 * 24 * 60 * 60
 
-    customer = await client.get("/communications", headers=_auth(buyer))
+    customer = await client.get("/communications", headers=await _auth(buyer))
     assert customer.status_code == 200
     assert customer.json()["total"] == 1
     assert customer.json()["items"][0]["id"] == created["id"]
@@ -541,7 +543,7 @@ async def test_scheduled_publication_waits_for_due_time_and_uses_utc(client):
     due_utc = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=2)
     response = await client.post(
         f"/admin/communications/{created['id']}/schedule",
-        headers=_auth(admin), json={"scheduled_at": due_utc.isoformat()},
+        headers=await _auth(admin), json={"scheduled_at": due_utc.isoformat()},
     )
     assert response.status_code == 200, response.text
     stored = datetime.fromisoformat(response.json()["scheduled_at"].replace("Z", "+00:00"))
@@ -639,7 +641,7 @@ async def test_cancel_only_works_before_publication_starts(client):
     draft = await _create(client, admin)
     cancelled = await client.post(
         f"/admin/communications/{draft['id']}/cancel",
-        headers=_auth(admin), json={"reason": "No longer needed"},
+        headers=await _auth(admin), json={"reason": "No longer needed"},
     )
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"
@@ -648,7 +650,7 @@ async def test_cancel_only_works_before_publication_starts(client):
     await _publish(client, admin, live["id"], "cancel-live")
     refused = await client.post(
         f"/admin/communications/{live['id']}/cancel",
-        headers=_auth(admin), json={},
+        headers=await _auth(admin), json={},
     )
     assert refused.status_code == 409
 
@@ -661,12 +663,12 @@ async def test_complete_requires_settled_delivery_and_is_idempotent(client):
     scheduled = await _create(client, admin, audience={"kind": "user_ids", "user_ids": [buyer.id]})
     assert (await client.post(
         f"/admin/communications/{scheduled['id']}/schedule",
-        headers=_auth(admin),
+        headers=await _auth(admin),
         json={"scheduled_at": (datetime.utcnow() + timedelta(hours=1)).isoformat()},
     )).status_code == 200
     assert (await client.post(
         f"/admin/communications/{scheduled['id']}/cancel",
-        headers=_auth(admin), json={},
+        headers=await _auth(admin), json={},
     )).json()["status"] == "cancelled"
 
     created = await _create(
@@ -679,7 +681,7 @@ async def test_complete_requires_settled_delivery_and_is_idempotent(client):
     )))
     pending = await client.post(
         f"/admin/communications/{created['id']}/complete",
-        headers=_auth(admin), json={},
+        headers=await _auth(admin), json={},
     )
     assert pending.status_code == 409
 
@@ -695,13 +697,13 @@ async def test_complete_requires_settled_delivery_and_is_idempotent(client):
         await db.commit()
     resolved = await client.post(
         f"/admin/communications/{created['id']}/complete",
-        headers=_auth(admin), json={},
+        headers=await _auth(admin), json={},
     )
     assert resolved.status_code == 200
     assert resolved.json()["status"] == "completed"
     again = await client.post(
         f"/admin/communications/{created['id']}/complete",
-        headers=_auth(admin), json={},
+        headers=await _auth(admin), json={},
     )
     assert again.status_code == 200
     assert again.json()["status"] == "completed"
@@ -937,7 +939,7 @@ async def test_admin_retry_requeues_only_eligible_failures_and_audits(client):
 
     retried = await client.post(
         f"/admin/communications/{created['id']}/recipients/retry",
-        headers=_auth(admin), json={},
+        headers=await _auth(admin), json={},
     )
     assert retried.status_code == 200, retried.text
     assert retried.json()["retried"] == 1
@@ -985,7 +987,7 @@ async def test_empty_retry_selection_is_rejected_instead_of_retrying_everyone(cl
 
     response = await client.post(
         f"/admin/communications/{created['id']}/recipients/retry",
-        headers=_auth(admin),
+        headers=await _auth(admin),
         json={"recipient_ids": []},
     )
     assert response.status_code == 422
@@ -1169,11 +1171,11 @@ async def test_push_configuration_failure_preserves_in_app_announcement(
     assert published.status_code == 202
     await _pass(RecordingSender())
 
-    customer = await client.get("/communications", headers=_auth(buyer))
+    customer = await client.get("/communications", headers=await _auth(buyer))
     assert customer.status_code == 200
     assert customer.json()["total"] == 1
     stats = await client.get(
-        f"/admin/communications/{created['id']}/stats", headers=_auth(admin),
+        f"/admin/communications/{created['id']}/stats", headers=await _auth(admin),
     )
     assert stats.json()["delivery"]["failed"] == 1
     async with AsyncSessionLocal() as db:
@@ -1196,22 +1198,22 @@ async def test_customer_isolation_and_read_state(client):
     await _publish(client, admin, created["id"], "isolated")
     await _pass(RecordingSender())
 
-    assert (await client.get("/communications", headers=_auth(first))).json()["total"] == 1
-    assert (await client.get("/communications", headers=_auth(second))).json()["total"] == 0
+    assert (await client.get("/communications", headers=await _auth(first))).json()["total"] == 1
+    assert (await client.get("/communications", headers=await _auth(second))).json()["total"] == 0
     forbidden = await client.post(
-        f"/communications/{created['id']}/read", headers=_auth(second),
+        f"/communications/{created['id']}/read", headers=await _auth(second),
     )
     assert forbidden.status_code == 404
     read = await client.post(
-        f"/communications/{created['id']}/read", headers=_auth(first),
+        f"/communications/{created['id']}/read", headers=await _auth(first),
     )
     assert read.status_code == 200
     assert read.json()["is_read"] is True
     again = await client.post(
-        f"/communications/{created['id']}/read", headers=_auth(first),
+        f"/communications/{created['id']}/read", headers=await _auth(first),
     )
     assert again.status_code == 200
-    body = (await client.get("/communications", headers=_auth(first))).json()
+    body = (await client.get("/communications", headers=await _auth(first))).json()
     assert body["items"][0]["is_read"] is True
     assert body["items"][0]["read_at"]
 
@@ -1230,11 +1232,11 @@ async def test_expired_announcement_disappears_and_cannot_be_read(client):
         communication.expires_at = datetime.utcnow() - timedelta(minutes=1)
         await db.commit()
 
-    feed = await client.get("/communications", headers=_auth(buyer))
+    feed = await client.get("/communications", headers=await _auth(buyer))
     assert feed.status_code == 200
     assert feed.json()["total"] == 0
     read = await client.post(
-        f"/communications/{created['id']}/read", headers=_auth(buyer),
+        f"/communications/{created['id']}/read", headers=await _auth(buyer),
     )
     assert read.status_code == 404
 
@@ -1251,24 +1253,24 @@ async def test_unread_count_tracks_reads_and_stays_per_user(client):
     )
     await _publish(client, admin, created["id"], "unread-count-reads")
     await _pass(RecordingSender())
-    count = await client.get("/communications/unread-count", headers=_auth(first))
+    count = await client.get("/communications/unread-count", headers=await _auth(first))
     assert count.status_code == 200
     assert count.json() == {"unread_count": 1}
     # Another user's audience, another count: no cross-user leakage.
-    other = await client.get("/communications/unread-count", headers=_auth(second))
+    other = await client.get("/communications/unread-count", headers=await _auth(second))
     assert other.json() == {"unread_count": 0}
     # Reading drops this user's count; repeats stay idempotent at zero.
     assert (await client.post(
-        f"/communications/{created['id']}/read", headers=_auth(first),
+        f"/communications/{created['id']}/read", headers=await _auth(first),
     )).status_code == 200
     assert (await client.get(
-        "/communications/unread-count", headers=_auth(first),
+        "/communications/unread-count", headers=await _auth(first),
     )).json() == {"unread_count": 0}
     assert (await client.post(
-        f"/communications/{created['id']}/read", headers=_auth(first),
+        f"/communications/{created['id']}/read", headers=await _auth(first),
     )).status_code == 200
     assert (await client.get(
-        "/communications/unread-count", headers=_auth(first),
+        "/communications/unread-count", headers=await _auth(first),
     )).json() == {"unread_count": 0}
 
 
@@ -1292,18 +1294,18 @@ async def test_unread_count_ignores_expired_and_unpublished_rows(client):
     )
     schedule = await client.post(
         f"/admin/communications/{scheduled['id']}/schedule",
-        headers=_auth(admin),
+        headers=await _auth(admin),
         json={"scheduled_at": (datetime.utcnow() + timedelta(hours=1)).isoformat()},
     )
     assert schedule.status_code == 200
-    count = await client.get("/communications/unread-count", headers=_auth(buyer))
+    count = await client.get("/communications/unread-count", headers=await _auth(buyer))
     assert count.json() == {"unread_count": 1}
     # Expiring the live row removes it from the count, like the feed.
     async with AsyncSessionLocal() as db:
         communication = await db.get(ServiceCommunication, live["id"])
         communication.expires_at = datetime.utcnow() - timedelta(minutes=1)
         await db.commit()
-    expired = await client.get("/communications/unread-count", headers=_auth(buyer))
+    expired = await client.get("/communications/unread-count", headers=await _auth(buyer))
     assert expired.json() == {"unread_count": 0}
 
 
@@ -1320,7 +1322,7 @@ async def test_admin_mutations_write_sanitized_audit_events_with_request_id(clie
     created = await _create(client, admin)
     await client.patch(
         f"/admin/communications/{created['id']}",
-        headers=_auth(admin), json={"title": "Audited update"},
+        headers=await _auth(admin), json={"title": "Audited update"},
     )
     await _publish(client, admin, created["id"], "audit-publish")
     async with AsyncSessionLocal() as db:
@@ -1376,7 +1378,7 @@ async def test_retry_mutation_rolls_back_when_its_audit_fails(client, monkeypatc
     with pytest.raises(RuntimeError, match="audit unavailable"):
         await client.post(
             f"/admin/communications/{created['id']}/recipients/retry",
-            headers=_auth(admin), json={},
+            headers=await _auth(admin), json={},
         )
 
     async with AsyncSessionLocal() as db:
@@ -1395,7 +1397,7 @@ async def test_list_pagination_and_recipient_page_contracts(client):
     admin = await _user(admin=True)
     created = [await _create(client, admin) for _ in range(3)]
     response = await client.get(
-        "/admin/communications?limit=2&offset=0", headers=_auth(admin),
+        "/admin/communications?limit=2&offset=0", headers=await _auth(admin),
     )
     assert response.status_code == 200
     body = response.json()
@@ -1416,7 +1418,7 @@ async def test_list_pagination_and_recipient_page_contracts(client):
     await _pass(RecordingSender())
     recipients = await client.get(
         f"/admin/communications/{selected['id']}/recipients?limit=1&offset=0",
-        headers=_auth(admin),
+        headers=await _auth(admin),
     )
     assert recipients.status_code == 200
     assert recipients.json()["total"] == 1
@@ -1428,7 +1430,7 @@ async def test_list_pagination_and_recipient_page_contracts(client):
 async def test_worker_diagnostics_reports_backlog_without_secrets(client):
     admin = await _user(admin=True)
     response = await client.get(
-        "/admin/communications/diagnostics/worker", headers=_auth(admin),
+        "/admin/communications/diagnostics/worker", headers=await _auth(admin),
     )
     assert response.status_code == 200, response.text
     body = response.json()

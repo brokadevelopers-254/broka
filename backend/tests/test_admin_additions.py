@@ -64,8 +64,9 @@ async def _mkuser(*, admin=False, name="U", phone=None, email=None) -> User:
     return user
 
 
-def _h(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _h(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 @pytest.mark.asyncio
@@ -122,7 +123,7 @@ async def test_timeseries_shape_and_bucketing(client):
             "to": now.isoformat() + "Z",
             "bucket": "day",
         },
-        headers=_h(admin),
+        headers=await _h(admin),
     )
     assert r.status_code == 200
     body = r.json()
@@ -152,7 +153,7 @@ async def test_timeseries_shape_and_bucketing(client):
 @pytest.mark.asyncio
 async def test_detail_endpoints_200_and_404(client):
     admin = await _mkuser(admin=True)
-    h = _h(admin)
+    h = await _h(admin)
     seller = await _mkuser(name="Seller")
     async with AsyncSessionLocal() as db:
         listing = Listing(
@@ -197,7 +198,7 @@ async def test_detail_endpoints_200_and_404(client):
 @pytest.mark.asyncio
 async def test_users_search_filters(client):
     admin = await _mkuser(admin=True)
-    h = _h(admin)
+    h = await _h(admin)
     unique = f"Zeddy-{uuid.uuid4().hex[:6]}"
     await _mkuser(name=unique)
     r = await client.get("/admin/users", params={"search": unique}, headers=h)

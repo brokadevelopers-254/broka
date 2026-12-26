@@ -193,6 +193,19 @@ async def market_listing_detail(
     return detail
 
 
+@router.get("/intelligence/market/overview")
+async def market_overview(
+    window_days: int = Query(7, ge=1, le=90),
+    from_: Optional[str] = Query(None, alias="from"),
+    to: Optional[str] = Query(None),
+    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Headline KPI strip on Marketplace intelligence (live listings, deals, GMV, stores, disputes)."""
+    start, end = _market_range(from_, to)
+    return await market_intel.overview(db, window_days=window_days, start=start, end=end)
+
+
 @router.get("/intelligence/market/performance")
 async def market_performance(
     window_days: int = Query(30, ge=1, le=90),
@@ -317,7 +330,7 @@ async def preview_report(
 async def generate_report(
     body: ReportGenerateIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    admin: User = Depends(require_permission(Permission.MANAGE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Build (or rebuild) the report for one closed period and store it."""
