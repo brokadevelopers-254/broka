@@ -42,7 +42,14 @@ async def client():
 async def clean():
     async with AsyncSessionLocal() as db:
         # audit_logs is append-only; never deleted between tests
-        for model in (AdminAlert, UserFeedback, Store, User):
+        from api.models.admin_governance import (
+            AdminSecurityProfile, AdminUserPermission, AdminUserRole,
+        )
+        from api.models.user_activity import UserSession
+        for model in (
+            UserSession, AdminUserPermission, AdminUserRole, AdminSecurityProfile,
+            AdminAlert, UserFeedback, Store, User,
+        ):
             await db.execute(delete(model))
         await db.commit()
     yield

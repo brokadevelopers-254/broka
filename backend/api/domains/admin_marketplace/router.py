@@ -320,6 +320,7 @@ async def marketplace_conversations_oversight(
     from sqlalchemy import case as sa_case
 
     ai_case_expr = sa_case((NegotiationMessage.via_ai == True, 1), else_=0)  # noqa: E712
+    # visibility-ok: aggregate counts and timestamps only; selects no message bodies or roles
     grouped = (
         select(
             NegotiationMessage.store_id.label("store_id"),
@@ -386,6 +387,7 @@ async def marketplace_conversation_thread(
     deleted_col = getattr(NegotiationMessage, "deleted_at", None)
     if deleted_col is not None:
         conds.append(deleted_col.is_(None))
+    # visibility-ok: admin-only thread read guarded by VIEW_ORDER_CONVERSATIONS above and audit-logged below
     msgs = list((await db.execute(
         select(NegotiationMessage).where(*conds)
         .order_by(desc(NegotiationMessage.created_at)).limit(limit)

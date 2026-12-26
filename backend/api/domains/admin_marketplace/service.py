@@ -1480,6 +1480,7 @@ async def get_order_detail(
 
     conversation = None
     if include_conversations:
+        # visibility-ok: caller gates include_conversations by VIEW_ORDER_CONVERSATIONS and records admin_viewed_order_conversation audit
         msgs = list((await db.execute(
             select(NegotiationMessage).where(
                 NegotiationMessage.store_id == order.store_id,

@@ -71,7 +71,13 @@ async def client():
 @pytest_asyncio.fixture(autouse=True)
 async def clean():
     async with AsyncSessionLocal() as db:
+        from api.models.admin_governance import (
+            AdminSecurityProfile, AdminUserPermission, AdminUserRole,
+        )
+        from api.models.user_activity import UserSession
         for model in (
+            # Session/RBAC/profile rows written by make_admin_session_headers reference users.
+            UserSession, AdminUserPermission, AdminUserRole, AdminSecurityProfile,
             NotificationDelivery, AdminNotificationBroadcast, AdminNotificationSender,
             NotificationConsentEvent, NotificationPreference, EmailOtp, PhoneOtp, User,  # audit_logs is append-only
         ):

@@ -21,7 +21,7 @@ from api.database import dispose_engine, init_db
 from api.core.body_limit import BodySizeLimitMiddleware
 from api.core.compression import JsonCompressionMiddleware
 from api.core.config import settings, validate_startup
-from api.core.workers import worker
+from api.core.workers import start_all_workers, stop_all_workers
 from api.security import validate_secret_key
 from api.core.observability import init_observability, _init_event_counter
 
@@ -171,7 +171,7 @@ async def lifespan(app: FastAPI):
         log_pool_config()
     except Exception:
         pass
-    await worker.start()
+    await start_all_workers()
     _init_event_counter()   # Prometheus event counter (no-op if prom not installed)
     from api.core.workers import start_periodic_sweep, stop_periodic_sweep
     await start_periodic_sweep()  # enforces AI-announced deal auto-resolution timers
@@ -192,7 +192,7 @@ async def lifespan(app: FastAPI):
     await stop_periodic_sweep()
     if _has_calls:
         await calls.stop_ring_watchdog()
-    await worker.stop()
+    await stop_all_workers()
     await dispose_engine()
     logging.getLogger(__name__).info("🛑 BROKA v6.0 stopped")
 

@@ -262,6 +262,7 @@ async def evaluate_alerts_now(
 async def alerts_stream(
     request: Request,
     admin: User = Depends(require_permission(Permission.ADMIN_SUMMARY)),
+    db: AsyncSession = Depends(get_db),
 ):
     """Server-Sent Events: new alerts, unread stats, and heartbeats.
 
@@ -270,8 +271,16 @@ async def alerts_stream(
     and a `: ping` comment heartbeat every 15s so idle proxies do not cut
     the stream. Stops promptly when the client disconnects.
     """
-    from api.database import AsyncSessionLocal
+    from api.database import AsyncSessionLocal, release_connection
     from api.models.admin_alert import AdminAlert, AlertStatus
+
+    # FastAPI keeps Depends(get_db) open for the entire lifetime of a
+    # StreamingResponse. _load_user ran SELECT queries on this session, leaving a
+    # read transaction open; without releasing it here, every connected SSE client
+    # pins a pooled DB connection (pool ceiling 3+2 per process) for the entire
+    # life of the browser tab, starving /auth/me and normal API requests.
+    # End the read transaction now so the connection returns to the pool.
+    await release_connection(db, before="alerts_stream.loop")
 
     try:
         last_id = int(request.headers.get("Last-Event-ID", "0") or 0)
@@ -310,18 +319,23 @@ async def alerts_stream(
         while True:
             if await request.is_disconnected():
                 break
-            async with AsyncSessionLocal() as db:
-                rows = await _new_since(db, cursor)
+            frames: list[str] = []
+            async with AsyncSessionLocal() as poll_db:
+                rows = await _new_since(poll_db, cursor)
                 from api.core.admin_alerts import alert_to_dict
 
                 for row in rows:
                     cursor = max(cursor, int(row.id))
-                    yield f"event: alert\ndata: {json.dumps(alert_to_dict(row))}\n\n"
+                    frames.append(f"event: alert\ndata: {json.dumps(alert_to_dict(row))}\n\n")
                 now = time.monotonic()
                 if now - stats_at >= 15:
                     stats_at = now
-                    yield f"event: stats\ndata: {json.dumps({'unread': await _unread(db)})}\n\n"
-                    yield ": ping\n\n"
+                    frames.append(f"event: stats\ndata: {json.dumps({'unread': await _unread(poll_db)})}\n\n")
+                    frames.append(": ping\n\n")
+            # poll_db is closed before yielding, and sleeps run with zero DB
+            # sessions checked out. Yielding frames buffers only tiny strings.
+            for frame in frames:
+                yield frame
             for _ in range(50):  # 5s in 100ms slices, abortable on disconnect
                 await asyncio.sleep(0.1)
                 if await request.is_disconnected():

@@ -87,6 +87,7 @@ def _iso(value: datetime) -> str:
 
 @pytest_asyncio.fixture(scope="module", autouse=True)
 async def seeded(setup_db):
+    NOW = datetime.utcnow()  # local seed-time anchor: import-time NOW drifts >2 min on slow PG collection
     users = [
         User(id="op-admin", name="Op Admin", phone=f"+25470{random.randint(1_000_000, 9_999_999)}",
              password_hash="x", is_admin=True, email="ops@broka.co.ke", account_type=AccountType.buyer),
