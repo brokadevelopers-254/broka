@@ -164,12 +164,37 @@ class BackgroundWorker:
 
     def __init__(self, name: str = "default", concurrency: int = 4, max_queue: int = 500):
         self.name         = name
+        self._max_queue   = max_queue
         self._queue: asyncio.Queue = asyncio.Queue(maxsize=max_queue)
         self._concurrency = concurrency
         self._running     = False
         self._tasks: list[asyncio.Task] = []
 
+    def _ensure_queue_for_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        # asyncio.Queue binds lazily to the first loop that blocks on it
+        # (_LoopBoundMixin). A worker singleton reused after stop() on a new
+        # event loop (e.g. sequential TestClient lifespans or test cases) must
+        # not call get() on a queue still bound to a closed loop — that raises
+        # RuntimeError outside task_done() and strands enqueued items forever.
+        bound_loop = getattr(self._queue, "_loop", None)
+        if bound_loop is None or bound_loop is loop:
+            return
+        new_queue: asyncio.Queue = asyncio.Queue(maxsize=self._max_queue)
+        # Carry over only items never pulled by old consumers; a brand-new
+        # queue starts _unfinished_tasks at 0 so put_nowait makes its count
+        # exactly match the carried-over pending items (no ghost counts).
+        for pending in list(getattr(self._queue, "_queue", ())):
+            try:
+                new_queue.put_nowait(pending)
+            except asyncio.QueueFull:
+                logger.warning("[worker:%s] queue full while rebinding loop — dropping task", self.name)
+                ops_metrics.queue_dropped(self.name)
+        self._queue = new_queue
+
     async def start(self) -> None:
+        self._ensure_queue_for_loop(asyncio.get_running_loop())
+        if self._running and self._tasks and all(not t.done() for t in self._tasks):
+            return
         self._running = True
         self._tasks = [asyncio.create_task(self._worker(i)) for i in range(self._concurrency)]
         logger.info("[worker:%s] started %d worker(s)", self.name, self._concurrency)
@@ -179,6 +204,7 @@ class BackgroundWorker:
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._tasks = []
         logger.info("[worker:%s] stopped", self.name)
 
     async def enqueue(self, fn: Task, **kwargs: Any) -> None:
@@ -190,12 +216,31 @@ class BackgroundWorker:
 
     async def _worker(self, wid: int) -> None:
         while self._running:
-            item = await self._queue.get()
+            try:
+                item = await self._queue.get()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error("[worker:%s-%d] queue get failed: %s", self.name, wid, exc)
+                await asyncio.sleep(0.05)
+                continue
             if item is None:
+                self._queue.task_done()
                 break
             fn, kwargs = item
             try:
-                await _run_task_timed(self.name, fn.__name__, fn(**kwargs))
+                # ARQ tasks declare `ctx` as their first parameter; plain Python
+                # fallback tasks (e.g. collect(n=...)) do not. Supply ctx only
+                # when the callable accepts it and the caller did not pass one.
+                import inspect as _inspect
+                try:
+                    accepts_ctx = "ctx" in _inspect.signature(fn).parameters
+                except (TypeError, ValueError):
+                    accepts_ctx = False
+                call_kwargs = dict(kwargs)
+                if accepts_ctx and "ctx" not in call_kwargs:
+                    call_kwargs["ctx"] = {"in_process": True, "queue": self.name}
+                await _run_task_timed(self.name, fn.__name__, fn(**call_kwargs))
                 ops_metrics.queue_done(self.name)
             except SchedulerLeaseLost as exc:
                 if _cancellation_requested():
@@ -932,12 +977,18 @@ _PERIODIC_MAINTENANCE_TASKS = (
     ("media_clean_up", lambda: task_collect_abandoned_media()),
     ("buy_agent_watch_expiry", lambda: task_expire_buy_agent_watches()),
     ("listing_stock_sync", lambda: task_sync_listing_stock()),
+    ("marketplace_moderation_sync", lambda: _imported_task(
+        "api.domains.admin_marketplace.service", "run_maintenance_sync")),
     ("service_cost_maintenance", lambda: _imported_task(
         "api.domains.service_costs.service", "run_cost_maintenance")),
     ("founder_report_generation", lambda: _imported_task(
         "api.core.admin_reports", "generate_due_reports")),
     ("report_builder_schedules", lambda: _imported_task(
         "api.core.report_builder", "run_due_schedules")),
+    ("platform_daily_snapshot", lambda: _imported_task(
+        "api.core.analytics_snapshots", "capture_today_snapshot")),
+    ("operational_alert_evaluation", lambda: _imported_task(
+        "api.core.alert_evaluator", "task_evaluate_operational_alerts")),
 )
 
 
@@ -1222,30 +1273,72 @@ async def stop_all_workers() -> None:
 
 # ── ARQ Redis-backed enqueue ──────────────────────────────────────────────────
 
+def _redis_settings_from_url(url: str):
+    """Build ARQ RedisSettings from a redis:// or rediss:// URL.
+
+    Shared by the producer pool and WorkerSettings so an ARQ worker started
+    with WorkerSettings always reads the exact Redis instance and DB that the
+    API enqueues to (never silently defaulting to localhost:6379/0).
+    """
+    from arq.connections import RedisSettings
+    from urllib.parse import unquote, urlparse
+    parsed = urlparse(url or "redis://localhost:6379/0")
+    db_part = (parsed.path or "").lstrip("/").split("/")[0]
+    database = int(db_part) if db_part.isdigit() else 0
+    return RedisSettings(
+        host=parsed.hostname or "localhost",
+        port=parsed.port or 6379,
+        database=database,
+        username=unquote(parsed.username) if parsed.username else None,
+        password=unquote(parsed.password) if parsed.password else None,
+        ssl=(parsed.scheme == "rediss"),
+    )
+
+
+# Process-local circuit breaker for ARQ producer connections. ARQ's create_pool
+# defaults to conn_retries=5 with conn_retry_delay=1s, which made every enqueue()
+# sleep ~5s during a Redis outage BEFORE falling back in-process, stalling HTTP
+# request handlers and cascading into pool saturation. Fail once fast, then
+# short-circuit to the in-process queue for a short cooldown window.
+_ARQ_ENQUEUE_COOLDOWN_S = 15.0
+_arq_enqueue_circuit_open_until: float = 0.0
+_arq_enqueue_circuit_opens: int = 0
+
+
 async def _arq_enqueue(queue_name: str, fn: Task, **kwargs: Any) -> bool:
+    global _arq_enqueue_circuit_open_until, _arq_enqueue_circuit_opens
+    import time as _time
+    from dataclasses import replace as _dc_replace
+
     try:
         from api.core.config import settings
         if not settings.redis_enabled:
             return False
+        now = _time.monotonic()
+        if now < _arq_enqueue_circuit_open_until:
+            return False
         from arq import create_pool
-        from arq.connections import RedisSettings
-        import re
-        m = re.match(r"redis://(?:([^:@]+)(?::([^@]+))?@)?([^:/]+)(?::(\d+))?(?:/(\d+))?", settings.redis_url)
-        if m:
-            rs = RedisSettings(
-                host=m.group(3) or "localhost",
-                port=int(m.group(4) or 6379),
-                database=int(m.group(5) or 0),
-                password=m.group(2),
-            )
-        else:
-            rs = RedisSettings()
+        # Enqueue on ARQ's default queue so the standard WorkerSettings worker
+        # consumes every job. `queue_name` still selects the logical in-process
+        # fallback queue below; custom Redis list names stranded jobs on lists
+        # no default ARQ worker ever polls.
+        # conn_retries=0 avoids create_pool's 5x1s sleep loop on dead Redis.
+        rs = _dc_replace(_redis_settings_from_url(settings.redis_url), conn_retries=0, conn_timeout=1)
         pool = await create_pool(rs)
-        await pool.enqueue_job(fn.__name__, _queue_name=queue_name, **kwargs)
-        await pool.aclose()
-        return True
+        try:
+            await pool.enqueue_job(fn.__name__, **kwargs)
+            _arq_enqueue_circuit_open_until = 0.0
+            return True
+        finally:
+            await pool.aclose()
     except Exception as exc:
-        logger.warning("[arq] enqueue failed (falling back in-process): %s", exc)
+        _arq_enqueue_circuit_open_until = _time.monotonic() + _ARQ_ENQUEUE_COOLDOWN_S
+        _arq_enqueue_circuit_opens += 1
+        logger.warning(
+            "[arq] enqueue failed (falling back in-process for %.0fs circuit cooldown): %s",
+            _ARQ_ENQUEUE_COOLDOWN_S,
+            exc,
+        )
         return False
 
 
@@ -1276,33 +1369,13 @@ async def _arq_on_startup(ctx: dict) -> None:
         logger.info("[worker] SENTRY_DSN not set - Sentry disabled in this worker")
 
 
-class WorkerSettings:
-    """
-    ARQ worker config. Launch with:
-        arq api.core.workers.WorkerSettings
-    """
-    on_startup = _arq_on_startup
-    functions = [
-        "api.core.workers.task_recompute_trust_score",
-        "api.core.workers.task_send_fcm_notification",
-        "api.core.workers.task_expire_featured_listings",
-        "api.core.workers.task_send_email_notification",
-        "api.core.workers.task_ai_summary",
-        "api.core.workers.task_fraud_sweep",
-        "api.core.workers.task_reconcile_mpesa",
-        "api.core.workers.task_reconcile_econfirm_escrows",
-        "api.core.workers.task_refresh_dispute_summary_cache",
-        "api.core.workers.task_recompute_dcr_and_leaks",
-        "api.core.workers.task_retrain_ml_models",
-        "api.core.workers.task_process_service_communications",
-        "api.core.workers.task_notify_expiry_alerts",
-    ]
-    max_jobs         = 20
-    job_timeout      = 300
-    retry_jobs       = True
-    max_tries        = 3
-    keep_result      = 3_600
-    queue_read_limit = 10
+def _worker_redis_settings():
+    from api.core.config import settings as _settings
+    try:
+        return _redis_settings_from_url(_settings.redis_url)
+    except Exception:
+        return _redis_settings_from_url("redis://localhost:6379/0")
+
 
 
 # ── Task definitions ──────────────────────────────────────────────────────────
@@ -3449,3 +3522,34 @@ async def task_lapse_unpaid_auction_wins(ctx: dict) -> None:
                 logger.error(
                     "[sweep] auction payment lapse failed listing=%s: %s", listing_id, exc,
                 )
+
+# ── ARQ worker configuration (after task definitions so callables are bound) ────
+
+class WorkerSettings:
+    """
+    ARQ worker config. Launch with:
+        arq api.core.workers.WorkerSettings
+    """
+    on_startup = _arq_on_startup
+    redis_settings = _worker_redis_settings()
+    functions = [
+        task_recompute_trust_score,
+        task_send_fcm_notification,
+        task_expire_featured_listings,
+        task_send_email_notification,
+        task_ai_summary,
+        task_fraud_sweep,
+        task_reconcile_mpesa,
+        task_reconcile_econfirm_escrows,
+        task_refresh_dispute_summary_cache,
+        task_recompute_dcr_and_leaks,
+        task_retrain_ml_models,
+        task_process_service_communications,
+        task_notify_expiry_alerts,
+    ]
+    max_jobs         = 20
+    job_timeout      = 300
+    retry_jobs       = True
+    max_tries        = 3
+    keep_result      = 3_600
+    queue_read_limit = 10

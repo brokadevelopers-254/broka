@@ -71,9 +71,15 @@ async def client():
 @pytest_asyncio.fixture(autouse=True)
 async def clean():
     async with AsyncSessionLocal() as db:
+        from api.models.admin_governance import (
+            AdminSecurityProfile, AdminUserPermission, AdminUserRole,
+        )
+        from api.models.user_activity import UserSession
         for model in (
+            # Session/RBAC/profile rows written by make_admin_session_headers reference users.
+            UserSession, AdminUserPermission, AdminUserRole, AdminSecurityProfile,
             NotificationDelivery, AdminNotificationBroadcast, AdminNotificationSender,
-            NotificationConsentEvent, NotificationPreference, AuditLog, EmailOtp, PhoneOtp, User,
+            NotificationConsentEvent, NotificationPreference, EmailOtp, PhoneOtp, User,  # audit_logs is append-only
         ):
             await db.execute(delete(model))
         await db.commit()
@@ -141,8 +147,9 @@ async def _prefs(user: User, **values) -> None:
         await db.commit()
 
 
-def _auth(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _auth(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 def _key() -> str:
@@ -150,7 +157,7 @@ def _key() -> str:
 
 
 async def _post(client, user: User, path: str, body: dict, key: str | None = None):
-    headers = _auth(user)
+    headers = await _auth(user)
     headers["X-Idempotency-Key"] = key or _key()
     return await client.post(path, headers=headers, json=body)
 
@@ -163,7 +170,7 @@ async def _deliveries(broadcast_id: str) -> list[NotificationDelivery]:
 
 
 async def _detail(client, admin: User, broadcast_id: str) -> dict:
-    response = await client.get(f"/admin/notifications/{broadcast_id}", headers=_auth(admin))
+    response = await client.get(f"/admin/notifications/{broadcast_id}", headers=await _auth(admin))
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -219,12 +226,12 @@ def resend(monkeypatch):
 
 async def _verify_sender(client, admin: User, email: str, display_name: str | None = None) -> dict:
     requested = await client.post(
-        "/admin/notifications/senders/request", headers=_auth(admin),
+        "/admin/notifications/senders/request", headers=await _auth(admin),
         json={"email": email, **({"display_name": display_name} if display_name else {})},
     )
     assert requested.status_code == 200, requested.text
     verified = await client.post(
-        "/admin/notifications/senders/verify", headers=_auth(admin),
+        "/admin/notifications/senders/verify", headers=await _auth(admin),
         json={"email": email, "code": requested.json()["debug_code"],
               **({"display_name": display_name} if display_name else {})},
     )
@@ -239,19 +246,19 @@ async def test_sender_otp_verifies_an_arbitrary_domain_with_a_display_name(clien
     admin = await _user(admin=True, name="Founder Admin")
     email = "marketing@example.com"
     requested = await client.post(
-        "/admin/notifications/senders/request", headers=_auth(admin), json={"email": email},
+        "/admin/notifications/senders/request", headers=await _auth(admin), json={"email": email},
     )
     assert requested.status_code == 200, requested.text
     assert otp_provider.calls[0]["subject"].endswith("BROKA sender verification code")
     code = requested.json()["debug_code"]
 
     wrong = await client.post(
-        "/admin/notifications/senders/verify", headers=_auth(admin),
+        "/admin/notifications/senders/verify", headers=await _auth(admin),
         json={"email": email, "code": "000000"},
     )
     assert wrong.status_code == 400
     verified = await client.post(
-        "/admin/notifications/senders/verify", headers=_auth(admin),
+        "/admin/notifications/senders/verify", headers=await _auth(admin),
         json={"email": email, "code": code, "display_name": "BROKA Marketing"},
     )
     assert verified.status_code == 200, verified.text
@@ -261,11 +268,11 @@ async def test_sender_otp_verifies_an_arbitrary_domain_with_a_display_name(clien
     assert body["added_by"] == "Founder Admin"
 
     repeated = await client.post(
-        "/admin/notifications/senders/verify", headers=_auth(admin), json={"email": email, "code": code},
+        "/admin/notifications/senders/verify", headers=await _auth(admin), json={"email": email, "code": code},
     )
     assert repeated.status_code == 200 and repeated.json()["id"] == body["id"]
 
-    senders = await client.get("/admin/notifications/senders", headers=_auth(admin))
+    senders = await client.get("/admin/notifications/senders", headers=await _auth(admin))
     assert senders.status_code == 200
     items = {item["email"]: item for item in senders.json()["items"]}
     assert set(items) == {"admin@broka.co.ke", "marketing@example.com"}
@@ -280,19 +287,19 @@ async def test_sender_routes_require_an_admin_and_codes_do_not_cross_purposes(cl
     customer = await _user()
     email = "purpose@example.com"
     refused = await client.post(
-        "/admin/notifications/senders/request", headers=_auth(customer), json={"email": email},
+        "/admin/notifications/senders/request", headers=await _auth(customer), json={"email": email},
     )
     assert refused.status_code == 403
 
     requested = await client.post(
-        "/admin/notifications/senders/request", headers=_auth(admin), json={"email": email},
+        "/admin/notifications/senders/request", headers=await _auth(admin), json={"email": email},
     )
     sender_code = requested.json()["debug_code"]
     registration = await client.post("/auth/email/otp/request", json={"email": email})
     registration_code = registration.json()["debug_code"]
     assert registration_code != sender_code
     wrong_purpose = await client.post(
-        "/admin/notifications/senders/verify", headers=_auth(admin),
+        "/admin/notifications/senders/verify", headers=await _auth(admin),
         json={"email": email, "code": registration_code},
     )
     assert wrong_purpose.status_code == 400
@@ -302,7 +309,7 @@ async def test_sender_routes_require_an_admin_and_codes_do_not_cross_purposes(cl
 async def test_a_display_name_that_could_forge_a_header_is_refused(client, otp_provider):
     admin = await _user(admin=True)
     response = await client.post(
-        "/admin/notifications/senders/request", headers=_auth(admin),
+        "/admin/notifications/senders/request", headers=await _auth(admin),
         json={"email": "x@example.com", "display_name": "Bank <ceo@bank.example>"},
     )
     assert response.status_code == 422
@@ -315,7 +322,7 @@ async def test_rename_and_remove_a_sender(client, otp_provider, resend, texts):
     sender = await _verify_sender(client, admin, "news@example.com", "BROKA News")
 
     renamed = await client.patch(
-        f"/admin/notifications/senders/{sender['id']}", headers=_auth(admin),
+        f"/admin/notifications/senders/{sender['id']}", headers=await _auth(admin),
         json={"display_name": "BROKA Weekly"},
     )
     assert renamed.status_code == 200, renamed.text
@@ -328,14 +335,14 @@ async def test_rename_and_remove_a_sender(client, otp_provider, resend, texts):
         "scheduled_for": (datetime.utcnow() + timedelta(hours=2)).isoformat() + "Z",
     })
     assert queued.status_code == 202, queued.text
-    blocked = await client.post(f"/admin/notifications/senders/{sender['id']}/remove", headers=_auth(admin))
+    blocked = await client.post(f"/admin/notifications/senders/{sender['id']}/remove", headers=await _auth(admin))
     assert blocked.status_code == 409
-    cancel = await client.post(f"/admin/notifications/{queued.json()['id']}/cancel", headers=_auth(admin))
+    cancel = await client.post(f"/admin/notifications/{queued.json()['id']}/cancel", headers=await _auth(admin))
     assert cancel.status_code == 200, cancel.text
 
-    removed = await client.post(f"/admin/notifications/senders/{sender['id']}/remove", headers=_auth(admin))
+    removed = await client.post(f"/admin/notifications/senders/{sender['id']}/remove", headers=await _auth(admin))
     assert removed.status_code == 200, removed.text
-    listed = await client.get("/admin/notifications/senders", headers=_auth(admin))
+    listed = await client.get("/admin/notifications/senders", headers=await _auth(admin))
     assert "news@example.com" not in {item["email"] for item in listed.json()["items"]}
     refused = await _post(client, admin, "/admin/notifications/email", {
         "subject": "Hello", "message": "News.", "sender": "news@example.com",
@@ -356,7 +363,7 @@ async def test_lookup_finds_people_by_name_phone_or_email_and_says_who_is_reacha
     await _user(name="Alice Unverified", phone="+254700000002", phone_verified=False)
     await _user(name="Bob Otieno", phone="+254712345678", email="bob@example.net")
 
-    by_name = await client.post("/admin/notifications/recipients/lookup", headers=_auth(admin),
+    by_name = await client.post("/admin/notifications/recipients/lookup", headers=await _auth(admin),
                                 json={"channel": "sms", "query": "alice"})
     assert by_name.status_code == 200, by_name.text
     people = {item["name"]: item for item in by_name.json()["items"]}
@@ -364,15 +371,15 @@ async def test_lookup_finds_people_by_name_phone_or_email_and_says_who_is_reacha
     assert people["Alice Wanjiru"]["key"] == "+254700000001"
     assert people["Alice Unverified"]["reason"] == "phone_unverified"
 
-    by_phone = await client.post("/admin/notifications/recipients/lookup", headers=_auth(admin),
+    by_phone = await client.post("/admin/notifications/recipients/lookup", headers=await _auth(admin),
                                  json={"channel": "sms", "query": "0712 345 678"})
     assert [item["name"] for item in by_phone.json()["items"]] == ["Bob Otieno"]
 
-    marketing = await client.post("/admin/notifications/recipients/lookup", headers=_auth(admin),
+    marketing = await client.post("/admin/notifications/recipients/lookup", headers=await _auth(admin),
                                   json={"channel": "sms", "purpose": "marketing", "query": "Bob"})
     assert marketing.json()["items"][0]["reason"] == "not_opted_in"
 
-    pasted = await client.post("/admin/notifications/recipients/lookup", headers=_auth(admin), json={
+    pasted = await client.post("/admin/notifications/recipients/lookup", headers=await _auth(admin), json={
         "channel": "email",
         "contacts": ["0712345678", "254712345678", "ALICE@example.com", "+254799999999", "not a contact"],
     })
@@ -392,7 +399,7 @@ async def test_preview_counts_only_reachable_people_and_says_why_the_rest_are_no
     await _user(name="Suspended", suspended=True)
     await _user(name="Low trust", trust=10)
 
-    preview = await client.post("/admin/notifications/preview", headers=_auth(admin),
+    preview = await client.post("/admin/notifications/preview", headers=await _auth(admin),
                                 json={"channel": "sms", "audience": {"kind": "all"}})
     assert preview.status_code == 200, preview.text
     body = preview.json()
@@ -404,12 +411,12 @@ async def test_preview_counts_only_reachable_people_and_says_why_the_rest_are_no
     assert body["allowed"] is True
     assert {person["name"] for person in body["sample"]} >= {"Verified"}
 
-    widened = await client.post("/admin/notifications/preview", headers=_auth(admin), json={
+    widened = await client.post("/admin/notifications/preview", headers=await _auth(admin), json={
         "channel": "sms", "audience": {"kind": "all", "include_unverified": True},
     })
     assert widened.json()["count"] == 3
 
-    not_for_offers = await client.post("/admin/notifications/preview", headers=_auth(admin), json={
+    not_for_offers = await client.post("/admin/notifications/preview", headers=await _auth(admin), json={
         "channel": "sms", "purpose": "marketing", "audience": {"kind": "all", "include_unverified": True},
     })
     assert not_for_offers.status_code == 422
@@ -424,11 +431,11 @@ async def test_offers_reach_only_people_who_said_yes(client):
     await _prefs(yes_sms, marketing_sms=True)
     await _prefs(yes_email, marketing_email=True)
 
-    sms = await client.post("/admin/notifications/preview", headers=_auth(admin),
+    sms = await client.post("/admin/notifications/preview", headers=await _auth(admin),
                             json={"channel": "sms", "purpose": "marketing", "audience": {"kind": "all"}})
     assert sms.json()["count"] == 1
     assert sms.json()["excluded"]["no_consent"] == 3
-    email = await client.post("/admin/notifications/preview", headers=_auth(admin),
+    email = await client.post("/admin/notifications/preview", headers=await _auth(admin),
                               json={"channel": "email", "purpose": "marketing", "audience": {"kind": "all"}})
     assert email.json()["count"] == 1
 
@@ -440,7 +447,7 @@ async def test_announcement_emails_skip_unverified_and_unsubscribed_addresses(cl
     await _prefs(gone, announcement_email=False)
     await _user(name="Unverified email", email_verified=False)
     await _user(name="No email", email="")
-    preview = await client.post("/admin/notifications/preview", headers=_auth(admin),
+    preview = await client.post("/admin/notifications/preview", headers=await _auth(admin),
                                 json={"channel": "email", "audience": {"kind": "all"}})
     body = preview.json()
     assert body["count"] == 1  # the admin
@@ -451,11 +458,11 @@ async def test_announcement_emails_skip_unverified_and_unsubscribed_addresses(cl
 async def test_audiences_never_take_account_ids(client):
     admin = await _user(admin=True)
     alice = await _user(name="Alice")
-    rejected = await client.post("/admin/notifications/preview", headers=_auth(admin), json={
+    rejected = await client.post("/admin/notifications/preview", headers=await _auth(admin), json={
         "channel": "sms", "audience": {"kind": "selected", "user_id": alice.id},
     })
     assert rejected.status_code == 422
-    not_a_contact = await client.post("/admin/notifications/preview", headers=_auth(admin), json={
+    not_a_contact = await client.post("/admin/notifications/preview", headers=await _auth(admin), json={
         "channel": "sms", "audience": {"kind": "selected", "contacts": [alice.id]},
     })
     assert not_a_contact.status_code == 422
@@ -693,11 +700,11 @@ async def test_cancelling_stops_everything_not_yet_sent(client, texts):
         "scheduled_for": (datetime.utcnow() + timedelta(hours=1)).isoformat() + "Z",
     })
     broadcast_id = response.json()["id"]
-    cancelled = await client.post(f"/admin/notifications/{broadcast_id}/cancel", headers=_auth(admin))
+    cancelled = await client.post(f"/admin/notifications/{broadcast_id}/cancel", headers=await _auth(admin))
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["status"] == "cancelled"
     assert cancelled.json()["delivery"]["cancelled"] == 2
-    again = await client.post(f"/admin/notifications/{broadcast_id}/cancel", headers=_auth(admin))
+    again = await client.post(f"/admin/notifications/{broadcast_id}/cancel", headers=await _auth(admin))
     assert again.status_code == 200
     async with AsyncSessionLocal() as db:
         await db.execute(update(NotificationDelivery).where(NotificationDelivery.source_id == broadcast_id)
@@ -710,7 +717,7 @@ async def test_cancelling_stops_everything_not_yet_sent(client, texts):
         "message": "Done", "audience": {"kind": "selected", "contacts": ["+254700000201"]},
     })
     await lane.run_broadcast_lane()
-    late = await client.post(f"/admin/notifications/{done.json()['id']}/cancel", headers=_auth(admin))
+    late = await client.post(f"/admin/notifications/{done.json()['id']}/cancel", headers=await _auth(admin))
     assert late.status_code == 409
 
 
@@ -882,14 +889,14 @@ async def test_one_click_unsubscribe_turns_announcements_off(client, resend):
 @pytest.mark.asyncio
 async def test_preferences_api_reads_and_sets_the_email_choices(client):
     user = await _user()
-    changed = await client.patch("/notifications/preferences", headers=_auth(user),
+    changed = await client.patch("/notifications/preferences", headers=await _auth(user),
                                  json={"marketing_email": True, "announcement_email": False})
     assert changed.status_code == 200, changed.text
     preferences = changed.json()["preferences"]
     assert preferences["marketing_email"] == {"enabled": True, "chosen": True, "category": "marketing"}
     assert preferences["announcement_email"]["enabled"] is False
     fresh = await _user()
-    view = (await client.get("/notifications/preferences", headers=_auth(fresh))).json()["preferences"]
+    view = (await client.get("/notifications/preferences", headers=await _auth(fresh))).json()["preferences"]
     assert view["marketing_email"]["enabled"] is False
     assert view["announcement_email"]["enabled"] is True
 
@@ -899,14 +906,14 @@ async def test_preferences_api_reads_and_sets_the_email_choices(client):
 @pytest.mark.asyncio
 async def test_a_test_send_goes_to_the_administrator_as_a_recipient_would_see_it(client, texts, resend):
     admin = await _user(admin=True, name="Wanjiru Kamau", phone="+254711111111", email="boss@example.com")
-    sms = await client.post("/admin/notifications/test", headers=_auth(admin), json={
+    sms = await client.post("/admin/notifications/test", headers=await _auth(admin), json={
         "channel": "sms", "purpose": "marketing", "message": "Hi {first_name}, an offer.",
     })
     assert sms.status_code == 200, sms.text
     assert sms.json()["ok"] is True
     assert texts == [("254711111111", f"Hi Wanjiru, an offer.\n{content.sms_opt_out_line()}")]
 
-    email = await client.post("/admin/notifications/test", headers=_auth(admin), json={
+    email = await client.post("/admin/notifications/test", headers=await _auth(admin), json={
         "channel": "email", "message": "Hello {first_name}", "subject": "Test",
     })
     assert email.status_code == 200, email.text
@@ -933,18 +940,18 @@ async def test_history_and_recipients_say_what_became_of_each_person(client, tex
         "scheduled_for": (datetime.utcnow() + timedelta(hours=1)).isoformat() + "Z",
     })
 
-    listed = await client.get("/admin/notifications?limit=1&offset=0", headers=_auth(admin))
+    listed = await client.get("/admin/notifications?limit=1&offset=0", headers=await _auth(admin))
     assert listed.status_code == 200, listed.text
     page = listed.json()
     assert page["total"] == 2 and len(page["items"]) == 1
     assert page["items"][0]["status"] == "scheduled"
     assert page["items"][0]["created_by"]["name"]
     assert "body" not in page["items"][0]
-    active = await client.get("/admin/notifications?state=active", headers=_auth(admin))
+    active = await client.get("/admin/notifications?state=active", headers=await _auth(admin))
     assert [item["preview"] for item in active.json()["items"]] == ["Two"]
 
     recipients = await client.get(f"/admin/notifications/{first.json()['id']}/recipients?state=sent",
-                                  headers=_auth(admin))
+                                  headers=await _auth(admin))
     assert recipients.status_code == 200, recipients.text
     assert [(item["name"], item["contact"], item["status"]) for item in recipients.json()["items"]] == [
         ("Delivered Dan", "+254700000401", "accepted"),

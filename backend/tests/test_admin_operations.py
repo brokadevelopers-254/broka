@@ -61,8 +61,9 @@ async def client():
         yield c
 
 
-def _h(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _h(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 def _hist(**slots: int) -> list[int]:
@@ -86,6 +87,7 @@ def _iso(value: datetime) -> str:
 
 @pytest_asyncio.fixture(scope="module", autouse=True)
 async def seeded(setup_db):
+    NOW = datetime.utcnow()  # local seed-time anchor: import-time NOW drifts >2 min on slow PG collection
     users = [
         User(id="op-admin", name="Op Admin", phone=f"+25470{random.randint(1_000_000, 9_999_999)}",
              password_hash="x", is_admin=True, email="ops@broka.co.ke", account_type=AccountType.buyer),
@@ -171,7 +173,7 @@ def _metric(section: dict, key: str) -> dict:
 @pytest.mark.asyncio
 class TestOperationsReport:
     async def test_requests_errors_and_latency_add_up_across_processes(self, client):
-        r = await client.get("/admin/operations?window_hours=24", headers=_h("op-admin"))
+        r = await client.get("/admin/operations?window_hours=24", headers=await _h("op-admin"))
         assert r.status_code == 200, r.text
         report = r.json()
         api = _section(report, "api")
@@ -191,7 +193,7 @@ class TestOperationsReport:
         assert report["coverage"]["instances_reporting"] == 1
 
     async def test_database_counts(self, client):
-        report = (await client.get("/admin/operations", headers=_h("op-admin"))).json()
+        report = (await client.get("/admin/operations", headers=await _h("op-admin"))).json()
         db = _section(report, "database")
         assert _metric(db, "slow_queries")["value"] == 2
         assert _metric(db, "query_failures")["value"] == 1
@@ -200,7 +202,7 @@ class TestOperationsReport:
         assert db["unavailable_by_kind"] == {"pool_timeout": 1}
 
     async def test_payments_from_their_own_rows(self, client):
-        report = (await client.get("/admin/operations", headers=_h("op-admin"))).json()
+        report = (await client.get("/admin/operations", headers=await _h("op-admin"))).json()
         pay = _section(report, "payments")
         assert _metric(pay, "payments_succeeded")["value"] == 4
         assert _metric(pay, "payments_failed")["value"] == 2
@@ -215,7 +217,7 @@ class TestOperationsReport:
         assert "254712345678" not in str(pay)
 
     async def test_notifications_separate_acceptance_from_delivery(self, client):
-        report = (await client.get("/admin/operations", headers=_h("op-admin"))).json()
+        report = (await client.get("/admin/operations", headers=await _h("op-admin"))).json()
         notes = _section(report, "notifications")
         assert _metric(notes, "push_devices")["value"] == 10
         assert _metric(notes, "push_accepted")["value"] == 8
@@ -227,7 +229,7 @@ class TestOperationsReport:
         assert notes["failure_codes"] == [{"code": "UNAVAILABLE", "count": 2}]
 
     async def test_calls_from_call_cards(self, client):
-        report = (await client.get("/admin/operations", headers=_h("op-admin"))).json()
+        report = (await client.get("/admin/operations", headers=await _h("op-admin"))).json()
         calls = _section(report, "calls")
         assert _metric(calls, "calls")["value"] == 4
         assert _metric(calls, "calls_connected_rate")["value"] == pytest.approx(66.67, abs=0.01)
@@ -235,7 +237,7 @@ class TestOperationsReport:
         assert _metric(calls, "call_median_minutes")["value"] == 3.0
 
     async def test_background_loops_queues_and_failures(self, client):
-        report = (await client.get("/admin/operations", headers=_h("op-admin"))).json()
+        report = (await client.get("/admin/operations", headers=await _h("op-admin"))).json()
         bg = _section(report, "background")
         loops = {loop["name"]: loop for loop in bg["loops"]}
         assert loops["periodic"]["status"] == "ok"
@@ -249,7 +251,7 @@ class TestOperationsReport:
         assert bg["item_failures"] == [{"item": "auction_close", "count": 1}]
 
     async def test_series_leave_unsampled_buckets_empty(self, client):
-        report = (await client.get("/admin/operations?window_hours=6", headers=_h("op-admin"))).json()
+        report = (await client.get("/admin/operations?window_hours=6", headers=await _h("op-admin"))).json()
         series = report["series"]
         assert series["bucket_seconds"] == 300
         values = [p["v"] for p in series["requests"]]
@@ -257,12 +259,12 @@ class TestOperationsReport:
         assert sum(v for v in values if v is not None) == 200
 
     async def test_not_instrumented_is_said(self, client):
-        report = (await client.get("/admin/operations", headers=_h("op-admin"))).json()
+        report = (await client.get("/admin/operations", headers=await _h("op-admin"))).json()
         names = {n["metric"] for n in report["not_instrumented"]}
         assert {"call_connection_delay", "mpesa_callback_delay"} <= names
 
     async def test_buyers_cannot_read_it(self, client):
-        assert (await client.get("/admin/operations", headers=_h("op-buyer"))).status_code == 403
+        assert (await client.get("/admin/operations", headers=await _h("op-buyer"))).status_code == 403
 
     async def test_a_window_with_no_sample_is_unavailable_not_zero(self):
         async with AsyncSessionLocal() as db:

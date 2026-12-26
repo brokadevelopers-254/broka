@@ -244,6 +244,9 @@ async def test_a_database_from_before_store_orders_upgrades_without_changing_a_r
             rows = {"users": seller.id, "stores": store.id, "listings": listing.id, "deals": deal.id}
 
         async with db_module.engine.begin() as connection:
+            # Later phases added child tables pointing at store_orders.id; drop them first.
+            for child in ("store_order_investigation_notes", "store_order_investigations"):
+                await connection.execute(text(f"DROP TABLE IF EXISTS {child}"))
             for table in reversed(_ORDER_TABLES):    # the rows that point at others first
                 await connection.execute(text(f"DROP TABLE {table}"))
             for table, columns in _NEW_COLUMNS.items():

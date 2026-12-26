@@ -316,12 +316,11 @@ class TestInitDbIsTheRealMechanism:
         async def noop(*args, **kwargs):
             return None
 
-        class Worker:
-            async def start(self):
-                events.append("worker-start")
+        async def start_workers():
+            events.append("worker-start")
 
-            async def stop(self):
-                events.append("worker-stop")
+        async def stop_workers():
+            events.append("worker-stop")
 
         async def dispose():
             events.append("db-dispose")
@@ -329,7 +328,8 @@ class TestInitDbIsTheRealMechanism:
         monkeypatch.setattr(app_main, "validate_secret_key", lambda: None)
         monkeypatch.setattr(app_main, "validate_startup", lambda: None)
         monkeypatch.setattr(app_main, "init_db", noop)
-        monkeypatch.setattr(app_main, "worker", Worker())
+        monkeypatch.setattr(app_main, "start_all_workers", start_workers)
+        monkeypatch.setattr(app_main, "stop_all_workers", stop_workers)
         monkeypatch.setattr(app_main, "dispose_engine", dispose)
         monkeypatch.setattr(app_main, "_has_calls", False)
         monkeypatch.setattr(workers, "start_periodic_sweep", noop)

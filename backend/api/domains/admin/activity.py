@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core import activity
-from api.core.permissions import Permission, require_permission
+from api.core.permissions import Permission, require_any_permission, require_permission
 from api.core.revenue import _parse_range
 from api.database import User, get_db
 
@@ -72,7 +72,7 @@ async def activity_users(
     search: Optional[str] = Query(None, max_length=100),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_USERS, Permission.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Accounts with their presence and 30-day activity. X-Total-Count is the filtered total."""
@@ -86,7 +86,7 @@ async def activity_users(
 @router.get("/activity/users/{user_id}")
 async def activity_user_profile(
     user_id: str,
-    admin: User = Depends(require_permission(Permission.MANAGE_USERS)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_USERS, Permission.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db),
 ):
     """One account's sessions, totals and the last 30 days of activity."""

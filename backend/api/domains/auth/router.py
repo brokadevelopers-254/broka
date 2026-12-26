@@ -351,7 +351,7 @@ async def login(
     await login_limiter.check_and_record(ip)
     await login_limiter.check_and_record(_phone_key(body.phone))
     svc = AuthService(db)
-    return await svc.login(phone=body.phone, password=body.password)
+    return await svc.login(phone=body.phone, password=body.password, ip_address=ip)
 
 
 # ── Forgotten and changed passwords ──────────────────────────────────────────

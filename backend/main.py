@@ -21,7 +21,7 @@ from api.database import dispose_engine, init_db
 from api.core.body_limit import BodySizeLimitMiddleware
 from api.core.compression import JsonCompressionMiddleware
 from api.core.config import settings, validate_startup
-from api.core.workers import worker
+from api.core.workers import start_all_workers, stop_all_workers
 from api.security import validate_secret_key
 from api.core.observability import init_observability, _init_event_counter
 
@@ -154,13 +154,24 @@ async def lifespan(app: FastAPI):
     validate_secret_key()   # fail fast if SECRET_KEY == default in production
     validate_startup()      # SQLite-in-prod guard + warn about missing Redis/Sentry
     await init_db()
+    from api.database import AsyncSessionLocal
+    try:
+        # Idempotent RBAC catalogue + one-time legacy admin backfill (marker
+        # guarded). Safe to run in lifespan for deployments where API boots
+        # with AUTO_MIGRATE_SCHEMA; permissions still fail closed if empty.
+        from api.core.admin_roles import ensure_rbac_seeded
+        async with AsyncSessionLocal() as _gov_db:
+            await ensure_rbac_seeded(_gov_db, run_legacy_backfill=True)
+            await _gov_db.commit()
+    except Exception as _gov_exc:
+        logging.getLogger(__name__).warning("[startup] RBAC seed check deferred: %s", type(_gov_exc).__name__)
     try:
         # What this process may hold of the database, in the log once.
         from api.database import log_pool_config
         log_pool_config()
     except Exception:
         pass
-    await worker.start()
+    await start_all_workers()
     _init_event_counter()   # Prometheus event counter (no-op if prom not installed)
     from api.core.workers import start_periodic_sweep, stop_periodic_sweep
     await start_periodic_sweep()  # enforces AI-announced deal auto-resolution timers
@@ -181,7 +192,7 @@ async def lifespan(app: FastAPI):
     await stop_periodic_sweep()
     if _has_calls:
         await calls.stop_ring_watchdog()
-    await worker.stop()
+    await stop_all_workers()
     await dispose_engine()
     logging.getLogger(__name__).info("🛑 BROKA v6.0 stopped")
 
@@ -205,6 +216,15 @@ app = FastAPI(
 # CORS failure instead of the 403.
 from api.core.account_status import AccountStatusMiddleware  # noqa: E402
 app.add_middleware(AccountStatusMiddleware)
+
+# ── Administrator security guard ──────────────────────────────────────────────
+# Enforces on EVERY /admin/* HTTP request (pure ASGI, independent of router
+# dependencies): valid admin account, live server-side session (sid claim),
+# idle-timeout expiry, mandatory TOTP enrollment + verification on all routes
+# except /admin/auth/* (enrollment, challenge, re-auth). Inside CORS and
+# observability so refusals carry CORS headers and request IDs.
+from api.core.admin_security import AdminSecurityMiddleware  # noqa: E402
+app.add_middleware(AdminSecurityMiddleware)
 
 # ── Guest buyers ──────────────────────────────────────────────────────────────
 # A guest's access token reaches only the routes in api/core/guest_scope.py
@@ -355,6 +375,14 @@ app.include_router(reviews_router,    prefix="/reviews",    tags=["Reviews v3"])
 # negotiate.router, so they're unaffected by this ordering either way.
 app.include_router(negotiate.router,  prefix="/negotiate",  tags=["Negotiate (legacy)"])
 app.include_router(ai_broker_router,  prefix="/negotiate",  tags=["AI Broker v3"])
+from api.domains.admin_governance.router import (
+    auth_router as admin_auth_security_router,
+    gov_router as admin_governance_router,
+)
+app.include_router(admin_auth_security_router, prefix="/admin/auth", tags=["Admin - Security & MFA"])
+app.include_router(admin_governance_router, prefix="/admin/governance", tags=["Admin - Governance"])
+from api.domains.admin_marketplace.router import router as admin_marketplace_router
+app.include_router(admin_marketplace_router, prefix="/admin/marketplace", tags=["Admin - Marketplace"])
 app.include_router(admin_router,      prefix="/admin",      tags=["Admin v3"])
 app.include_router(escrow_directory_admin_router, prefix="/admin/escrow-providers",
                    tags=["Admin - Escrow Providers"])
@@ -379,6 +407,9 @@ app.include_router(admin_command_center_router, prefix="/admin", tags=["Admin - 
 # work over time (api/core/operations.py, sampled by api/core/ops_sampler.py).
 from api.domains.admin.operations import router as admin_operations_router
 app.include_router(admin_operations_router, prefix="/admin", tags=["Admin - Operations"])
+# Phase 4 consolidated intelligence, integration/job monitoring and delivery summary.
+from api.domains.admin.phase4 import router as admin_phase4_router
+app.include_router(admin_phase4_router, prefix="/admin", tags=["Admin - Phase 4 Intelligence & Ops"])
 # The report builder: custom reports, their schedules and archive (api/core/report_builder.py).
 from api.domains.admin.report_builder import router as admin_report_builder_router
 app.include_router(admin_report_builder_router, prefix="/admin/report-builder", tags=["Admin - Report builder"])
@@ -390,6 +421,8 @@ app.include_router(admin_zeno_router, prefix="/admin/zeno", tags=["Admin - Zeno 
 # The Intelligence Assistant: read-only answers from the verified analytics (api/core/assistant.py).
 from api.domains.admin.assistant import router as admin_assistant_router
 app.include_router(admin_assistant_router, prefix="/admin/assistant", tags=["Admin - Assistant"])
+from api.domains.admin.search import router as admin_search_router
+app.include_router(admin_search_router, prefix="/admin", tags=["Admin - Search"])
 # Production cost tracking. Mounted at /admin/revenue/costs, a more specific
 # prefix than /admin/revenue, whose handler lives in alerts_revenue.py above.
 app.include_router(

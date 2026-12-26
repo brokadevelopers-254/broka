@@ -85,8 +85,25 @@ async def ordinary(setup_db) -> User:
     return await _user(admin=False)
 
 
-def _headers(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+@pytest_asyncio.fixture(scope="module")
+async def approver(setup_db) -> User:
+    """Second administrator who approves staged two-person changes."""
+    return await _user(admin=True)
+
+
+async def _approve(client: AsyncClient, approver: User, approval_id: str) -> dict:
+    r = await client.post(
+        f"/admin/governance/approvals/{approval_id}/approve",
+        headers=await _headers(approver),
+        json={"reason": "Approved by second administrator in test"},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _headers(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 async def _record(**kwargs):
@@ -638,12 +655,12 @@ async def test_rollup_preserves_totals_without_double_counting():
 @pytest.mark.asyncio
 async def test_cost_endpoints_reject_non_admins(client, ordinary):
     response = await client.get(
-        "/admin/revenue/costs/services", headers=_headers(ordinary)
+        "/admin/revenue/costs/services", headers=await _headers(ordinary)
     )
     assert response.status_code == 403
     response = await client.post(
         "/admin/revenue/costs/entries",
-        headers=_headers(ordinary),
+        headers=await _headers(ordinary),
         json={
             "service_key": "infra.render_api",
             "period_start": "2026-09-01T00:00:00Z",
@@ -657,8 +674,9 @@ async def test_cost_endpoints_reject_non_admins(client, ordinary):
 
 
 @pytest.mark.asyncio
-async def test_cost_entry_api_validates_and_keeps_history(client, admin):
-    headers = _headers(admin)
+async def test_cost_entry_api_validates_and_keeps_history(client, admin, approver):
+    headers = await _headers(admin)
+    approver_headers = await _headers(approver)
     payload = {
         "service_key": "infra.render_api",
         "period_start": "2026-09-01T00:00:00Z",
@@ -669,13 +687,27 @@ async def test_cost_entry_api_validates_and_keeps_history(client, admin):
         "notes": "September Render invoice",
     }
     created = await client.post(
-        "/admin/revenue/costs/entries", headers=headers, json=payload
+        "/admin/revenue/costs/entries",
+        headers={**headers, "X-Idempotency-Key": "cost-entry-sep-2026"},
+        json=payload,
     )
     assert created.status_code == 201, created.text
     entry_id = created.json()["entry"]["id"]
 
+    # Replaying the same key returns the original 201 without a second row.
+    replay = await client.post(
+        "/admin/revenue/costs/entries",
+        headers={**headers, "X-Idempotency-Key": "cost-entry-sep-2026"},
+        json=payload,
+    )
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["entry"]["id"] == entry_id
+
+    # A different key with the same business payload is still a domain conflict.
     duplicate = await client.post(
-        "/admin/revenue/costs/entries", headers=headers, json=payload
+        "/admin/revenue/costs/entries",
+        headers={**headers, "X-Idempotency-Key": "cost-entry-sep-2026-other"},
+        json=payload,
     )
     assert duplicate.status_code == 409
     assert "already exists" in duplicate.json()["detail"]
@@ -683,7 +715,9 @@ async def test_cost_entry_api_validates_and_keeps_history(client, admin):
     bad_currency = dict(payload, currency="RUPIAH")
     assert (
         await client.post(
-            "/admin/revenue/costs/entries", headers=headers, json=bad_currency
+            "/admin/revenue/costs/entries",
+            headers={**headers, "X-Idempotency-Key": "cost-entry-bad-currency"},
+            json=bad_currency,
         )
     ).status_code == 422
     bad_period = dict(
@@ -693,7 +727,9 @@ async def test_cost_entry_api_validates_and_keeps_history(client, admin):
     )
     assert (
         await client.post(
-            "/admin/revenue/costs/entries", headers=headers, json=bad_period
+            "/admin/revenue/costs/entries",
+            headers={**headers, "X-Idempotency-Key": "cost-entry-bad-period"},
+            json=bad_period,
         )
     ).status_code == 422
 
@@ -715,8 +751,23 @@ async def test_cost_entry_api_validates_and_keeps_history(client, admin):
         headers=headers,
         json={"manually_entered_cost_minor": 4500000, "reason": "Invoice credit"},
     )
-    assert patched.status_code == 200, patched.text
-    assert patched.json()["entry"]["manually_entered_cost_minor"] == 4500000
+    # A production cost adjustment is staged for two-person approval.
+    assert patched.status_code == 202, patched.text
+    approval = patched.json()["approval"]
+    # The initiator can never approve their own request.
+    self_approve = await client.post(
+        f"/admin/governance/approvals/{approval['id']}/approve",
+        headers=headers, json={"reason": "self"},
+    )
+    assert self_approve.status_code == 403
+    approved = await _approve(client, approver, approval["id"])
+    assert approved["result"]["entry"]["manually_entered_cost_minor"] == 4500000
+    # Replay of approve is idempotent and never applies the change twice.
+    again = await client.post(
+        f"/admin/governance/approvals/{approval['id']}/approve",
+        headers=approver_headers, json={"reason": "again"},
+    )
+    assert again.status_code == 200 and again.json().get("replayed") is True
 
     adjustments = await client.get(
         "/admin/revenue/costs/adjustments",
@@ -730,14 +781,14 @@ async def test_cost_entry_api_validates_and_keeps_history(client, admin):
     missing = await client.patch(
         "/admin/revenue/costs/entries/999999",
         headers=headers,
-        json={"manually_entered_cost_minor": 1},
+        json={"manually_entered_cost_minor": 1, "reason": "No such entry"},
     )
     assert missing.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin):
-    headers = _headers(admin)
+async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin, approver):
+    headers = await _headers(admin)
     # A price that has not started yet - in the future by construction. A
     # price already in force cannot be edited, so a fixed date here stops
     # being "not started" on the day it arrives: this test failed on
@@ -757,8 +808,12 @@ async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin)
             "confidence": "exact",
         },
     )
-    assert created.status_code == 201, created.text
-    pricing_id = created.json()["pricing"]["id"]
+    # Financial configuration changes are staged for two-person approval.
+    assert created.status_code == 202, created.text
+    pricing_approval = created.json()["approval"]
+    approved_create = await _approve(client, approver, pricing_approval["id"])
+    pricing_id = approved_create["result"]["pricing"]["id"]
+    assert approved_create["result"]["pricing"]["unit_price_minor"] == 100000
 
     duplicate = await client.post(
         "/admin/revenue/costs/pricing",
@@ -779,8 +834,9 @@ async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin)
         headers=headers,
         json={"unit_price_minor": 120000, "reason": "Plan changed"},
     )
-    assert future.status_code == 200, future.text
-    assert future.json()["pricing"]["unit_price_minor"] == 120000
+    assert future.status_code == 202, future.text
+    approved_future = await _approve(client, approver, future.json()["approval"]["id"])
+    assert approved_future["result"]["pricing"]["unit_price_minor"] == 120000
 
     listed = await client.get(
         "/admin/revenue/costs/pricing",
@@ -796,7 +852,7 @@ async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin)
     rewrite = await client.patch(
         f"/admin/revenue/costs/pricing/{active[0]['id']}",
         headers=headers,
-        json={"unit_price_minor": 99},
+        json={"unit_price_minor": 99, "reason": "Rewrite history attempt"},
     )
     # A price already in force cannot be edited: that would rewrite history.
     assert rewrite.status_code == 409
@@ -804,7 +860,7 @@ async def test_pricing_api_closes_old_prices_instead_of_rewriting(client, admin)
 
 @pytest.mark.asyncio
 async def test_summary_and_period_validation(client, admin):
-    headers = _headers(admin)
+    headers = await _headers(admin)
     summary = await client.get(
         "/admin/revenue/costs/summary",
         headers=headers,

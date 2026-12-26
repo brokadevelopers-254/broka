@@ -207,6 +207,13 @@ async def _orderable_store(db: AsyncSession, store_id: str) -> Store:
     store = await db.get(Store, store_id)
     if store is None or store.deleted_at is not None:
         raise order_error(404, "STORE_NOT_FOUND", "Store not found")
+    if getattr(store, "admin_status", None) == "suspended":
+        until = getattr(store, "admin_suspended_until", None)
+        if until is None or until > datetime.utcnow():
+            raise order_error(409, "STORE_SUSPENDED", "This shop is currently suspended and cannot take orders.")
+    if getattr(store, "admin_orders_paused", False):
+        note = (getattr(store, "admin_orders_pause_reason", None) or "").strip()
+        raise order_error(409, "STORE_ORDERS_PAUSED", "This shop's orders are temporarily paused." + (f" {note}" if note else ""))
     if not await store_billing.store_live(db, store):
         raise order_error(409, "STORE_NOT_OPEN", f"{store.name} isn't open for orders right now.")
     if not getattr(store, "accepting_orders", True):

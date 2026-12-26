@@ -1171,6 +1171,7 @@ async def list_entries(
 async def create_cost_entry(
     db: AsyncSession,
     *,
+    commit: bool = True,
     admin_id: str,
     service_key: str,
     period_start: datetime,
@@ -1256,13 +1257,17 @@ async def create_cost_entry(
             f"estimated={estimate} manual={manual}"
         ),
     )
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return {"entry": entry_payload(row, service)}
 
 
 async def update_cost_entry(
     db: AsyncSession,
     *,
+    commit: bool = True,
     admin_id: str,
     entry_id: int,
     actual_cost_minor: Optional[int] = None,
@@ -1356,7 +1361,10 @@ async def update_cost_entry(
             f"reason={reason or notes or '-'}"
         ),
     )
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return {"entry": entry_payload(entry, service)}
 
 
@@ -1435,6 +1443,7 @@ async def list_pricing(
 async def create_pricing(
     db: AsyncSession,
     *,
+    commit: bool = True,
     admin_id: str,
     service_key: str,
     pricing_unit: str,
@@ -1514,13 +1523,17 @@ async def create_pricing(
             f"{currency} from={start.isoformat()} source={pricing_source}"
         ),
     )
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return {"pricing": pricing_payload(row, service)}
 
 
 async def update_pricing(
     db: AsyncSession,
     *,
+    commit: bool = True,
     admin_id: str,
     pricing_id: int,
     unit_price_minor: Optional[int] = None,
@@ -1579,7 +1592,10 @@ async def update_pricing(
             f"reason={reason or '-'}"
         ),
     )
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return {"pricing": pricing_payload(price, service)}
 
 

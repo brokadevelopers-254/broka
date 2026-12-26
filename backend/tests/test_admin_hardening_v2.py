@@ -61,15 +61,16 @@ async def _user(*, admin=False, trust_score=None) -> User:
     return user
 
 
-def _h(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _h(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 @pytest.mark.asyncio
 async def test_flagging_a_zero_score_user_does_not_raise_their_score(client):
     admin, risky = await _user(admin=True), await _user(trust_score=0)
     r = await client.post(f"/admin/users/{risky.id}/flag", json={"reason": "confirmed scam"},
-                          headers=_h(admin))
+                          headers=await _h(admin))
     assert r.status_code == 200, r.text
     assert r.json()["trust_score"] == 0
 
@@ -91,7 +92,7 @@ async def test_a_recomputed_score_keeps_the_flag_penalty():
 @pytest.mark.asyncio
 async def test_recompute_trust_for_an_unknown_user_is_a_404(client):
     admin = await _user(admin=True)
-    r = await client.post("/admin/users/no-such-user/recompute-trust", headers=_h(admin))
+    r = await client.post("/admin/users/no-such-user/recompute-trust", headers=await _h(admin))
     assert r.status_code == 404
     async with AsyncSessionLocal() as db:
         rows = (await db.execute(select(AuditLog).where(
@@ -111,9 +112,9 @@ async def test_the_open_fraud_queue_includes_unset_resolution(client):
     async with AsyncSessionLocal() as db:
         await db.execute(text("UPDATE fraud_events SET resolved = NULL WHERE id = :id"), {"id": event_id})
         await db.commit()
-    open_queue = await client.get("/admin/fraud-events?resolved=false", headers=_h(admin))
+    open_queue = await client.get("/admin/fraud-events?resolved=false", headers=await _h(admin))
     assert event_id in [e["id"] for e in open_queue.json()]
-    resolved_queue = await client.get("/admin/fraud-events?resolved=true", headers=_h(admin))
+    resolved_queue = await client.get("/admin/fraud-events?resolved=true", headers=await _h(admin))
     assert event_id not in [e["id"] for e in resolved_queue.json()]
 
 
@@ -125,7 +126,7 @@ async def test_mpesa_health_describes_what_is_actually_configured(client):
     object.__setattr__(settings, "mpesa_consumer_secret", "")
     object.__setattr__(settings, "mpesa_callback_secret", "callback-secret")
     try:
-        r = await client.get("/admin/health/services", headers=_h(admin))
+        r = await client.get("/admin/health/services", headers=await _h(admin))
     finally:
         object.__setattr__(settings, "mpesa_consumer_key", before[0])
         object.__setattr__(settings, "mpesa_consumer_secret", before[1])
@@ -150,7 +151,7 @@ async def test_a_media_backfill_run_is_audited(client, monkeypatch):
     monkeypatch.setattr(backfill, "run_backfill_pass", fake_pass)
     monkeypatch.setattr(backfill, "pending_counts", fake_pending)
     admin = await _user(admin=True)
-    r = await client.post("/admin/media/backfill?rows_per_kind=5", headers=_h(admin))
+    r = await client.post("/admin/media/backfill?rows_per_kind=5", headers=await _h(admin))
     assert r.status_code == 200, r.text
     async with AsyncSessionLocal() as db:
         rows = (await db.execute(select(AuditLog).where(
@@ -172,7 +173,7 @@ async def test_deals_agreed_series_leaves_out_unagreed_deals(client):
                         agreed_price=9000.0, commission=0.0, status=status))
         await db.commit()
     now = datetime.utcnow() + timedelta(minutes=1)
-    r = await client.get("/admin/analytics/timeseries", headers=_h(admin), params={
+    r = await client.get("/admin/analytics/timeseries", headers=await _h(admin), params={
         "from": (now - timedelta(days=2)).isoformat() + "Z", "to": now.isoformat() + "Z",
         "bucket": "day"})
     assert r.status_code == 200, r.text
@@ -185,10 +186,10 @@ async def test_deals_agreed_series_leaves_out_unagreed_deals(client):
 @pytest.mark.parametrize("path", ["/admin/analytics/timeseries", "/admin/revenue"])
 async def test_a_range_too_long_for_its_buckets_is_refused(client, path):
     admin = await _user(admin=True)
-    r = await client.get(path, headers=_h(admin), params={
+    r = await client.get(path, headers=await _h(admin), params={
         "from": "2020-01-01T00:00:00Z", "to": "2023-01-01T00:00:00Z", "bucket": "day"})
     assert r.status_code == 422
     assert "buckets" in r.json()["detail"]
-    ok = await client.get(path, headers=_h(admin), params={
+    ok = await client.get(path, headers=await _h(admin), params={
         "from": "2020-01-01T00:00:00Z", "to": "2023-01-01T00:00:00Z", "bucket": "month"})
     assert ok.status_code == 200

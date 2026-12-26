@@ -90,8 +90,9 @@ async def _user(*, admin: bool) -> User:
     return user
 
 
-def _auth(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _auth(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
 
 
 @pytest_asyncio.fixture
@@ -149,7 +150,7 @@ def _body(**overrides) -> dict:
 
 
 async def _post(client, user, body=None, key: str | None = None):
-    headers = _auth(user) if user is not None else {}
+    headers = await _auth(user) if user is not None else {}
     if key:
         headers["X-Idempotency-Key"] = key
     return await client.post(SEND, headers=headers, json=body if body is not None else _body())
@@ -189,13 +190,18 @@ class TestAuthorization:
         assert r.status_code == 403
         assert resend.calls == []
 
-    async def test_an_admin_without_the_capability_is_refused(self, client, resend, admin, monkeypatch):
-        """The route names its capability; it does not merely check is_admin."""
-        monkeypatch.setattr(
-            permissions, "_ADMIN_PERMISSIONS",
-            permissions._ADMIN_PERMISSIONS - {Permission.SEND_ADMIN_EMAIL},
+    async def test_an_admin_without_the_capability_is_refused(self, client, resend):
+        """The route names its capability; RBAC is resolved per request from
+        the database, so an administrator granted everything except this
+        capability is refused even though is_admin is True."""
+        from tests.admin_support import make_admin_session_headers
+
+        limited = await _user(admin=True)
+        grants = [p for p in Permission if p is not Permission.SEND_ADMIN_EMAIL]
+        headers = await make_admin_session_headers(
+            limited, permissions=grants, replace_roles=True, replace_permissions=True,
         )
-        r = await _post(client, admin)
+        r = await client.post(SEND, headers=headers, json=_body())
         assert r.status_code == 403
         assert Permission.SEND_ADMIN_EMAIL.value in r.json()["detail"]
         assert resend.calls == []

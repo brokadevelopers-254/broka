@@ -46,6 +46,7 @@ MIN_ENDPOINT_REQUESTS = 20
 def _loop_intervals() -> dict[str, int]:
     return {
         "periodic": 300,
+        "periodic_maintenance": 300,
         "nudge": 60,
         "message_delivery": 30,
         "activity": 60,
@@ -56,6 +57,7 @@ def _loop_intervals() -> dict[str, int]:
 
 LOOP_LABELS = {
     "periodic": "Five-minute sweep (deal timers, reconciliation, reports)",
+    "periodic_maintenance": "Five-minute maintenance (ratings, caches, snapshots, alert checks)",
     "nudge": "One-minute sweep (availability nudges, auctions)",
     "message_delivery": "Chat push retries",
     "activity": "Sessions and presence",

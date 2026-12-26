@@ -443,6 +443,11 @@ class Settings:
     admin_bootstrap_email: str = field(default_factory=lambda: os.getenv(
         "ADMIN_BOOTSTRAP_EMAIL", ""
     ).strip().lower())
+    # One-time, explicitly configured secret for the initial Super Administrator
+    # bootstrap endpoint (POST /admin/auth/bootstrap). Empty = bootstrap disabled.
+    admin_bootstrap_token: str = field(default_factory=lambda: os.getenv(
+        "ADMIN_BOOTSTRAP_TOKEN", ""
+    ).strip())
 
     # ── Email (Resend — email OTP delivery) ──────────────────────────────────
     # RESEND_FROM must be on a domain verified in the Resend dashboard;

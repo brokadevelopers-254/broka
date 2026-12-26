@@ -62,8 +62,9 @@ def _user(*, created_at=LONG_AGO, **fields) -> User:
                 created_at=created_at, **fields)
 
 
-def _auth(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _auth(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 def _day(user_id: str, moment: datetime) -> UserActivityDay:
@@ -417,7 +418,7 @@ class TestRoute:
             admin = _user(created_at=datetime.utcnow(), is_admin=True)
             db.add(admin)
             await db.commit()
-        r = await client.get("/admin/command-center", params={"window_days": 30}, headers=_auth(admin.id))
+        r = await client.get("/admin/command-center", params={"window_days": 30}, headers=await _auth(admin.id))
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["window"]["days"] == 30
@@ -428,7 +429,7 @@ class TestRoute:
             plain, admin = _user(created_at=datetime.utcnow()), _user(created_at=datetime.utcnow(), is_admin=True)
             db.add_all([plain, admin])
             await db.commit()
-        assert (await client.get("/admin/command-center", headers=_auth(plain.id))).status_code == 403
+        assert (await client.get("/admin/command-center", headers=await _auth(plain.id))).status_code == 403
         for days in (0, 91):
-            r = await client.get("/admin/command-center", params={"window_days": days}, headers=_auth(admin.id))
+            r = await client.get("/admin/command-center", params={"window_days": days}, headers=await _auth(admin.id))
             assert r.status_code == 422

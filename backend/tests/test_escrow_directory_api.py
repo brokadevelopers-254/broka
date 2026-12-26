@@ -64,8 +64,40 @@ async def _user(admin: bool = False) -> User:
     return u
 
 
-def _auth(user: User) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
+async def _auth(user) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user)
+
+
+class _Result:
+    """Response-like wrapper for a status change completed via two-person approval."""
+
+    def __init__(self, status_code: int, body):
+        self.status_code = status_code
+        self._body = body
+        self.text = json.dumps(body)
+
+    def json(self):
+        return self._body
+
+
+async def _status_change(client, headers: dict, provider_id: str, payload: dict):
+    """POST a status change; if staged (202), approve it as a second administrator.
+
+    Returns a 200-shaped result for completed changes or the original refusal.
+    """
+    r = await client.post(
+        f"/admin/escrow-providers/{provider_id}/status", headers=headers, json=payload,
+    )
+    if r.status_code != 202:
+        return _Result(r.status_code, r.json())
+    approver = await _user(admin=True)
+    ap = await client.post(
+        f"/admin/governance/approvals/{r.json()['approval']['id']}/approve",
+        headers=await _auth(approver), json={"reason": "Approved by second administrator"},
+    )
+    assert ap.status_code == 200, ap.text
+    return _Result(200, ap.json()["result"])
 
 
 # ── Public reads ─────────────────────────────────────────────────────────
@@ -295,13 +327,13 @@ class TestAdminAccess:
                                     {"area": "pricing", "outcome": "verified", "reason": "because"})):
             anon = await getattr(client, method)(path, **({"json": body} if body else {}))
             assert anon.status_code in (401, 403), (path, anon.status_code)
-            ordinary = await getattr(client, method)(path, headers=_auth(user), **({"json": body} if body else {}))
+            ordinary = await getattr(client, method)(path, headers=await _auth(user), **({"json": body} if body else {}))
             assert ordinary.status_code == 403, (path, ordinary.status_code)
 
     @pytest.mark.asyncio
     async def test_an_admin_sees_internal_notes_the_public_never_does(self, client):
         admin = await _user(admin=True)
-        r = await client.get("/admin/escrow-providers/kelele", headers=_auth(admin))
+        r = await client.get("/admin/escrow-providers/kelele", headers=await _auth(admin))
         assert r.status_code == 200
         assert "Research input only" in json.dumps(r.json()["record"]["trust"])
         assert r.json()["can_be_approved"] is False and r.json()["approval_blockers"]
@@ -311,7 +343,7 @@ class TestAdminWorkflow:
     @pytest.mark.asyncio
     async def test_a_fee_change_needs_its_source_and_is_audited_and_resets_the_review(self, client):
         admin = await _user(admin=True)
-        h = _auth(admin)
+        h = await _auth(admin)
         patch = {"pricing": {"additional_fees_may_apply": False}}
         no_source = await client.patch("/admin/escrow-providers/kenyaescrow", headers=h,
                                        json={"patch": patch, "reason": "confirmed no other fees"})
@@ -333,7 +365,7 @@ class TestAdminWorkflow:
     @pytest.mark.asyncio
     async def test_an_edit_cannot_verify_itself(self, client):
         admin = await _user(admin=True)
-        r = await client.patch("/admin/escrow-providers/kelele", headers=_auth(admin), json={
+        r = await client.patch("/admin/escrow-providers/kelele", headers=await _auth(admin), json={
             "patch": {"status": "approved", "trust": {"pricing_review": "verified"}}, "reason": "trying to skip review"})
         assert r.status_code == 422
         text = json.dumps(r.json())
@@ -342,7 +374,7 @@ class TestAdminWorkflow:
     @pytest.mark.asyncio
     async def test_a_refusal_reads_as_a_message_not_a_bare_list(self, client):
         admin = await _user(admin=True)
-        r = await client.patch("/admin/escrow-providers/kelele", headers=_auth(admin), json={
+        r = await client.patch("/admin/escrow-providers/kelele", headers=await _auth(admin), json={
             "patch": {"status": "approved"}, "reason": "trying to skip review"})
         detail = r.json()["detail"]
         assert detail["code"] == "ESCROW_PROVIDER_REFUSED" and "status: cannot be set by an edit" in detail["message"]
@@ -352,7 +384,7 @@ class TestAdminWorkflow:
         admin = await _user(admin=True)
         for pid, fake in (("tumalock", "https://tumalock-pay.com/"), ("aminitrust", "https://aminitrust.com.evil.example/"),
                           ("kelele", "https://kelele.co.ke@evil.example/")):
-            r = await client.patch(f"/admin/escrow-providers/{pid}", headers=_auth(admin), json={
+            r = await client.patch(f"/admin/escrow-providers/{pid}", headers=await _auth(admin), json={
                 "patch": {"identity": {"website_url": fake}}, "reason": "a mistaken change"})
             assert r.status_code == 422, pid
         urls = {p["id"]: p["website_url"] for p in (await client.get("/escrow-providers")).json()["providers"]}
@@ -362,14 +394,14 @@ class TestAdminWorkflow:
     @pytest.mark.asyncio
     async def test_a_provider_cannot_be_approved_without_every_check(self, client):
         admin = await _user(admin=True)
-        r = await client.post("/admin/escrow-providers/kelele/status", headers=_auth(admin),
+        r = await client.post("/admin/escrow-providers/kelele/status", headers=await _auth(admin),
                               json={"status": "approved", "reason": "launch day, looks fine to me"})
         assert r.status_code == 422 and "cannot be approved yet" in json.dumps(r.json())
 
     @pytest.mark.asyncio
     async def test_suspending_removes_it_from_every_list_at_once_and_is_audited(self, client):
         admin = await _user(admin=True)
-        r = await client.post("/admin/escrow-providers/tumalock/status", headers=_auth(admin), json={
+        r = await _status_change(client, await _auth(admin), "tumalock", {
             "status": "suspended", "reason": "complaints being investigated",
             "public_notice": "TumaLock is not on Broka's list for now."})
         assert r.status_code == 200 and r.json()["record"]["status"] == "suspended"
@@ -387,14 +419,14 @@ class TestAdminWorkflow:
                 AuditLog.action == "escrow_provider_suspended", AuditLog.resource_id == "tumalock"))).scalars().all()
         assert audited
         # ...and it cannot jump straight back to approved.
-        back = await client.post("/admin/escrow-providers/tumalock/status", headers=_auth(admin),
-                                 json={"status": "approved", "reason": "reinstating it quickly"})
+        back = await _status_change(client, await _auth(admin), "tumalock",
+                                    {"status": "approved", "reason": "reinstating it quickly"})
         assert back.status_code == 409
 
     @pytest.mark.asyncio
     async def test_a_stale_edit_loses_to_a_newer_one(self, client):
         admin = await _user(admin=True)
-        h = _auth(admin)
+        h = await _auth(admin)
         # Two admins load the same version, then both save: the second loses.
         loaded = (await client.get("/admin/escrow-providers/aminitrust", headers=h)).json()["version"]
         mine = await client.patch("/admin/escrow-providers/aminitrust", headers=h, json={
@@ -413,7 +445,7 @@ class TestAdminWorkflow:
         from api.domains.escrow_directory import router as dir_router
         from datetime import date
         admin = await _user(admin=True)
-        h = _auth(admin)
+        h = await _auth(admin)
         r = await client.post("/admin/escrow-providers/kenyaescrow/review", headers=h, json={
             "area": "pricing", "outcome": "verified", "reason": "checked against its pricing page",
             "verified_on": "2026-01-02", "source_url": "https://kenyaescrow.com/pricing",
@@ -435,14 +467,16 @@ class TestAdminWorkflow:
         admin = await _user(admin=True)
         record = schema.blank_record("econfirm2", "eConfirm Two", "econfirm.co.ke")
         record["status"], record["trust"]["pricing_review"] = "approved", "verified"
-        r = await client.post("/admin/escrow-providers", headers=_auth(admin),
+        r = await client.post("/admin/escrow-providers",
+                              headers={**await _auth(admin), "X-Idempotency-Key": "create-econfirm2"},
                               json={"record": record, "reason": "adding a second econfirm record"})
         assert r.status_code == 201, r.text
         assert r.json()["record"]["status"] == "draft" and r.json()["record"]["trust"]["pricing_review"] == "not_started"
         catalogue.reset()
         assert "econfirm2" not in [p["id"] for p in (await client.get("/escrow-providers")).json()["providers"]]
         evil = schema.blank_record("evilco", "Evil", "evil.example")
-        assert (await client.post("/admin/escrow-providers", headers=_auth(admin),
+        assert (await client.post("/admin/escrow-providers",
+                                  headers={**await _auth(admin), "X-Idempotency-Key": "create-evilco"},
                                   json={"record": evil, "reason": "a phishing domain add"})).status_code == 422
 
 
@@ -529,9 +563,9 @@ class TestRetiringProviders:
 
             # THE CURE: the existing admin workflow.
             admin = await _user(admin=True)
-            before = (await client.get("/admin/escrow-providers/econfirm", headers=_auth(admin))).json()
+            before = (await client.get("/admin/escrow-providers/econfirm", headers=await _auth(admin))).json()
             assert before["record"]["status"] == "under_review" and before["version"] == 1
-            r = await client.post("/admin/escrow-providers/econfirm/status", headers=_auth(admin), json={
+            r = await _status_change(client, await _auth(admin), "econfirm", {
                 "status": "rejected", "reason": "retired from the directory by the product owner",
                 "expected_version": before["version"]})
             assert r.status_code == 200, r.text
@@ -550,7 +584,7 @@ class TestRetiringProviders:
             assert walk._provider_in("walk me through econfirm") is None
 
             # ...but the record, its id and its history are all still there for an administrator.
-            after = (await client.get("/admin/escrow-providers/econfirm", headers=_auth(admin))).json()
+            after = (await client.get("/admin/escrow-providers/econfirm", headers=await _auth(admin))).json()
             assert after["record"]["id"] == "econfirm" and after["record"]["status"] == "rejected"
             assert after["record"]["identity"]["canonical_domain"] == "econfirm.co.ke"
             assert [rv["kind"] for rv in after["revisions"]] == ["rejected"]
@@ -575,11 +609,11 @@ class TestRetiringProviders:
         try:
             assert "lipasafe" in [p["id"] for p in (await client.get("/escrow-providers")).json()["providers"]]
             admin = await _user(admin=True)
-            direct = await client.post("/admin/escrow-providers/lipasafe/status", headers=_auth(admin), json={
+            direct = await _status_change(client, await _auth(admin), "lipasafe", {
                 "status": "rejected", "reason": "retired from the directory by the product owner"})
             assert direct.status_code == 409 and "cannot move from approved to rejected" in json.dumps(direct.json())
             for target in ("under_review", "rejected"):
-                step = await client.post("/admin/escrow-providers/lipasafe/status", headers=_auth(admin), json={
+                step = await _status_change(client, await _auth(admin), "lipasafe", {
                     "status": target, "reason": "retired from the directory by the product owner"})
                 assert step.status_code == 200, (target, step.text)
             catalogue.reset()
@@ -593,18 +627,18 @@ class TestRetiringProviders:
         plainly (409, "already rejected") and not crashed on. It is only a provider an
         administrator saved earlier that needs the rejection recorded."""
         admin = await _user(admin=True)
-        r = await client.post("/admin/escrow-providers/shikilia/status", headers=_auth(admin), json={
+        r = await _status_change(client, await _auth(admin), "shikilia", {
             "status": "rejected", "reason": "retired: recording the decision in the history"})
         # The seed already says rejected, so there is nothing to move to: it is refused plainly, not crashed on.
         assert r.status_code == 409 and "already rejected" in json.dumps(r.json())
-        assert (await client.get("/admin/escrow-providers/shikilia", headers=_auth(admin))).json()[
+        assert (await client.get("/admin/escrow-providers/shikilia", headers=await _auth(admin))).json()[
             "record"]["status"] == "rejected"
 
     @pytest.mark.asyncio
     async def test_a_retired_provider_cannot_be_brought_back_to_a_listing_in_one_click(self, client):
         admin = await _user(admin=True)
         for target in ("approved",):
-            r = await client.post("/admin/escrow-providers/shikilia/status", headers=_auth(admin), json={
+            r = await _status_change(client, await _auth(admin), "shikilia", {
                 "status": target, "reason": "trying to put it straight back"})
             assert r.status_code == 409, target
         assert "shikilia" not in (await client.get("/escrow-providers")).text.lower()
@@ -615,7 +649,7 @@ class TestRetiringProviders:
         assert "escrowkenya" not in [p["id"] for p in body["providers"]]
         assert [n["id"] for n in body["notices"]] == ["escrowkenya"]
         admin = await _user(admin=True)
-        back = await client.post("/admin/escrow-providers/escrowkenya/status", headers=_auth(admin), json={
+        back = await _status_change(client, await _auth(admin), "escrowkenya", {
             "status": "approved", "reason": "trying to reactivate the suspended site"})
         assert back.status_code == 409           # never straight to approved; and nothing here asks to reinstate it
 
@@ -625,7 +659,7 @@ class TestRetiringProviders:
         retiring a provider cannot orphan or refuse a report about it - the reason its id is kept."""
         from api.models.scam_report import ScamReportDetail
         reporter = await _user()
-        r = await client.post("/scam-reports", headers=_auth(reporter), json={
+        r = await client.post("/scam-reports", headers=await _auth(reporter), json={
             "reason_code": "fake_escrow_link", "description": "I was sent a link that said it was econfirm.co.ke",
             "reported_account_ref": "0712 345 678", "provider_id": "econfirm", "payment_sent": False})
         assert r.status_code == 201, r.text
@@ -663,7 +697,7 @@ class TestSetupRequirementsOverHttp:
     @pytest.mark.asyncio
     async def test_an_admin_edit_of_the_setup_is_validated_and_voids_the_terms_review(self, client):
         admin = await _user(admin=True)
-        h = _auth(admin)
+        h = await _auth(admin)
         bad = await client.patch("/admin/escrow-providers/kelele", headers=h, json={
             "patch": {"transaction_setup": {"counterparty_fields": {"phone": "maybe"}}},
             "reason": "trying an invalid value"})
@@ -708,7 +742,7 @@ class TestSetupRequirementsOverHttp:
             assert providers["kenyaescrow"]["transaction_setup"]["counterparty_fields"] == {
                 "full_name": "unknown", "phone": "unknown", "email": "unknown"}
             admin = await _user(admin=True)
-            fix = await client.patch("/admin/escrow-providers/kenyaescrow", headers=_auth(admin), json={
+            fix = await client.patch("/admin/escrow-providers/kenyaescrow", headers=await _auth(admin), json={
                 "patch": {"transaction_setup": {"counterparty_fields": {"phone": "required"}}},
                 "reason": "recording what its create form asks for"})
             assert fix.status_code == 200, fix.text
@@ -732,15 +766,15 @@ class TestTheDeploymentAllowlist:
         object.__setattr__(settings, "escrow_provider_domains", self.OLD)
         try:
             admin = await _user(admin=True)
-            r = await client.patch("/admin/escrow-providers/tumalock", headers=_auth(admin), json={
+            r = await client.patch("/admin/escrow-providers/tumalock", headers=await _auth(admin), json={
                 "patch": {"tagline": "A harmless wording change"}, "reason": "checking the allowlist"})
             assert r.status_code == 422
             assert "ESCROW_PROVIDER_DOMAINS" in json.dumps(r.json())
-            listing = await client.get("/admin/escrow-providers", headers=_auth(admin))
+            listing = await client.get("/admin/escrow-providers", headers=await _auth(admin))
             assert "tumalock.com" not in listing.json()["allowed_domains"]       # how an operator sees it
         finally:
             object.__setattr__(settings, "escrow_provider_domains", before)
-        ok = await client.patch("/admin/escrow-providers/tumalock", headers=_auth(await _user(admin=True)), json={
+        ok = await client.patch("/admin/escrow-providers/tumalock", headers=await _auth(await _user(admin=True)), json={
             "patch": {"tagline": "Escrow with phone-verified accounts and SMS alerts"}, "reason": "checking again"})
         assert ok.status_code == 200, ok.text
         await _drop_row("tumalock")
@@ -749,7 +783,7 @@ class TestTheDeploymentAllowlist:
     async def test_the_admin_listing_shows_the_live_allowlist_so_an_operator_can_verify_a_deploy(self, client):
         from api.domains.escrow_directory import seed
         admin = await _user(admin=True)
-        body = (await client.get("/admin/escrow-providers", headers=_auth(admin))).json()
+        body = (await client.get("/admin/escrow-providers", headers=await _auth(admin))).json()
         assert tuple(body["allowed_domains"]) == tuple(seed.DEFAULT_PROVIDER_DOMAINS)
         by = {i["id"]: i for i in body["items"]}
         assert {k for k, v in by.items() if v["status"] == "rejected"} == set(RETIRED_IDS)
@@ -760,7 +794,7 @@ class TestTheDeploymentAllowlist:
         admin = await _user(admin=True)
         for pid, fake in (("aminitrust", "https://aminitrust.co/"), ("tumalock", "https://tumalock.co.ke/"),
                           ("kelele", "https://kelele.com/")):
-            r = await client.patch(f"/admin/escrow-providers/{pid}", headers=_auth(admin), json={
+            r = await client.patch(f"/admin/escrow-providers/{pid}", headers=await _auth(admin), json={
                 "patch": {"identity": {"canonical_domain": fake.split("/")[2], "website_url": fake}},
                 "reason": "trying a look-alike domain"})
             assert r.status_code == 422, pid

@@ -203,6 +203,24 @@ class Store(Base):
     # store itself is gone from every buyer-facing read. The slug stays
     # reserved too - a dead link must never start showing a different
     # shop's goods.
+    # Administrative moderation (Phase 2). Deliberately separate from
+    # is_active (the owner's own open/closed toggle) and from the owner's
+    # account status: suspending a shop never suspends its owner, and the
+    # owner closing their shop is not an administrative sanction.
+    #   admin_status: active | suspended
+    admin_status              = Column(String(16), nullable=False, default="active", server_default="active")
+    admin_status_reason       = Column(String(500), nullable=True)
+    admin_status_changed_at   = Column(DateTime, nullable=True)
+    admin_status_changed_by   = Column(String(64), nullable=True)
+    admin_suspended_until     = Column(DateTime, nullable=True)
+    # Administrative pause on new orders, separate from accepting_orders
+    # (the owner's "away for a week" toggle). Both block new orders.
+    admin_orders_paused        = Column(Boolean, nullable=False, default=False, server_default="false")
+    admin_orders_pause_reason  = Column(String(300), nullable=True)
+    admin_orders_paused_at     = Column(DateTime, nullable=True)
+    admin_orders_paused_by     = Column(String(64), nullable=True)
+    # Optimistic lock for administrative actions.
+    moderation_version         = Column(Integer, nullable=False, default=1, server_default="1")
     deleted_at = Column(DateTime, nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

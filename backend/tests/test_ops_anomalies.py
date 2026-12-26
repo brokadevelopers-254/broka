@@ -53,8 +53,9 @@ def small_days(monkeypatch):
     monkeypatch.setattr(ops_anomalies, "MIN_SAMPLES_PER_DAY", PER_DAY)
 
 
-def _h(user_id: str) -> dict:
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id})}"}
+async def _h(user_id) -> dict:
+    from tests.admin_support import make_admin_session_headers
+    return await make_admin_session_headers(user_id)
 
 
 def _sample(at: datetime, *, requests: int = 100, errors: int = 1, db_failures: int = 0) -> OpsSample:
@@ -167,10 +168,10 @@ async def test_the_route_answers_admins_and_refuses_buyers(client):
                  created_at=NOW, account_type=AccountType.buyer),
         ])
         await db.commit()
-    ok = await client.get("/admin/operations/anomalies", headers=_h("ano-admin"))
+    ok = await client.get("/admin/operations/anomalies", headers=await _h("ano-admin"))
     assert ok.status_code == 200
     body = ok.json()
     assert {"anomalies", "figures", "evaluated_day", "not_covered"} <= set(body)
     assert len(body["figures"]) == len(ops_anomalies.FIGURES)
-    refused = await client.get("/admin/operations/anomalies", headers=_h("ano-buyer"))
+    refused = await client.get("/admin/operations/anomalies", headers=await _h("ano-buyer"))
     assert refused.status_code == 403

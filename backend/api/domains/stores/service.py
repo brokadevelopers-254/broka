@@ -412,6 +412,10 @@ class StoreService:
         q = select(Store).where(
             Store.is_active == True,  # noqa: E712
             Store.deleted_at.is_(None),
+            or_(
+                Store.admin_status.is_(None), Store.admin_status != "suspended",
+                Store.admin_suspended_until <= datetime.utcnow(),
+            ),
         )
         if store_billing.enabled():
             q = q.where(store_billing.live_subscription_clause(Store.id))
@@ -906,6 +910,12 @@ class StoreService:
         if viewer_id and store.owner_id == viewer_id:
             return await self._store_dict(
                 store, owner_view=True, viewer_id=viewer_id, live_rating=True)
+        if getattr(store, "admin_status", None) == "suspended":
+            until = getattr(store, "admin_suspended_until", None)
+            if until is None or until > datetime.utcnow():
+                # A suspended shop's link shows nothing to a buyer; its
+                # owner still sees their store above with its status.
+                raise HTTPException(status_code=404, detail="Store not found")
         if store_billing.enabled() and not await store_billing.store_live(self.db, store):
             raise HTTPException(status_code=404, detail="Store not found")
         return await self._store_dict(store, viewer_id=viewer_id, live_rating=True)

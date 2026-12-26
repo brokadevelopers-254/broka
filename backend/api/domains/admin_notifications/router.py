@@ -31,7 +31,7 @@ import logging
 from datetime import datetime
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,7 +46,15 @@ from api.core.email import (
     domain_status_for, normalize_admin_recipient, resend_domain_statuses,
 )
 from api.core.idempotency import IdempotencyResult, idempotency_guard
-from api.core.permissions import Permission, require_permission
+from api.core.permissions import Permission, require_any_permission, require_permission
+from api.core.admin_security import (
+    AdminActor, get_security_settings, require_actor_permission, require_user_permission,
+)
+from api.core.config import settings as _settings
+from api.database import AsyncSessionLocal
+from api.domains.admin_governance.approvals import (
+    ExecutionResult, approval_pending_body, register_approval_spec, stage_approval,
+)
 from api.core.rate_limit import (
     admin_notification_send_limiter, admin_notification_test_limiter,
     admin_sender_otp_limiter, otp_request_limiter, otp_verify_limiter,
@@ -349,13 +357,13 @@ def _require_key(idempotency: IdempotencyResult) -> str:
 
 
 async def _queue(
-    db: AsyncSession, request: Request, admin: User, idempotency: IdempotencyResult, *,
+    db: AsyncSession, request: Optional[Request], admin: User, idempotency: IdempotencyResult, *,
     channel: str, purpose: str, body: str, subject: Optional[str], audience_in: AudienceIn,
     sender: Optional[service.ResolvedSender], scheduled_for: Optional[datetime],
-    respect_quiet_hours: bool,
+    respect_quiet_hours: bool, commit: bool = True, path_override: Optional[str] = None,
 ) -> dict:
     key = _require_key(idempotency)
-    path = request.url.path
+    path = path_override or (request.url.path if request is not None else "")
     try:
         audience = audience_in.normalized()
         start = service.schedule_window(scheduled_for, service._now())
@@ -424,19 +432,25 @@ async def _queue(
         await db.flush()
         if user_ids is not None:
             # A pick is resolved now - the people the administrator saw are
-            # the people it goes to - and queued in this same commit.
+            # the people it goes to - and queued in this same transaction.
             ids = await audience_mod.eligible_ids(db, audience, channel, purpose, user_ids=user_ids)
             await service._insert_deliveries(db, row, ids, now)
             row.queue_complete = True
             row.recipient_count = len(ids)
             row.status = "processing"
-        await db.commit()
+        if commit:
+            await db.commit()
+        else:
+            await db.flush()
     except Exception:
+        if not commit:
+            raise
         await db.rollback()
         existing = await _existing_broadcast(db, admin, path, key, fingerprint)
         if existing is not None:
             return await service.broadcast_dict(db, existing)
         raise
+    ip_addr = client_ip_or_none(request) if request is not None else None
     await record_audit(
         db, admin.id, "admin_notification_queued", "admin_notification", row.id,
         detail=json.dumps({
@@ -445,13 +459,14 @@ async def _queue(
             "scheduled": start is not None,
             "sender_domain": sender.email.rpartition("@")[2] if sender else None,
         }, separators=(",", ":"), sort_keys=True),
-        ip_address=client_ip_or_none(request),
+        ip_address=ip_addr,
     )
-    await db.commit()
-    if user_ids is None and start is None:
-        # The first page now, so the dashboard sees the queue moving; the
-        # broadcast lane writes the rest.
-        await service.expand_admin_broadcast(db, row.id, max_batches=1)
+    if commit:
+        await db.commit()
+        if user_ids is None and start is None:
+            # The first page now, so the dashboard sees the queue moving; the
+            # broadcast lane writes the rest.
+            await service.expand_admin_broadcast(db, row.id, max_batches=1)
     return await service.broadcast_dict(db, row)
 
 
@@ -459,7 +474,7 @@ async def _queue(
 
 @router.get("/config")
 async def notification_config(
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_BROADCASTS, Permission.SEND_ADMIN_NOTIFICATIONS, Permission.VIEW_COMMUNICATIONS)),
 ):
     default = service.default_sender()
     provider = current_sms_provider_name()
@@ -492,7 +507,7 @@ async def notification_config(
 @router.get("/senders")
 async def list_senders(
     refresh: bool = Query(False),
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_BROADCASTS, Permission.SEND_ADMIN_NOTIFICATIONS, Permission.VIEW_COMMUNICATIONS, Permission.MANAGE_NOTIFICATION_SENDERS)),
     db: AsyncSession = Depends(get_db),
 ):
     rows = (await db.execute(
@@ -520,7 +535,7 @@ async def list_senders(
 async def request_sender(
     body: SenderRequestIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_user_permission(Permission.MANAGE_NOTIFICATION_SENDERS, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
     default = service.default_sender()
@@ -542,7 +557,7 @@ async def request_sender(
 async def verify_sender(
     body: SenderVerifyIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_user_permission(Permission.MANAGE_NOTIFICATION_SENDERS, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
     existing = await service.active_sender_row(db, body.email)
@@ -596,7 +611,7 @@ async def update_sender(
     sender_id: str,
     body: SenderUpdateIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_user_permission(Permission.MANAGE_NOTIFICATION_SENDERS, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
     row = await _sender_row(db, sender_id)
@@ -615,7 +630,7 @@ async def update_sender(
 async def remove_sender(
     sender_id: str,
     request: Request,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_user_permission(Permission.MANAGE_NOTIFICATION_SENDERS, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
     row = await _sender_row(db, sender_id)
@@ -727,7 +742,7 @@ async def lookup_recipients(
 @router.post("/preview")
 async def preview_audience(
     body: PreviewIn,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_any_permission(Permission.SEND_ADMIN_NOTIFICATIONS, Permission.VIEW_BROADCASTS)),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -814,18 +829,144 @@ async def send_test(
 
 # ── Broadcasts ───────────────────────────────────────────────────────────────
 
+def _redis_idem_client():
+    if not _settings.redis_enabled:
+        return None
+    try:
+        import redis.asyncio as aioredis
+        return aioredis.from_url(_settings.redis_url, decode_responses=True, socket_connect_timeout=2)
+    except Exception:
+        return None
+
+
+@register_approval_spec("communications.mass_send", Permission.SEND_ADMIN_NOTIFICATIONS, target_type="broadcast")
+async def _exec_mass_send(db: AsyncSession, payload: dict, actor: AdminActor, reason: str, ip: str) -> ExecutionResult:
+    """Execute an approved mass SMS/email broadcast inside the approval transaction."""
+    channel = payload["channel"]
+    if channel == "sms" and not _sms_configured():
+        raise HTTPException(status_code=503, detail="SMS sending is not configured on this server")
+    if channel == "email":
+        if not _email_configured():
+            raise HTTPException(status_code=503, detail="Email sending is not configured on this server")
+        if content.public_base_url() is None:
+            raise HTTPException(status_code=503, detail="PUBLIC_API_BASE_URL is not configured for unsubscribe links")
+
+    initiator_id = payload.get("_initiator_id") or actor.user_id
+    initiator = (await db.execute(select(User).where(User.id == initiator_id))).scalar_one_or_none()
+    if initiator is None:
+        raise HTTPException(status_code=404, detail="Initiating administrator account no longer exists")
+
+    sender = None
+    if channel == "email":
+        try:
+            sender = await service.resolve_sender(db, payload.get("sender_email"))
+        except service.SenderValidationError as exc:
+            raise _problem(422, "sender_unverified", str(exc)) from exc
+
+    client_key = payload["client_idempotency_key"]
+    path = payload["path"]
+    idem = IdempotencyResult(key=client_key, cached=False, response=None, redis_client=None, redis_key=None)
+    audience_in = AudienceIn(**payload["audience"])
+
+    result = await _queue(
+        db, None, initiator, idem,
+        channel=channel, purpose=payload["purpose"], body=payload["body"],
+        subject=payload.get("subject"), audience_in=audience_in, sender=sender,
+        scheduled_for=(datetime.fromisoformat(payload["scheduled_for"]) if payload.get("scheduled_for") else None),
+        respect_quiet_hours=bool(payload.get("respect_quiet_hours", True)),
+        commit=False, path_override=path,
+    )
+    broadcast_id = result["id"]
+
+    # Capture Redis reservation coordinates so post-commit we also persist the
+    # real broadcast response into the original idempotency reservation.
+    from api.core.idempotency import redis_key as _rkey_fn, request_scope as _req_scope
+    scope_str = f"user:{initiator_id}\nPOST\n{path}"
+    rkey = _rkey_fn(client_key, scope_str)
+
+    async def _post_commit() -> None:
+        try:
+            async with AsyncSessionLocal() as fresh:
+                row = await fresh.get(AdminNotificationBroadcast, broadcast_id)
+                if row is not None and not row.queue_complete and row.scheduled_for is None and row.status == "queuing":
+                    await service.expand_admin_broadcast(fresh, broadcast_id, max_batches=1)
+        except Exception:
+            logger.warning("[admin_notifications] post-approval expansion will resume via worker")
+        rclient = _redis_idem_client()
+        if rclient is not None:
+            try:
+                real_idem = IdempotencyResult(
+                    key=client_key, cached=False, response=None,
+                    redis_client=rclient, redis_key=rkey,
+                )
+                await real_idem.store(result)
+            finally:
+                try:
+                    await rclient.aclose()
+                except Exception:
+                    pass
+
+    after_state = {"broadcast_id": broadcast_id, "status": result.get("status"), "recipient_count": result.get("recipient_count")}
+    await record_audit(
+        db, actor.user_id, "admin_notification_mass_approved", "admin_notification", broadcast_id,
+        detail=f"Mass {channel} broadcast initiated by {initiator_id} approved by {actor.user_id}: {reason}",
+        ip_address=ip or None,
+        before={"status": "pending_approval", "audience_kind": payload["audience"]["kind"]},
+        after=after_state,
+    )
+    return ExecutionResult(
+        result=result, previous_state={"status": "pending_approval"},
+        resulting_state=after_state, post_commit=_post_commit,
+    )
+
+
+async def _mass_broadcast_guard(
+    db: AsyncSession, actor: AdminActor, *,
+    channel: str, purpose: str, audience: dict, count: int, path: str,
+    client_key: str, body_text: str, subject: Optional[str], sender_email: Optional[str],
+    scheduled_for: Optional[datetime], respect_quiet_hours: bool, idempotency: IdempotencyResult,
+) -> Optional[dict]:
+    """Returns a 202 approval-staging body when audience exceeds the threshold, else None."""
+    settings_row = await get_security_settings(db)
+    threshold = int(settings_row.two_person_broadcast_threshold or 1000)
+    if count <= threshold:
+        return None
+
+    reason_text = f"Mass {channel} broadcast to {count:,} reachable recipients ({purpose} / audience={audience['kind']})"
+    payload = {
+        "channel": channel, "purpose": purpose, "body": body_text, "subject": subject,
+        "audience": audience, "sender_email": sender_email,
+        "scheduled_for": scheduled_for.isoformat() if scheduled_for else None,
+        "respect_quiet_hours": respect_quiet_hours,
+        "client_idempotency_key": client_key, "path": path, "reachable_count": count,
+    }
+    row = await stage_approval(
+        db, action_type="communications.mass_send", target_id=None,
+        payload=payload, reason=reason_text, actor=actor,
+        previous_state={"reachable_recipients": count, "audience_kind": audience["kind"]},
+    )
+    body_out = approval_pending_body(row)
+    body_out["audience_preview"] = {"reachable": count, "threshold": threshold}
+    await db.commit()
+    await idempotency.store(body_out)
+    return body_out
+
+
 @router.post("/sms", status_code=202)
 async def send_sms(
     body: SmsBroadcastIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    response: Response,
+    actor: AdminActor = Depends(require_actor_permission(Permission.SEND_ADMIN_NOTIFICATIONS, reauth=True)),
     idempotency: IdempotencyResult = Depends(idempotency_guard),
     db: AsyncSession = Depends(get_db),
 ):
+    admin = actor.user
     if idempotency.cached:
-        # Replayed only for the same message: a key reused for another one
-        # is refused, never answered with the first broadcast.
         _require_key(idempotency)
+        if isinstance(idempotency.response, dict) and idempotency.response.get("approval_required"):
+            response.status_code = 202
+            return idempotency.response
         fingerprint = _broadcast_fingerprint(
             channel="sms", body=body.message, subject=None, audience=body.audience.normalized(),
             sender_email=None, purpose=body.purpose,
@@ -837,6 +978,20 @@ async def send_sms(
         return idempotency.response
     if not _sms_configured():
         raise _problem(503, "sms_not_configured", "SMS sending is not configured on this server")
+
+    audience = body.audience.normalized()
+    preview = await _preview(db, "sms", body.purpose, audience)
+    staged = await _mass_broadcast_guard(
+        db, actor, channel="sms", purpose=body.purpose, audience=audience,
+        count=int(preview["count"]), path=request.url.path, client_key=idempotency.key,
+        body_text=body.message, subject=None, sender_email=None,
+        scheduled_for=body.scheduled_for, respect_quiet_hours=body.respect_quiet_hours,
+        idempotency=idempotency,
+    )
+    if staged is not None:
+        response.status_code = 202
+        return staged
+
     result = await _queue(
         db, request, admin, idempotency, channel="sms", purpose=body.purpose, body=body.message,
         subject=None, audience_in=body.audience, sender=None, scheduled_for=body.scheduled_for,
@@ -850,12 +1005,17 @@ async def send_sms(
 async def send_email(
     body: EmailBroadcastIn,
     request: Request,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    response: Response,
+    actor: AdminActor = Depends(require_actor_permission(Permission.SEND_ADMIN_NOTIFICATIONS, reauth=True)),
     idempotency: IdempotencyResult = Depends(idempotency_guard),
     db: AsyncSession = Depends(get_db),
 ):
+    admin = actor.user
     if idempotency.cached:
         _require_key(idempotency)
+        if isinstance(idempotency.response, dict) and idempotency.response.get("approval_required"):
+            response.status_code = 202
+            return idempotency.response
         default = service.default_sender()
         sender_email = body.sender or (default.email if default else None)
         fingerprint = _broadcast_fingerprint(
@@ -877,6 +1037,20 @@ async def send_email(
         sender = await service.resolve_sender(db, body.sender)
     except service.SenderValidationError as exc:
         raise _problem(422, "sender_unverified", str(exc)) from exc
+
+    audience = body.audience.normalized()
+    preview = await _preview(db, "email", body.purpose, audience)
+    staged = await _mass_broadcast_guard(
+        db, actor, channel="email", purpose=body.purpose, audience=audience,
+        count=int(preview["count"]), path=request.url.path, client_key=idempotency.key,
+        body_text=body.message, subject=body.subject, sender_email=(sender.email if sender else body.sender),
+        scheduled_for=body.scheduled_for, respect_quiet_hours=True,
+        idempotency=idempotency,
+    )
+    if staged is not None:
+        response.status_code = 202
+        return staged
+
     result = await _queue(
         db, request, admin, idempotency, channel="email", purpose=body.purpose, body=body.message,
         subject=body.subject, audience_in=body.audience, sender=sender, scheduled_for=body.scheduled_for,
@@ -892,7 +1066,7 @@ async def list_notifications(
     offset: int = Query(0, ge=0),
     channel: Optional[Literal["sms", "email"]] = None,
     state: Optional[Literal["active", "completed", "cancelled", "failed"]] = None,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_BROADCASTS, Permission.SEND_ADMIN_NOTIFICATIONS, Permission.VIEW_COMMUNICATIONS)),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.list_broadcasts(db, limit=limit, offset=offset, channel=channel, state=state)
@@ -911,7 +1085,7 @@ async def _broadcast(db: AsyncSession, broadcast_id: str) -> AdminNotificationBr
 @router.get("/{broadcast_id}")
 async def get_notification(
     broadcast_id: str,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_BROADCASTS, Permission.SEND_ADMIN_NOTIFICATIONS, Permission.VIEW_COMMUNICATIONS)),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.broadcast_dict(db, await _broadcast(db, broadcast_id))
@@ -923,7 +1097,7 @@ async def broadcast_recipients(
     state: Optional[Literal["pending", "sent", "failed", "skipped", "cancelled"]] = None,
     limit: int = Query(25, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_any_permission(Permission.VIEW_BROADCASTS, Permission.SEND_ADMIN_NOTIFICATIONS, Permission.VIEW_COMMUNICATIONS)),
     db: AsyncSession = Depends(get_db),
 ):
     broadcast = await _broadcast(db, broadcast_id)
@@ -934,7 +1108,7 @@ async def broadcast_recipients(
 async def cancel_notification(
     broadcast_id: str,
     request: Request,
-    admin: User = Depends(require_permission(Permission.SEND_ADMIN_NOTIFICATIONS)),
+    admin: User = Depends(require_user_permission(Permission.SEND_ADMIN_NOTIFICATIONS, reauth=True)),
     db: AsyncSession = Depends(get_db),
 ):
     broadcast = await _broadcast(db, broadcast_id)
