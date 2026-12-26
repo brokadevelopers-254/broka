@@ -164,12 +164,37 @@ class BackgroundWorker:
 
     def __init__(self, name: str = "default", concurrency: int = 4, max_queue: int = 500):
         self.name         = name
+        self._max_queue   = max_queue
         self._queue: asyncio.Queue = asyncio.Queue(maxsize=max_queue)
         self._concurrency = concurrency
         self._running     = False
         self._tasks: list[asyncio.Task] = []
 
+    def _ensure_queue_for_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        # asyncio.Queue binds lazily to the first loop that blocks on it
+        # (_LoopBoundMixin). A worker singleton reused after stop() on a new
+        # event loop (e.g. sequential TestClient lifespans or test cases) must
+        # not call get() on a queue still bound to a closed loop — that raises
+        # RuntimeError outside task_done() and strands enqueued items forever.
+        bound_loop = getattr(self._queue, "_loop", None)
+        if bound_loop is None or bound_loop is loop:
+            return
+        new_queue: asyncio.Queue = asyncio.Queue(maxsize=self._max_queue)
+        # Carry over only items never pulled by old consumers; a brand-new
+        # queue starts _unfinished_tasks at 0 so put_nowait makes its count
+        # exactly match the carried-over pending items (no ghost counts).
+        for pending in list(getattr(self._queue, "_queue", ())):
+            try:
+                new_queue.put_nowait(pending)
+            except asyncio.QueueFull:
+                logger.warning("[worker:%s] queue full while rebinding loop — dropping task", self.name)
+                ops_metrics.queue_dropped(self.name)
+        self._queue = new_queue
+
     async def start(self) -> None:
+        self._ensure_queue_for_loop(asyncio.get_running_loop())
+        if self._running and self._tasks and all(not t.done() for t in self._tasks):
+            return
         self._running = True
         self._tasks = [asyncio.create_task(self._worker(i)) for i in range(self._concurrency)]
         logger.info("[worker:%s] started %d worker(s)", self.name, self._concurrency)
@@ -179,6 +204,7 @@ class BackgroundWorker:
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._tasks = []
         logger.info("[worker:%s] stopped", self.name)
 
     async def enqueue(self, fn: Task, **kwargs: Any) -> None:
@@ -190,8 +216,16 @@ class BackgroundWorker:
 
     async def _worker(self, wid: int) -> None:
         while self._running:
-            item = await self._queue.get()
+            try:
+                item = await self._queue.get()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error("[worker:%s-%d] queue get failed: %s", self.name, wid, exc)
+                await asyncio.sleep(0.05)
+                continue
             if item is None:
+                self._queue.task_done()
                 break
             fn, kwargs = item
             try:

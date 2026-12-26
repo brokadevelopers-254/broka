@@ -121,8 +121,10 @@ async def test_enqueue_falls_back_to_in_process_when_redis_disabled(monkeypatch)
     async def fake_task(ctx: dict | None = None, note: str = "") -> None:
         received.append((ctx, note))
 
-    # Start just notifications queue manually so test doesn't touch shared global queues
-    q = workers._queues["notifications"]
+    # Use an isolated queue instance so this test never shares loop-bound queue
+    # state or unfinished counters with other tests.
+    q = BackgroundWorker("test-fallback-notifications", concurrency=2, max_queue=50)
+    monkeypatch.setitem(workers._queues, "notifications", q)
     await q.start()
     try:
         await enqueue("notifications", fake_task, note="hello-fallback")
@@ -130,6 +132,46 @@ async def test_enqueue_falls_back_to_in_process_when_redis_disabled(monkeypatch)
     finally:
         await q.stop()
     assert received and received[0][1] == "hello-fallback"
+
+
+def test_background_worker_restarts_cleanly_across_event_loops():
+    """Reproduce production/test singleton reuse across sequential closed event loops.
+
+    Two real asyncio.run() calls run on two different loops, the first closed
+    before the second starts. Before _ensure_queue_for_loop(), the shared
+    asyncio.Queue remained bound to loop 1, so _worker raised RuntimeError in
+    self._queue.get() (outside task_done) and join() timed out with items stuck.
+    """
+    seen = []
+
+    async def task_one(ctx: dict | None = None, tag: str = "") -> None:
+        seen.append(tag)
+
+    w = BackgroundWorker("cross-loop-worker", concurrency=2, max_queue=20)
+
+    async def first_loop():
+        # Enqueue one item BEFORE start() to prove pre-start items survive rebinding.
+        await w.enqueue(task_one, tag="loop1")
+        await w.start()
+        await asyncio.wait_for(w._queue.join(), timeout=2)
+        await w.stop()
+
+    async def second_loop():
+        # Enqueue on the new loop before restarting too (old loop is now closed).
+        await w.enqueue(task_one, tag="loop2-prestart")
+        await w.start()
+        await w.enqueue(task_one, tag="loop2")
+        await asyncio.wait_for(w._queue.join(), timeout=2)
+        await w.stop()
+
+    asyncio.run(first_loop())
+    try:
+        asyncio.run(second_loop())
+    finally:
+        # Ensure _running is cleared even if an assertion above fails.
+        w._running = False
+
+    assert seen == ["loop1", "loop2-prestart", "loop2"]
 
 
 def test_worker_settings_registers_callables_under_bare_enqueue_names():
