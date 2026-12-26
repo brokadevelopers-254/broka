@@ -7,6 +7,8 @@
 // Zeno's reply is shown on its own. Unknown means "do nothing", never
 // "guess".
 
+import 'zeno_visual_guide.dart';
+
 /// One of the user's own conversations, as the server resolved "Jane" to it
 /// (zeno_assistant/contacts.py). The ids are the user's own thread's - the
 /// same ones their inbox shows.
@@ -323,12 +325,15 @@ class ZenoLink {
 /// next?"). A tapped suggestion is sent as the user's message, exactly as
 /// if typed.
 class ZenoTurnResult {
-  const ZenoTurnResult({required this.reply, this.action, this.suggestions = const [], this.link});
+  const ZenoTurnResult({required this.reply, this.action, this.suggestions = const [], this.link, this.visualGuide});
 
   final String reply;
   final ZenoAction? action;
   final List<String> suggestions;
   final ZenoLink? link;
+
+  /// Provider visual guidance state + optional reference image (Stage 2).
+  final ZenoVisualGuide? visualGuide;
 
   /// At most this many chips: they sit under one bubble on a phone.
   static const maxSuggestions = 6;
@@ -341,5 +346,6 @@ class ZenoTurnResult {
             if (s is String && s.trim().isNotEmpty && s.trim().length <= 60) s.trim(),
         ].take(maxSuggestions).toList(),
         link: ZenoLink.fromJson(json['link']),
+        visualGuide: ZenoVisualGuide.fromJson(json['visual_guide']),
       );
 }

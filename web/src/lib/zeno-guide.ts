@@ -6,10 +6,13 @@
 //   questions to the AI model with the active escrow context, applies fraud
 //   checks, and returns contextual suggestions.
 //
-// - For anonymous visitors without an account, the public fixed walkthrough
-//   (POST /api/stores/zeno/escrow -> POST /zeno/escrow-guide/turn) remains
-//   available only as an explicitly identified basic guest guide. No model is
-//   asked on that route.
+// - For anonymous visitors without an account, the public route
+//   (POST /api/stores/zeno/escrow -> POST /zeno/escrow-guide/turn) runs either
+//   the existing fixed walkthrough (no guide_context) or, when guide_context
+//   names the visual-guide provider, the existing visual-guide engine with
+//   model_service=None: real visual cards from the manifest's verified R2
+//   references, never an unauthenticated model call. Other providers keep
+//   their own walkthrough and never receive Kenya Escrow illustrations.
 //
 // This file has no server-only imports: the routes and components both use it,
 // and it can be tested directly.
@@ -32,6 +35,13 @@ export const GUIDE_OPENERS = {
 /** Starting on one service's own steps, as the app's "Zeno, guide me" does. */
 export const payingWith = (provider: string) => `Walk me through paying with ${provider}`
 export const paidThrough = (provider: string) => `How do I get paid through ${provider}?`
+
+/** What Zeno says when an escrow entry point opened without a provider: ask
+ *  which service, never assume Kenya Escrow (and never auto-send the old
+ *  text-only walkthrough opener). */
+export const PROVIDER_SELECTION_TEXT =
+  'Which escrow service would you like guidance for? Pick one below, or tell me its name. ' +
+  'I only show reference screenshots for a service whose visual guide is verified, and I never pick one for you.'
 
 /** The walkthrough's last chip. The app's Zeno opens its escrow services
  *  screen for it; here it is the way back to the list on the page. */
@@ -59,6 +69,63 @@ export interface GuideTurn {
   suggestions: string[]
   /** The service's own site, on the step that opens it. */
   link: GuideLink | null
+  /** Kenya Escrow visual guidance card state, when the backend's visual guide answered this turn. */
+  visualGuide?: VisualGuide
+}
+
+export interface VisualGuideControl {
+  id: string
+  label: string
+  message: string
+}
+
+export interface VisualGuideAsset {
+  id: string
+  url: string
+  title: string
+  caption: string
+  purpose: string
+  stage: string
+  transactionType: string
+  width: number
+  height: number
+  lookFor: string[]
+  nextAction: string
+  warnings: string[]
+}
+
+export interface VisualGuide {
+  providerId: string
+  providerName: string
+  website: string
+  stage: string
+  stageIndex: number
+  stageCount: number
+  stageLabel: string
+  transactionType: string | null
+  controls: VisualGuideControl[]
+  /** Null on a follow-up about a picture already shown (image dedup). */
+  asset: VisualGuideAsset | null
+}
+
+/** Public, non-sensitive deal hints the web storefront may attach to guide_context.
+ *  Never carries counterparty phone/email/typed name from "Prepare your deal":
+ *  TransactionPrep promises those stay in that dialog and are never sent to BROKA. */
+export interface VisualDealInput {
+  itemDescription?: string | null
+  agreedAmount?: number | null
+  currency?: string | null
+  role?: 'buyer' | 'seller' | 'buying' | 'selling' | null
+}
+
+export interface VisualGuideContext {
+  provider_id: 'kenya_escrow'
+  visual_guide: true
+  active: true
+  stage?: string
+  transaction_type?: 'product' | 'service'
+  shown_asset_ids: string[]
+  deal?: Record<string, string | number>
 }
 
 export interface GuideEntry {
@@ -80,14 +147,324 @@ export interface AssistantPayload {
   language: 'english'
   mode: 'text'
   screen_context: 'escrow_services'
+  guide_context?: VisualGuideContext
+}
+
+// Visual guide (Stage 2 on mobile, mirrored here): only providers with a verified
+// manifest may run it. Today that is Kenya Escrow alone; Kelele and others keep
+// their existing walkthrough and never receive its screenshots.
+const VISUAL_PROVIDER_ID = 'kenya_escrow' as const
+const VISUAL_STAGES = new Set(['provider_intro', 'transaction_details', 'payment_details'])
+const VISUAL_ASSET_IDS = new Set([
+  'ke_homepage',
+  'ke_product_details',
+  'ke_service_details',
+  'ke_payment_details',
+])
+const MEDIA_HOST = 'media.broka.co.ke'
+
+/** True when a directory provider id names the visual guide's manifest provider
+ *  (directory "kenyaescrow" or manifest "kenya_escrow") - never Kelele, Escrow
+ *  Kenya or any unlisted provider. Checked by id, never by typing a provider
+ *  domain into this file: the directory from the API is the only source of
+ *  provider names, domains and websites (components.test.tsx list guard). */
+export function supportsKenyaEscrowVisualGuide(id?: string | null): boolean {
+  const normId = (id ?? '').trim().toLowerCase().replace(/-/g, '_')
+  return normId === 'kenyaescrow' || normId === VISUAL_PROVIDER_ID
+}
+
+export function canonicalVisualProviderId(raw: string): string {
+  const k = raw.trim().toLowerCase().replace(/-/g, '_')
+  return k === 'kenyaescrow' ? VISUAL_PROVIDER_ID : k
+}
+
+/** One activation shape behind every web escrow Zeno entry point (main box,
+ *  order chooser, locked provider, per-provider button, provider picker).
+ *  Provider selection is what decides provider_id and whether the visual
+ *  engine is used - a missing provider never defaults to Kenya Escrow. */
+export interface EscrowGuideActivation {
+  /** Canonical provider id ('kenya_escrow', 'kelele', ...), or null when not chosen. */
+  providerId: string | null
+  providerName: string
+  /** True only when the chosen provider has a verified visual-guide manifest. */
+  usesVisualGuide: boolean
+  /** True when no provider was supplied: Zeno must establish it first. */
+  needsProviderSelection: boolean
+  /** First message sent to Zeno once a provider is known (empty while picking). */
+  opener: string
+}
+
+export function escrowGuideActivation(opts: {
+  providerId?: string | null
+  providerName?: string | null
+  /** Prompt supplied by the host for a specific provider, used when a name isn't given. */
+  prompt?: string | null
+  role?: VisualDealInput['role']
+}): EscrowGuideActivation {
+  const rawId = (opts.providerId ?? '').trim()
+  const name = (opts.providerName ?? '').trim()
+  if (!rawId) {
+    return {
+      providerId: null,
+      providerName: '',
+      usesVisualGuide: false,
+      needsProviderSelection: true,
+      opener: '',
+    }
+  }
+  if (supportsKenyaEscrowVisualGuide(rawId)) {
+    return {
+      providerId: VISUAL_PROVIDER_ID,
+      providerName: name || 'Kenya Escrow',
+      usesVisualGuide: true,
+      needsProviderSelection: false,
+      opener: 'Guide me through Kenya Escrow',
+    }
+  }
+  const pid = canonicalVisualProviderId(rawId)
+  const label = name || rawId
+  const seller = opts.role === 'seller' || opts.role === 'selling'
+  return {
+    providerId: pid,
+    providerName: label,
+    usesVisualGuide: false,
+    needsProviderSelection: false,
+    opener: opts.prompt?.trim() || (seller ? paidThrough(label) : payingWith(label)),
+  }
+}
+
+/** Matches a free-text reply to one listed provider when the user types the
+ *  provider's name instead of tapping a chip. Null when nothing (or more than
+ *  one service) matches, so Zeno asks again rather than guessing. */
+export function matchProviderChoice<T extends { id: string; name: string }>(
+  text: string,
+  options: readonly T[],
+): T | null {
+  const norm = text.trim().toLowerCase()
+  if (!norm) return null
+  const exact = options.filter(
+    (o) => o.name.trim().toLowerCase() === norm || o.id.trim().toLowerCase() === norm,
+  )
+  if (exact.length === 1) return exact[0]!
+  const words = norm.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean)
+  if (words.length > 6) return null
+  const named = options.filter((o) => {
+    const n = o.name.trim().toLowerCase()
+    return n.length > 2 && new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(norm)
+  })
+  return named.length === 1 ? named[0]! : null
+}
+
+/** Reference images are rendered only from BROKA's R2 media host over https,
+ *  with no credentials, port, query or fragment - never a URL from model prose
+ *  or an arbitrary caller. */
+export function isTrustedVisualImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.trim()) return false
+  let u: URL
+  try {
+    u = new URL(value.trim())
+  } catch {
+    return false
+  }
+  return (
+    u.protocol === 'https:' &&
+    u.hostname.toLowerCase() === MEDIA_HOST &&
+    u.port === '' &&
+    u.username === '' &&
+    u.password === '' &&
+    u.search === '' &&
+    u.hash === '' &&
+    u.pathname.startsWith('/img/escrow_guides/')
+  )
+}
+
+function cleanList(value: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(value)) return []
+  const out: string[] = []
+  for (const item of value.slice(0, maxItems)) {
+    const t = clean(item, maxLen)
+    if (t) out.push(t)
+  }
+  return out
+}
+
+function parseVisualAsset(raw: unknown): VisualGuideAsset | null {
+  if (!raw || typeof raw !== 'object') return null
+  const d = raw as Record<string, unknown>
+  const id = typeof d.id === 'string' ? d.id : ''
+  if (!VISUAL_ASSET_IDS.has(id) || !isTrustedVisualImageUrl(d.url)) return null
+  const num = (v: unknown, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 50 && v <= 4000 ? Math.round(v) : fallback
+  return {
+    id,
+    url: d.url.trim(),
+    title: clean(d.title, 140) || 'Reference screen',
+    caption: clean(d.caption, 300),
+    purpose: clean(d.purpose, 120),
+    stage: clean(d.stage, 40),
+    transactionType: d.transaction_type === 'product' || d.transaction_type === 'service' || d.transaction_type === 'all'
+      ? d.transaction_type
+      : (typeof d.transactionType === 'string' ? d.transactionType : 'all'),
+    width: num(d.width, 1000),
+    height: num(d.height, 1500),
+    lookFor: cleanList(d.look_for ?? d.lookFor, 8, 500),
+    nextAction: clean(d.next_action ?? d.nextAction, 600),
+    warnings: cleanList(d.warnings, 5, 700),
+  }
+}
+
+/** Parses the backend's `visual_guide` object. Rejects nothing whole except a
+ *  missing provider/stage; an untrusted or unknown image URL drops just the
+ *  picture, leaving the text guidance and controls intact. */
+export function parseVisualGuide(raw: unknown): VisualGuide | null {
+  if (!raw || typeof raw !== 'object') return null
+  const d = raw as Record<string, unknown>
+  const pid = typeof d.provider_id === 'string' ? d.provider_id : (typeof d.providerId === 'string' ? d.providerId : '')
+  const stage = typeof d.stage === 'string' ? d.stage : ''
+  if (!pid || !stage) return null
+  const controls: VisualGuideControl[] = []
+  if (Array.isArray(d.controls)) {
+    for (const c of d.controls.slice(0, 8)) {
+      if (!c || typeof c !== 'object') continue
+      const r = c as Record<string, unknown>
+      const label = clean(r.label, 40)
+      const message = clean(r.message, 80)
+      if (!label || !message) continue
+      controls.push({ id: clean(r.id, 32) || label.toLowerCase(), label, message })
+    }
+  }
+  const txRaw = d.transaction_type ?? d.transactionType
+  const intIn = (v: unknown, min: number, max: number, fallback: number) =>
+    typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : fallback
+  return {
+    providerId: canonicalVisualProviderId(pid),
+    providerName: clean(d.provider_name ?? d.providerName, 80) || 'Kenya Escrow',
+    website: clean(d.website, 200),
+    stage,
+    stageIndex: intIn(d.stage_index ?? d.stageIndex, 0, 20, 0),
+    stageCount: intIn(d.stage_count ?? d.stageCount, 1, 20, 3),
+    stageLabel: clean(d.stage_label ?? d.stageLabel, 80) || stage,
+    transactionType: txRaw === 'product' || txRaw === 'service' ? txRaw : null,
+    controls,
+    asset: parseVisualAsset(d.asset),
+  }
+}
+
+/** Strip phone numbers, emails and contact links that a user may have typed
+ *  into an item description, matching backend clean_guide_context and Flutter
+ *  _visualGuideContext so no contact details reach the guide prompt. */
+export function redactGuideContactDetails(value: string): string {
+  return value
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
+    .replace(/(?:https?:\/\/|www\.|wa\.me\/)\S+/gi, ' ')
+    .replace(/(?<!\d)(?:\+?254[\s-]?|0)[17](?:[\s-]?\d){8}(?!\d)|\b\d{9,12}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function dealFields(raw: unknown): Record<string, string | number> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const d = raw as Record<string, unknown>
+  const deal: Record<string, string | number> = {}
+  const item = clean(redactGuideContactDetails(typeof (d.item_description ?? d.item) === 'string' ? String(d.item_description ?? d.item) : ''), 220)
+  if (item) deal.item_description = item
+  const currency = clean(d.currency, 8)
+  if (currency) deal.currency = currency
+  const rawRole = d.role
+  if (rawRole === 'buyer' || rawRole === 'buying') deal.role = 'buyer'
+  if (rawRole === 'seller' || rawRole === 'selling') deal.role = 'seller'
+  const amt = d.agreed_amount ?? d.amount
+  if (typeof amt === 'number' && Number.isFinite(amt) && amt > 0 && amt < 1e12) deal.agreed_amount = amt
+  return Object.keys(deal).length ? deal : undefined
+}
+
+/** Browser -> Next.js proxy whitelist for guide_context: closed vocabularies
+ *  for provider/stage/type/asset ids, and only public, non-sensitive deal fields.
+ *  Unknown keys (and counterparty names/phones typed into "Prepare your deal")
+ *  are never forwarded to the model prompt. */
+export function cleanGuideContext(raw: unknown): VisualGuideContext | null {
+  if (!raw || typeof raw !== 'object') return null
+  const d = raw as Record<string, unknown>
+  if (d.active === false || d.visual_guide === false) return null
+  const pid = typeof d.provider_id === 'string' ? d.provider_id : ''
+  if (!supportsKenyaEscrowVisualGuide(pid)) return null
+  const shown = Array.isArray(d.shown_asset_ids)
+    ? [...new Set(d.shown_asset_ids.filter((x): x is string => typeof x === 'string' && VISUAL_ASSET_IDS.has(x)))].slice(-16)
+    : []
+  const out: VisualGuideContext = {
+    provider_id: VISUAL_PROVIDER_ID,
+    visual_guide: true,
+    active: true,
+    shown_asset_ids: shown,
+  }
+  if (typeof d.stage === 'string' && VISUAL_STAGES.has(d.stage)) out.stage = d.stage
+  if (d.transaction_type === 'product' || d.transaction_type === 'service') out.transaction_type = d.transaction_type
+  const deal = dealFields(d.deal)
+  if (deal) out.deal = deal
+  return out
+}
+
+/** Mirrors Flutter's _visualGuideContext (zeno_screen.dart): keeps the last
+ *  server-confirmed stage and transaction type on every follow-up so free-text
+ *  questions don't drop out of the visual guide or lose product/service choice. */
+export function buildVisualGuideContext(opts: {
+  providerId?: string | null
+  last?: VisualGuide | null
+  shownIds?: readonly string[]
+  transactionType?: 'product' | 'service' | null
+  deal?: VisualDealInput | null
+}): VisualGuideContext | null {
+  const basePid = opts.providerId && supportsKenyaEscrowVisualGuide(opts.providerId)
+    ? canonicalVisualProviderId(opts.providerId)
+    : null
+  const lastPid = opts.last && supportsKenyaEscrowVisualGuide(opts.last.providerId) ? opts.last.providerId : null
+  const pid = lastPid || basePid
+  if (!pid || !supportsKenyaEscrowVisualGuide(pid)) return null
+  const stage = opts.last?.stage && VISUAL_STAGES.has(opts.last.stage) ? opts.last.stage : undefined
+  const txRaw = opts.last?.transactionType ?? opts.transactionType
+  const tx = txRaw === 'product' || txRaw === 'service' ? txRaw : undefined
+  const shownIds = (opts.shownIds ?? []).filter((id) => VISUAL_ASSET_IDS.has(id)).slice(-16)
+  const deal: Record<string, string | number> = {}
+  if (opts.deal) {
+    const item = clean(redactGuideContactDetails(opts.deal.itemDescription ?? ''), 220)
+    if (item) deal.item_description = item
+    const cur = clean(opts.deal.currency, 8)
+    if (cur) deal.currency = cur
+    const r = opts.deal.role
+    if (r === 'buyer' || r === 'buying') deal.role = 'buyer'
+    if (r === 'seller' || r === 'selling') deal.role = 'seller'
+    const amt = opts.deal.agreedAmount
+    if (typeof amt === 'number' && Number.isFinite(amt) && amt > 0 && amt < 1e12) deal.agreed_amount = amt
+  }
+  return {
+    provider_id: VISUAL_PROVIDER_ID,
+    visual_guide: true,
+    active: true,
+    ...(stage ? { stage } : {}),
+    ...(tx ? { transaction_type: tx } : {}),
+    shown_asset_ids: shownIds,
+    ...(Object.keys(deal).length ? { deal } : {}),
+  }
+}
+
+/** Asset ids to report as shown after a reply, de-duplicating consecutive repeats. */
+export function nextShownAssetIds(current: readonly string[], guide: VisualGuide): string[] {
+  const aid = guide.asset?.id
+  if (!aid) return [...current]
+  const last = current[current.length - 1]
+  return last === aid ? [...current] : [...current, aid].slice(-16)
 }
 
 function clean(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, limit) : ''
 }
 
-/** The body the guest walkthrough route sends the API, or null when there is nothing to say. */
-export function guideRequest(body: Record<string, unknown>): { message: string; history: GuideEntry[] } | null {
+/** The body the public guest route sends the API, or null when there is
+ *  nothing to say. Only whitelisted guide_context for a verified visual-guide
+ *  provider is forwarded; without it the route stays on the fixed walkthrough. */
+export function guideRequest(
+  body: Record<string, unknown>,
+): { message: string; history: GuideEntry[]; guide_context?: VisualGuideContext } | null {
   const message = clean(body.message, MESSAGE_MAX)
   if (!message) return null
   const raw = Array.isArray(body.history) ? body.history.slice(-HISTORY_KEEP) : []
@@ -98,7 +475,8 @@ export function guideRequest(body: Record<string, unknown>): { message: string; 
     const content = clean(entry.content, ENTRY_MAX)
     if (content) history.push({ role: entry.role === 'user' ? 'user' : 'assistant', content })
   }
-  return { message, history }
+  const guideContext = cleanGuideContext(body.guide_context)
+  return { message, history, ...(guideContext ? { guide_context: guideContext } : {}) }
 }
 
 /** The body the authenticated AI assistant route sends POST /zeno/assistant/turn,
@@ -107,12 +485,14 @@ export function guideRequest(body: Record<string, unknown>): { message: string; 
 export function assistantRequest(body: Record<string, unknown>): AssistantPayload | null {
   const base = guideRequest(body)
   if (!base) return null
+  const guideContext = cleanGuideContext(body.guide_context)
   return {
     message: base.message,
     history: base.history,
     language: 'english',
     mode: 'text',
     screen_context: 'escrow_services',
+    ...(guideContext ? { guide_context: guideContext } : {}),
   }
 }
 
@@ -131,7 +511,12 @@ const PLAIN_DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[
  *  provider in the directory and the id, the address and the domain agree. */
 function safeLink(value: unknown): GuideLink | null {
   if (!value || typeof value !== 'object') return null
-  const { label, url, provider_id: id, role, canonical_domain: domain } = value as Record<string, unknown>
+  const raw = value as Record<string, unknown>
+  // Accept both the API's snake_case and an already-shaped turn's camelCase:
+  // ZenoGuide parses webFetch results too, so a second pass must be lossless.
+  const id = raw.provider_id ?? raw.providerId
+  const domain = raw.canonical_domain ?? raw.canonicalDomain
+  const { label, url, role } = raw
   if (typeof url !== 'string') return null
   let host: string
   try {
@@ -195,7 +580,13 @@ export function guideTurn(data: unknown): GuideTurn {
     .map((s) => clean(s, 80))
     .filter(Boolean)
     .slice(0, 8)
-  return { reply: clean(d.reply, 4000), suggestions, link: safeLink(d.link) }
+  const visualGuide = parseVisualGuide(d.visual_guide ?? d.visualGuide)
+  return {
+    reply: clean(d.reply, 4000),
+    suggestions,
+    link: safeLink(d.link),
+    ...(visualGuide ? { visualGuide } : {}),
+  }
 }
 
 /** Shapes a POST /zeno/assistant/turn response for the webstore. Keeps reply,

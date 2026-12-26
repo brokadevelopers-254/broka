@@ -78,7 +78,10 @@ export function EscrowBox({
       <EscrowExplainerVideo className={styles.escrowExplainer} />
       <div className={styles.escrowZeno}>
         <p>{ZENO_ESCROW}</p>
-        <ZenoGuide servicesHref={SERVICES} onOpenProvider={prep.openLink} />
+        {/* General entry: no provider preselected. ZenoGuide establishes the
+            provider first (chips from this directory, or typed name) instead of
+            silently assuming Kenya Escrow or running text-only steps. */}
+        <ZenoGuide servicesHref={SERVICES} onOpenProvider={prep.openLink} providers={providers} />
       </div>
       {providers.length > 0 ? (
         <ul className={styles.escrowList}>
@@ -107,6 +110,8 @@ export function EscrowBox({
                   variant="inline"
                   label="Zeno, guide me"
                   prompt={payingWith(p.name)}
+                  visualProviderId={p.id}
+                  providers={providers}
                   servicesHref={SERVICES}
                   onOpenProvider={prep.openLink}
                 />

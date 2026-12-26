@@ -28,6 +28,7 @@ import 'package:flutter/services.dart';
 import '../../core/utils/result.dart';
 import '../../main.dart';
 import '../../widgets/chat_ambient_background.dart';
+import '../zeno_assistant/domain/zeno_visual_guide.dart';
 import 'escrow_explainer_card.dart';
 import 'provider_detail_screen.dart';
 import 'provider_directory.dart';
@@ -135,8 +136,20 @@ class _ProviderComparisonScreenState extends State<ProviderComparisonScreen> {
     setState(() {});
   }
 
-  void _zeno(String prompt) =>
-      widget.onZeno != null ? widget.onZeno!(prompt) : openZenoEscrowGuide(context, prompt: prompt);
+  void _zeno(String prompt, {EscrowListing? listing}) =>
+      widget.onZeno != null
+          ? widget.onZeno!(prompt)
+          : openZenoEscrowGuide(
+              context,
+              prompt: prompt,
+              providerId: listing?.id,
+              providerName: listing?.name,
+              providerDomain: listing?.domain,
+              providerOptions: [
+                for (final p in _directory?.providers ?? const <EscrowListing>[])
+                  ZenoEscrowProviderOption(id: p.id, name: p.name, domain: p.domain),
+              ],
+            );
 
   @override
   Widget build(BuildContext context) {
@@ -235,11 +248,11 @@ class _ProviderComparisonScreenState extends State<ProviderComparisonScreen> {
                         notice: dir.notice,
                         points: dir.points,
                         openUrl: widget.openUrl,
-                        onZeno: _zeno,
+                        onZeno: (prompt) => _zeno(prompt, listing: p),
                       ),
                     )),
                     onVisit: () => openProviderSite(context, p, p.websiteUrl, openUrl: widget.openUrl),
-                    onZeno: () => _zeno('Walk me through paying with ${p.name}'),
+                    onZeno: () => _zeno('Walk me through paying with ${p.name}', listing: p),
                   ),
               if (dir != null && dir.excluded.isNotEmpty) _Excluded(items: dir.excluded),
               for (final n in dir?.notices ?? const <ProviderNotice>[]) _NoticeCard(notice: n),

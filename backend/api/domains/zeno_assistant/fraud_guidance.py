@@ -492,15 +492,83 @@ def _normalise_reply(text: str) -> str:
     return t
 
 
-def guard_reply(reply: str, records: list[dict]) -> tuple[str, list[str]]:
+# On the payment-information reference, the screenshot shows only KSh 2,500
+# (Price Seller Will Receive) and KSh 2,681 (Price You'll Pay). Subtracting
+# gives KSh 181, but the picture does NOT document what makes up that 181:
+# a model must not turn the provider's published fee bands or a guessed
+# percentage/fixed charge into a "verified" explanation of that screenshot.
+_DEMO_FEE_TERMS = re.compile(
+    r"\b(?:fees?|charges?|commission|tariff|markup|fee structure|charge structure|fee band|pricing band|"
+    r"service charge|processing fee|fixed charge|fixed fee)\b", re.I)
+_FEE_DISCLAIMER = re.compile(
+    r"(?:does not (?:establish|show|explain|confirm|specify|say|give)|doesn't (?:establish|show|explain|confirm|specify|say|give)|"
+    r"not (?:shown|established|explained|enough|a verified|a confirmed|a complete|complete|full|exact|documented)|"
+    r"cannot (?:tell|confirm|establish)|can't (?:tell|confirm|establish)|not enough to|alone does not|screenshot alone|"
+    r"do not (?:assume|attribute)|don't (?:assume|attribute))", re.I)
+
+
+def payment_fee_explanation_problems(text: str) -> list[str]:
+    """Unsupported fee-structure claims in a payment-reference answer.
+
+    Allowed: the demo figures 2,500 and 2,681, their arithmetic difference of
+    181, and an explicit statement that the screen does not explain the gap.
+    Refused: percentages used to explain the fee/difference, non-demo KSh
+    figures (such as a fixed charge from a fee band), and positive claims that
+    the 181 difference IS a specific provider charge/structure.
+    """
+    problems: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        if not sentence.strip():
+            continue
+        has_demo = bool(re.search(r"(?<!\d)(?:2,?500|2,?681|181)(?!\d)", sentence))
+        has_diff = bool(re.search(r"\b(?:difference|gap|extra amount)\b", sentence, re.I))
+        has_fee = bool(_DEMO_FEE_TERMS.search(sentence))
+        disclaimed = bool(_FEE_DISCLAIMER.search(sentence))
+        if _PERCENT.search(sentence) and (has_fee or has_demo or has_diff):
+            problems.append("fee_percentage_claim")
+        for m in _KSH.finditer(sentence):
+            amt = _norm_number(next(g for g in m.groups() if g))
+            if amt not in ("2500", "2681", "181"):
+                problems.append("non_demo_amount_in_payment_reference")
+        if has_fee and not disclaimed:
+            # Attribute specifically: "the difference/181 IS/reflects/equals a
+            # charge/fee/commission", not a sentence that merely labels 2,500
+            # and 2,681 and also mentions "(No M-Pesa Fees)".
+            if re.search(
+                r"(?:(?:difference|gap)(?:\s+of\s+(?:ksh\s*)?181)?\s+(?:is|are|reflects?|represents?|comes? from|equals?)\b"
+                r"|(?:ksh\s*)?181\s+(?:is|reflects?|represents?|equals?|covers?|goes to)\b"
+                r"|\b(?:fee|charge|commission|tariff|service charge)\b[^.\n]{0,30}\b(?:is|of)\s+(?:ksh\s*)?181\b"
+                r"|\b(?:is|as)\s+(?:kenya escrow'?s\s+|the\s+|a\s+|their\s+)?(?:service charge|commission|fee structure|charge structure)\b)",
+                sentence, re.I,
+            ) or (re.search(r"\b181\b", sentence) and re.search(r"\b(?:made up of|consists? of|due to)\b", sentence, re.I)):
+                problems.append("unsupported_difference_attribution")
+        if (re.search(r"\b(?:band|tier|tariff|fee structure|charge structure|formula)\b", sentence, re.I)
+                and re.search(r"\b(?:applies?|formula|rate|multiplied|plus)\b", sentence, re.I)
+                and not disclaimed):
+            problems.append("unsupported_fee_structure_claim")
+    return sorted(set(problems))
+
+
+def guard_reply(reply: str, records: list[dict], *,
+                allowed_demo_amounts: frozenset[str] = frozenset(),
+                payment_reference: bool = False) -> tuple[str, list[str]]:
     """[reply] if it is safe to show, else (GUARD_FALLBACK, why).
 
     Checks, in order: a phone/till/paybill/long number; a web address that
     is not an approved provider's or a known official site; a promise BROKA
     has not earned; and a fee figure next to a provider that does not
     publish that figure. Returns (text, violations); violations is empty
-    when the reply passed unchanged."""
+    when the reply passed unchanged.
+
+    allowed_demo_amounts is passed only by the visual guide for shilling
+    figures printed on its verified reference screenshot (Kenya Escrow's
+    KSh 2,500 and KSh 2,681 demo amounts) and only as normalised digit
+    strings - it never relaxes phone-number, URL or promise checks.
+    payment_reference additionally refuses unsupported fee-structure
+    explanations of the payment screenshot's KSh 181 difference."""
     problems: list[str] = []
+    if payment_reference:
+        problems.extend("unsupported_fee_explanation" for _ in payment_fee_explanation_problems(reply))
     text = reply or ""
     seen = _normalise_reply(text)
     for view in (text, seen):
@@ -546,7 +614,8 @@ def guard_reply(reply: str, records: list[dict]) -> tuple[str, list[str]]:
             known_pcts, known_amounts = _figures(record)
             if any(p not in known_pcts for p in pcts):
                 problems.append(f"invented_percentage:{record['id']}")
-            if any(a not in known_amounts and a not in _MPESA_LIMIT_AMOUNTS for a in amounts):
+            if any(a not in known_amounts and a not in _MPESA_LIMIT_AMOUNTS and a not in allowed_demo_amounts
+                       for a in amounts):
                 problems.append(f"invented_amount:{record['id']}")
     if problems:
         return GUARD_FALLBACK, sorted(set(problems))

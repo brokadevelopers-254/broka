@@ -37,6 +37,7 @@ class ZenoStoredTurn {
     required this.content,
     this.matches = const [],
     this.clientTurnId,
+    this.visualGuide,
   });
 
   /// 'user' or 'broker' - Message.role's values.
@@ -49,9 +50,14 @@ class ZenoStoredTurn {
   /// can tell "already on the server" from "typed while offline".
   final String? clientTurnId;
 
+  /// Visual reference payload on a visual escrow-guide reply (small JSON:
+  /// R2 URLs and strings only, never inline image bytes).
+  final Map<String, dynamic>? visualGuide;
+
   Map<String, dynamic> toJson() => {
         'role': role,
         'content': content,
+        if (visualGuide != null) 'visual_guide': visualGuide,
         if (matches.isNotEmpty) 'matches': matches.map(_slim).toList(),
         if (clientTurnId != null) 'client_turn_id': clientTurnId,
       };
@@ -64,7 +70,23 @@ class ZenoStoredTurn {
             if (m is Map) m.cast<String, dynamic>(),
         ],
         clientTurnId: j['client_turn_id'] as String?,
+        visualGuide: _restoreVisualGuide(j['visual_guide']),
       );
+
+  /// Structured metadata + R2 reference URL only (never image bytes).
+  /// Round-trips through JSON decode so nested maps/lists have plain,
+  /// String-keyed Dart types after `jsonDecode` just as on first write.
+  static Map<String, dynamic>? _restoreVisualGuide(Object? raw) {
+    if (raw is! Map) return null;
+    try {
+      final decoded = jsonDecode(jsonEncode(raw));
+      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded['provider_id'] is! String || decoded['stage'] is! String) return null;
+      return decoded;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// A listing as the card needs it, without inline images: a legacy photo
   /// is base64 and can run to megabytes, and SharedPreferences keeps every
@@ -86,6 +108,7 @@ class ZenoConversation {
     this.watching = false,
     this.negotiationOpened = const {},
     this.aboutListing,
+    this.shownVisualAssetIds = const [],
     required this.savedAt,
   });
 
@@ -104,6 +127,11 @@ class ZenoConversation {
   /// The id of the listing this conversation is about, if it is one.
   final String? aboutListing;
 
+  /// Ordered asset ids already displayed by this guide conversation (R2
+  /// reference ids such as `ke_product_details`, never image bytes). Kept so
+  /// image de-duplication continues after reopening the conversation.
+  final List<String> shownVisualAssetIds;
+
   final DateTime savedAt;
 
   /// Nothing but Zeno's greeting.
@@ -119,6 +147,7 @@ class ZenoConversation {
         'watching': watching,
         'negotiation_opened': negotiationOpened.toList(),
         if (aboutListing != null) 'about_listing': aboutListing,
+        if (shownVisualAssetIds.isNotEmpty) 'shown_visual_asset_ids': shownVisualAssetIds.take(16).toList(),
       };
 
   factory ZenoConversation.fromJson(Map<String, dynamic> j) => ZenoConversation(
@@ -144,6 +173,10 @@ class ZenoConversation {
           for (final id in (j['negotiation_opened'] as List? ?? const [])) id.toString(),
         },
         aboutListing: j['about_listing'] as String?,
+        shownVisualAssetIds: [
+          for (final id in (j['shown_visual_asset_ids'] as List? ?? const []))
+            if (id is String && id.isNotEmpty) id,
+        ],
       );
 }
 
@@ -198,6 +231,7 @@ class ZenoChatStore {
         watching: convo.watching,
         negotiationOpened: convo.negotiationOpened,
         aboutListing: convo.aboutListing,
+        shownVisualAssetIds: convo.shownVisualAssetIds,
         savedAt: convo.savedAt,
       );
       final prefs = await SharedPreferences.getInstance();
@@ -250,15 +284,36 @@ class ZenoChatStore {
     final remoteTexts = <String>{
       for (final t in remote) "${t['role']}|${(t['content'] ?? '').toString()}",
     };
+    // Server turns carry plain text only; when a local turn matches a remote
+    // turn, carry its structured visual guide card over onto the merged turn
+    // so server sync never strips restored visual cards.
+    final localById = <String, ZenoStoredTurn>{};
+    final localByText = <String, ZenoStoredTurn>{};
+    for (final t in local?.turns ?? const <ZenoStoredTurn>[]) {
+      if (t.clientTurnId != null && t.clientTurnId!.isNotEmpty) localById[t.clientTurnId!] = t;
+      localByText['${t.role}|${t.content}'] = t;
+    }
+    ZenoStoredTurn? localMatch(Map<String, dynamic> t) {
+      final cid = (t['client_turn_id']?.toString() ?? '');
+      if (cid.isNotEmpty && localById.containsKey(cid)) return localById[cid];
+      final r = t['role'] == 'user' ? 'user' : 'broker';
+      return localByText['$r|${(t['content'] ?? '').toString()}'];
+    }
+
     final turns = <ZenoStoredTurn>[
       for (final t in remote)
-        ZenoStoredTurn(
-          role: t['role'] == 'user' ? 'user' : 'broker',
-          content: (t['content'] ?? '').toString(),
-          clientTurnId: (t['client_turn_id']?.toString() ?? '').isEmpty
-              ? null
-              : t['client_turn_id'].toString(),
-        ),
+        () {
+          final lm = localMatch(t);
+          return ZenoStoredTurn(
+            role: t['role'] == 'user' ? 'user' : 'broker',
+            content: (t['content'] ?? '').toString(),
+            matches: lm?.matches ?? const [],
+            clientTurnId: (t['client_turn_id']?.toString() ?? '').isEmpty
+                ? null
+                : t['client_turn_id'].toString(),
+            visualGuide: lm?.visualGuide,
+          );
+        }(),
     ];
     final missing = <int>[];
     if (local != null) {
@@ -295,6 +350,7 @@ class ZenoChatStore {
       watching: local?.watching ?? false,
       negotiationOpened: local?.negotiationOpened ?? {},
       aboutListing: effectiveListing,
+      shownVisualAssetIds: local?.shownVisualAssetIds ?? const [],
       savedAt: DateTime.now().toUtc(),
     );
     await save(mode, merged);
@@ -340,6 +396,7 @@ class ZenoChatStore {
             content: t.content,
             matches: t.matches,
             clientTurnId: id,
+            visualGuide: t.visualGuide,
           );
           changed = true;
         }

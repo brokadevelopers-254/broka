@@ -42,6 +42,7 @@ import '../../theme/motion.dart';
 import '../../widgets/constellation_background.dart';
 import '../../widgets/zeno_avatar.dart';
 import '../stores/presentation/command_center/command_center.dart';
+import '../zeno_assistant/domain/zeno_visual_guide.dart';
 import '../zeno_assistant/presentation/zeno_launcher.dart' show ZenoLauncherPrefs;
 import 'escrow_explainer_card.dart';
 import 'preparation/deal_context_entry_screen.dart';
@@ -91,8 +92,15 @@ class _EscrowServicesScreenState extends State<EscrowServicesScreen> {
     });
   }
 
-  void _zeno(String prompt) =>
-      widget.onZeno != null ? widget.onZeno!(prompt) : openZenoEscrowGuide(context, prompt: prompt);
+  List<ZenoEscrowProviderOption> _providerOptions(List<EscrowProvider> providers) => [
+        for (final p in providers) ZenoEscrowProviderOption(id: p.id, name: p.name, domain: p.officialDomain),
+      ];
+
+  /// General hero entries have no provider chosen: in the app they go through
+  /// provider selection, never straight to a generic text-only walkthrough.
+  /// The test hook keeps receiving the prompt string unchanged.
+  void _zenoGeneral(String prompt, List<EscrowProvider> providers) =>
+      widget.onZeno != null ? widget.onZeno!(prompt) : openZenoEscrowGuide(context, providerOptions: _providerOptions(providers));
 
   @override
   Widget build(BuildContext context) {
@@ -134,8 +142,8 @@ class _EscrowServicesScreenState extends State<EscrowServicesScreen> {
                   // upright, and it plays right here.
                   const EscrowExplainerCard(),
                   const SizedBox(height: 16),
-                  _Hero(onBuyer: () => _zeno(zenoEscrowPrompt),
-                      onSeller: () => _zeno('How do I get paid through escrow?'),
+                  _Hero(onBuyer: () => _zenoGeneral(zenoEscrowPrompt, providers),
+                      onSeller: () => _zenoGeneral('How do I get paid through escrow?', providers),
                       zenoHelp: info.zenoHelp),
                   const SizedBox(height: 12),
                   CcButton(
@@ -188,7 +196,19 @@ class _EscrowServicesScreenState extends State<EscrowServicesScreen> {
                       ),
                       // Guidance about the provider, kept separate from
                       // deal preparation and without assuming a deal.
-                      onZeno: () => _zeno('Walk me through paying with ${p.name}'),
+                      onZeno: () {
+                        // Test hook keeps receiving the classic prompt string.
+                        if (widget.onZeno != null) {
+                          widget.onZeno!('Walk me through paying with ${p.name}');
+                        } else {
+                          openZenoEscrowGuide(
+                            context,
+                            prompt: 'Walk me through paying with ${p.name}',
+                            provider: p,
+                            providerOptions: _providerOptions(providers),
+                          );
+                        }
+                      },
                       onPrepare: () => Navigator.of(context).push(MaterialPageRoute<void>(
                         settings: RouteSettings(name: '/prepare-deal-context/${p.id}'),
                         builder: (_) => DealContextEntryScreen(
