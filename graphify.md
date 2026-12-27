@@ -1647,6 +1647,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `presentation/announcement_presentation.dart` — Shared look and wording for announcements: the list card, the detail screen and the priority dialog must agree on what a severity means, wh…
 - `presentation/announcements_screen.dart` — BROKA - Announcements centre.
 - `presentation/announcements_state.dart` — The announcements centre's shared state: the feed, the server-backed unread count behind the badge, and read acknowledgement.
+- `presentation/home_announcement_banner.dart` — Unread announcements on Home.
 - `presentation/priority_announcement_coordinator.dart` — App-wide priority announcement coordination.
 - `presentation/priority_announcement_dialog.dart` — The prominent in-app notice for an unread critical/high announcement.
 
@@ -2023,6 +2024,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ### Tests (`flutter_app/test/`)
 
+- `announcement_deep_link_test.dart` — The announcement action opens its destination.
 - `announcement_feedback_ui_drive_test.dart` — Public-UI drive for the announcement lifecycle and feedback flows: date/time display, unread badge + mark-all-read, All/Unread/Important fi…
 - `announcements_notification_test.dart` — Announcement push routing: the service_communication payload the backend sends (service._push_data) - recognition, foreground presentation,…
 - `announcements_repository_test.dart` — The communications repository: GET /communications, POST .../read and GET /communications/unread-count (backend/api/domains/service_communi…
@@ -2070,6 +2072,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `escrow_journey_step1_test.dart` — STEP 1: escrow deal preparation journey and navigation regression tests.
 - `feedback_and_announcement_time_test.dart` — Announcement date/time wording and feedback model parsing.
 - `feedback_screen_test.dart` — The redesigned Feedback & complaints screen: a complaint opened from a listing carries the listing and its seller to the team, each submiss…
+- `home_announcement_banner_test.dart` — The unread announcement on Home: the newest unread announcement is shown at the top of Home until it is read, with a count of the others an…
 - `home_buy_agent_watch_test.dart` — Home's "Zeno is watching for you" card can stop the watch (buying-agent review, 2026-09-26).
 - `home_collapsing_scroll_test.dart` — Covers the Home collapsing-scroll architecture (2026-09-18 brief).
 - `home_inbox_badge_test.dart` — Home's Inbox tab shows how many messages are unread (2026-10-02).
