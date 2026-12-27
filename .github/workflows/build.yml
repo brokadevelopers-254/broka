@@ -483,7 +483,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FIREBASE_CONFIGURED: ${{ steps.firebase.outputs.configured }}
         run: |
-          NOTES="Auto-built from commit ${{ github.sha }}"
+          VERSION=$(sed -n 's/^version: *//p' flutter_app/pubspec.yaml | head -1)
+          NOTES="BROKA v${VERSION%%+*} (build ${VERSION##*+}) - auto-built from commit ${{ github.sha }}"
           if [ "$FIREBASE_CONFIGURED" != "true" ]; then
             NOTES="**WARNING: this APK has no push notifications.** The GOOGLE_SERVICES_JSON secret is not set in ${{ github.repository }}, so calls ring and messages arrive only while BROKA is open. See NOTIFICATIONS.md.
 
