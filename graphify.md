@@ -53,14 +53,14 @@ Where things usually are:
 
 ## Backend endpoints
 
-542 endpoints served by `backend/main.py`. **Auth** is read from each
+546 endpoints served by `backend/main.py`. **Auth** is read from each
 handler's dependencies: `public` (none), `optional` (a token is used if sent),
 `user` (sign-in required), `admin`, `token` (WebSocket, checks its own token).
-Counts: admin 107, optional 7, public 174, token 6, user 248.
+Counts: admin 107, optional 7, public 178, token 6, user 248.
 
 | Method | Path | Auth | Handler |
 |---|---|---|---|
-| GET | `/` | public | `root` (backend/main.py:664) |
+| GET | `/` | public | `root` (backend/main.py:666) |
 | GET | `/admin/activity/engagement` | admin | `activity_engagement` (backend/api/domains/admin/activity.py:41) |
 | GET | `/admin/activity/live` | admin | `activity_live` (backend/api/domains/admin/activity.py:32) |
 | GET | `/admin/activity/retention` | admin | `activity_retention` (backend/api/domains/admin/activity.py:53) |
@@ -75,6 +75,10 @@ Counts: admin 107, optional 7, public 174, token 6, user 248.
 | POST | `/admin/alerts/{alert_id}/assign` | admin | `assign_alert` (backend/api/domains/admin/alerts_revenue.py:202) |
 | POST | `/admin/alerts/{alert_id}/resolve` | admin | `resolve_alert` (backend/api/domains/admin/alerts_revenue.py:191) |
 | GET | `/admin/analytics/timeseries` | admin | `admin_timeseries` (backend/api/domains/admin/alerts_revenue.py:377) |
+| GET | `/admin/app-updates` | public | `list_app_updates` (backend/api/domains/app_updates/router.py:679) |
+| GET | `/admin/app-updates/config` | public | `app_update_config` (backend/api/domains/app_updates/router.py:412) |
+| POST | `/admin/app-updates/notify` | public | `notify_app_update` (backend/api/domains/app_updates/router.py:450) |
+| POST | `/admin/app-updates/preview` | public | `app_update_preview` (backend/api/domains/app_updates/router.py:439) |
 | POST | `/admin/assistant/ask` | public | `ask` (backend/api/domains/admin/assistant.py:28) |
 | GET | `/admin/audit-logs` | admin | `get_audit_logs` (backend/api/domains/admin/router.py:2050) |
 | POST | `/admin/auth/bootstrap` | public | `bootstrap_super_admin` (backend/api/domains/admin_governance/router.py:96) |
@@ -374,7 +378,7 @@ Counts: admin 107, optional 7, public 174, token 6, user 248.
 | GET | `/feedback` | user | `list_my_feedback` (backend/api/domains/feedback/router.py:418) |
 | POST | `/feedback` | user | `submit_feedback` (backend/api/domains/feedback/router.py:387) |
 | GET | `/feedback/{feedback_id}` | user | `get_my_feedback` (backend/api/domains/feedback/router.py:446) |
-| GET | `/health` | public | `health` (backend/main.py:692) |
+| GET | `/health` | public | `health` (backend/main.py:694) |
 | GET | `/listings/` | public | `list_listings` (backend/api/domains/listings/router.py:226) |
 | POST | `/listings/` | user | `create_listing` (backend/api/domains/listings/router.py:307) |
 | GET | `/listings/reported-unavailable` | user | `reported_unavailable` (backend/api/domains/listings/router.py:210) |
@@ -404,7 +408,7 @@ Counts: admin 107, optional 7, public 174, token 6, user 248.
 | DELETE | `/listings/{listing_id}/sold-out` | user | `revoke_sold_out` (backend/api/domains/listings/router.py:1251) |
 | POST | `/listings/{listing_id}/store` | user | `set_listing_store` (backend/api/domains/listings/router.py:1203) |
 | DELETE | `/listings/{listing_id}/store` | user | `remove_listing_store` (backend/api/domains/listings/router.py:1215) |
-| GET | `/live` | public | `live` (backend/main.py:802) |
+| GET | `/live` | public | `live` (backend/main.py:804) |
 | GET | `/media/chat-files/{file_id}` | user | `download_chat_file` (backend/api/routers/media.py:771) |
 | GET | `/media/i/{key:path}` | public | `serve_image` (backend/api/domains/media/router.py:85) |
 | POST | `/media/images` | user | `upload_image` (backend/api/domains/media/router.py:52) |
@@ -512,7 +516,7 @@ Counts: admin 107, optional 7, public 174, token 6, user 248.
 | GET | `/pricing/plans` | public | `pricing_plans` (backend/api/domains/pricing/router.py:197) |
 | GET | `/pricing/safe-payment` | public | `safe_payment_info` (backend/api/domains/pricing/router.py:229) |
 | GET | `/pricing/store-plan` | public | `store_plan` (backend/api/domains/pricing/router.py:203) |
-| GET | `/ready` | public | `ready` (backend/main.py:702) |
+| GET | `/ready` | public | `ready` (backend/main.py:704) |
 | POST | `/reviews/` | user | `submit_review` (backend/api/domains/reviews/router.py:62) |
 | GET | `/reviews/my-deals` | user | `my_reviewable_deals` (backend/api/domains/reviews/router.py:96) |
 | GET | `/reviews/seller/{seller_id}` | public | `get_seller_reviews` (backend/api/domains/reviews/router.py:77) |
@@ -668,6 +672,11 @@ Counts: admin 107, optional 7, public 174, token 6, user 248.
 
 - `router.py` — AI Broker Router v3.0 — broker chat + scam detection + price recommendations.
 - `service.py` — BROKA v4.0 - AI Broker Service Enhanced: circuit breakers, timeouts, cached fallback, multi-language support.
+
+### `backend/api/domains/app_updates/`
+
+- `__init__.py` — Administrator app-update notifications (api/domains/app_updates).
+- `router.py` — Administrator "new app update" notifications.
 
 ### `backend/api/domains/auction_ws/`
 
@@ -1017,6 +1026,7 @@ Counts: admin 107, optional 7, public 174, token 6, user 248.
 - `admin_preferences.py` — Per-administrator interface preferences.
 - `admin_report.py` — AdminReport - a stored founder report (daily, weekly or monthly brief).
 - `analytics_snapshot.py` — Durable daily analytics snapshots and privacy-safe search aggregates (Phase 4).
+- `app_update.py` — Administrator "new app update" notifications (api/domains/app_updates).
 - `auth.py` — RefreshToken model — re-exported from api.database (duplicate-table fix, see models/user.py).
 - `chat_file.py` — Documents shared in a direct chat (2026-11-09): a PDF, a Word or Excel file, a text file - what buyers and sellers swap as invoices, receip…
 - `deal.py` — Deal and MpesaTransaction models — re-exported from api.database.
@@ -1099,6 +1109,7 @@ Counts: admin 107, optional 7, public 174, token 6, user 248.
 | `admin_user_permissions` | `AdminUserPermission` | backend/api/models/admin_governance.py:79 |
 | `admin_user_preferences` | `AdminUserPreference` | backend/api/models/admin_preferences.py:16 |
 | `admin_user_roles` | `AdminUserRole` | backend/api/models/admin_governance.py:65 |
+| `app_update_notifications` | `AppUpdateNotification` | backend/api/models/app_update.py:22 |
 | `auction_meta` | `AuctionMeta` | backend/api/database.py:1226 |
 | `audit_logs` | `AuditLog` | backend/api/database.py:1870 |
 | `bids` | `Bid` | backend/api/database.py:1215 |
@@ -1221,6 +1232,7 @@ of a change.
 - **admin_notifications** — domains: admin_governance, auth, service_costs; core: admin_security, audit, client_ip, config, email, idempotency, notification_outbox, notification_preferences, permissions, rate_limit, sms, timeutil; database, security
 - **admin_zeno** — core: activity, admin_alerts, circuit_breaker, command_center, config, cost_ledger, gemini, insights, intelligence, market_intel, market_models, operations, ops_anomalies, permissions, rate_limit, revenue; database
 - **ai_broker** — domains: categories, listings, pricing; core: circuit_breaker, config, cost_ledger, gemini, ml, rate_limit; database, security
+- **app_updates** — domains: admin_governance, admin_notifications, service_communications; core: admin_security, audit, client_ip, config, idempotency, permissions, sms; database
 - **auction_ws** — core: auction_hub; security
 - **auctions** — domains: escrow; core: audit, config, event_catalog, events, money, reconciliation, timeutil; database, security
 - **auth** — domains: categories, media, reviews, trust; core: account_status, activity, admin_alerts, admin_security, audit, client_ip, config, email, events, fraud, geo, guest_scope, legal_documents, nudge_templates, permissions, presence, push_devices, rate_limit, sms, text_search, timeutil; database, security
@@ -1296,12 +1308,13 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ## Backend tests
 
-224 files in `backend/tests/`.
+225 files in `backend/tests/`.
 
 - `test_account_moderation.py` — Restriction, suspension and reinstatement, enforced by the backend.
 - `test_admin_additions.py` — Admin additions: SMS cost hook, timeseries, detail reads, users search.
 - `test_admin_alerts.py` — Admin alerts: event-driven creation, dedup, transitions, SSE smoke.
 - `test_admin_api_repair.py` — Contract and integrity tests for the admin API repairs.
+- `test_admin_app_updates.py` — Administrator "new app update" notifications (api/domains/app_updates).
 - `test_admin_contracts.py` — Contracts used by the external administrative dashboard.
 - `test_admin_email.py` — Admin Email Reply: POST /admin/email/send.
 - `test_admin_governance_phase1.py` — Phase 1 - administrator security, RBAC, MFA, approvals, audit, idempotency.
