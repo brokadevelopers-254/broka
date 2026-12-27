@@ -1296,7 +1296,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ## Backend tests
 
-223 files in `backend/tests/`.
+224 files in `backend/tests/`.
 
 - `test_account_moderation.py` — Restriction, suspension and reinstatement, enforced by the backend.
 - `test_admin_additions.py` — Admin additions: SMS cost hook, timeseries, detail reads, users search.
@@ -1330,6 +1330,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_auction_lifecycle.py` — BROKA - Auction lifecycle tests Run: pytest backend/tests/test_auction_lifecycle.py -v
 - `test_auctions.py` — BROKA - Auction Tests Run: pytest backend/tests/test_auctions.py -v
 - `test_auctions_off.py` — Auctions switched off for launch (AUCTIONS_ENABLED; auctions/paused.py).
+- `test_audit_redaction.py` — Audit redaction keeps card numbers out without corrupting identifiers.
 - `test_auth.py` — BROKA - Auth Endpoint Tests Run: pytest backend/tests/test_auth.py -v
 - `test_auth_hardening.py` — Auth hardening: what a token may be used for, who may claim admin, how OTP attempts are counted, and what the console providers do in produ…
 - `test_body_limit.py` — The request body ceiling (api/core/body_limit.py).
