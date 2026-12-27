@@ -2025,7 +2025,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2153,6 +2153,11 @@ SCHEMA_REVISIONS = (
     # every read, so a replica must not serve them before `python -m api.migrate`
     # has added the columns and tables and recorded revision 32.
     (32, "admin_phase4_alerts_intelligence_and_search_snapshots"),
+    # "New app update" notifications (api/models/app_update.py, create_all).
+    # The App update screen lists this table and the service-communications
+    # worker publishes the in-app announcement it names, so a replica must
+    # not serve the screen before the table exists.
+    (33, "app_update_notifications"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2205,6 +2210,9 @@ CRITICAL_SCHEMA = {
     "service_communications": {
         "id", "status", "communication_type", "delivery_settled_at",
         "incident_resolved_at", "incident_resolved_by",
+    },
+    "app_update_notifications": {
+        "id", "message", "channels_json", "communication_id", "broadcast_id",
     },
     # Marketplace moderation (rev 31): buyer-facing store/listing queries and
     # order investigations read these on every request.
@@ -2573,6 +2581,7 @@ async def _init_db_impl():
                 "ServiceCommunicationRecipient", "ServiceCommunicationDeviceDelivery",
             ),
         ),
+        ("api.models.app_update", ("AppUpdateNotification",)),
     ):
         try:
             _mod = __import__(_module, fromlist=list(_names))
