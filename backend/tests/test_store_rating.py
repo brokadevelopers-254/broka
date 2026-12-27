@@ -194,11 +194,14 @@ def _thread(db, listing_id, buyer_id, started_at, reply_after):
 
 
 async def _create_listing(client, headers, store_id, name):
-    r = await client.post("/listings/", json={
+    body = {
         "description": "Well kept, works perfectly - selling because I upgraded.",
         "name": name, "category": "Electronics", "price": 1000,
-        "lat": -1.0, "lng": 36.0, "store_id": store_id,
-    }, headers=headers)
+        "lat": -1.0, "lng": 36.0,
+    }
+    if store_id:
+        body["store_id"] = store_id
+    r = await client.post("/listings/", json=body, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
@@ -444,3 +447,83 @@ class TestStoreInsights:
         await client.post(f"/stores/{store['id']}/visit", json={}, headers=headers)
         body = (await client.get(f"/stores/{store['id']}/insights", headers=headers)).json()
         assert body["store"]["live_visitors"] == 1
+
+
+# ── One seller, one rating ──────────────────────────────────────────────────
+
+class TestListingCardRating:
+    """Every card under one seller shows the same /10.
+
+    Image 3 (2026-12-27): a seller's old personal listings read 5.0/10
+    beside their shop's 7.5/10 on the same screen - the personal ones
+    showed the raw 1-5 review average, and even once that is fixed to the
+    seller composite the two numbers still differ. A personal listing by a
+    seller who runs one shop carries that shop's score; the card's
+    store_id/store_name stay the listing's own.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_personal_listing_by_a_shop_owner_carries_the_shop_rating(self, client):
+        owner_id, headers = await _register(client)
+        store = await _store(client, headers, name="Clanix")
+        async with AsyncSessionLocal() as db:
+            row = await db.get(Store, store["id"])
+            row.rating = 7.51
+            row.rating_reviews = 1
+            row.rating_updated_at = datetime.utcnow()
+            await db.commit()
+
+        personal_id = await _create_listing(client, headers, None, "Old personal item")
+        shop_id = await _create_listing(client, headers, store["id"], "Shop item")
+
+        page = (await client.get("/listings/", params={"seller_id": owner_id, "limit": 50})).json()
+        cards = {item["id"]: item for item in page}
+        personal, shop = cards[personal_id], cards[shop_id]
+
+        assert personal["store_id"] is None
+        assert personal["store_name"] is None
+        assert shop["store_id"] == store["id"]
+        # One number for the seller, whichever listing the buyer opens.
+        assert personal["store_rating"] == pytest.approx(7.51)
+        assert shop["store_rating"] == pytest.approx(7.51)
+        assert personal["store_review_count"] == 1
+        assert shop["store_review_count"] == 1
+
+        # The listing page agrees with the card.
+        detail = (await client.get(f"/listings/{personal_id}")).json()
+        assert detail["store_rating"] == pytest.approx(7.51)
+        assert detail["store_review_count"] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_seller_without_a_shop_keeps_the_seller_composite(self, client):
+        seller_id, headers = await _register(client)
+        lid = await _create_listing(client, headers, None, "Solo item")
+
+        page = (await client.get("/listings/", params={"seller_id": seller_id, "limit": 50})).json()
+        card = next(item for item in page if item["id"] == lid)
+        assert card["store_rating"] is None
+        assert card["store_review_count"] == 0
+        assert card["seller_overall_rating"] is not None
+        assert 0 <= card["seller_overall_rating"] <= 10
+
+    @pytest.mark.asyncio
+    async def test_a_two_shop_owner_is_not_guessed_onto_one_shop(self, client):
+        owner_id, headers = await _register(client)
+        first = await _store(client, headers, name="One of Two")
+        second_id = await _extra_store(owner_id, "Two of Two", rating=9.0)
+        async with AsyncSessionLocal() as db:
+            row = await db.get(Store, first["id"])
+            row.rating = 7.0
+            row.rating_updated_at = datetime.utcnow()
+            await db.commit()
+
+        personal_id = await _create_listing(client, headers, None, "Personal item")
+        first_id = await _create_listing(client, headers, first["id"], "First shop item")
+        second_listing_id = await _create_listing(client, headers, second_id, "Second shop item")
+
+        page = (await client.get("/listings/", params={"seller_id": owner_id, "limit": 50})).json()
+        cards = {item["id"]: item for item in page}
+        # Two shops: a personal listing cannot be attributed to either.
+        assert cards[personal_id]["store_rating"] is None
+        assert cards[first_id]["store_rating"] == pytest.approx(7.0)
+        assert cards[second_listing_id]["store_rating"] == pytest.approx(9.0)
