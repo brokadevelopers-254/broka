@@ -177,4 +177,27 @@ void main() {
     }
     tester.view.reset();
   });
+
+  group('listing expiry', () {
+    testWidgets('a listing ending soon shows no countdown to buyers',
+        (tester) async {
+      // The seller's remaining days are the seller's business: a buyer's
+      // card never carries a countdown, however near the deadline is.
+      await tester.pumpWidget(_host(_card(_listing(1, {
+        'time_left': {
+          'status': 'ending',
+          'label': '3d 21h left',
+          'seconds_left': 333000,
+          'days_left': 3.85,
+          'goes_offline_at':
+              _naiveUtc(DateTime.now().add(const Duration(days: 3, hours: 21))),
+          'is_expiring_soon': true,
+        },
+        'time_left_label': '3d 21h left',
+      }))));
+      expect(find.textContaining('Ends in'), findsNothing);
+      expect(find.text('3d 21h left'), findsNothing);
+      expect(find.byKey(const Key('time-left-chip')), findsNothing);
+    });
+  });
 }

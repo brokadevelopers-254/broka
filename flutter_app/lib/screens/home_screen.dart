@@ -50,6 +50,7 @@ import '../widgets/product_grid_view.dart';
 import '../widgets/stale_data_banner.dart';
 import '../widgets/zeno_avatar.dart';
 import '../features/categories/data/repositories/categories_repository.dart';
+import '../features/communications/presentation/home_announcement_banner.dart';
 import '../features/categories/domain/models/category.dart';
 import '../features/categories/domain/category_visual.dart';
 import '../features/discovery/domain/destination_visual.dart';
@@ -1404,6 +1405,10 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 if (_showFilters)
                   SliverToBoxAdapter(child: _buildFilterPanel()),
+                // Unread admin announcements sit at the top of Home until
+                // read, like the other in-app notices - the announcements
+                // centre is not the only place a user meets them.
+                const SliverToBoxAdapter(child: HomeAnnouncementBanner()),
                 // Home-redesign brief, both rounds (2026-08-16, 2026-08-17):
                 // the Goods/Traders toggle, the permanent location row, the
                 // Trending grid, and the Live Auctions carousel are all gone
@@ -1412,8 +1417,9 @@ class _HomeScreenState extends State<HomeScreen>
                 // _buildDiscoveryRail), not Home content blocks. Location
                 // detection itself is untouched - this is a display
                 // composition change, not a functionality removal.
-                // The launch offer sits above everything: a new user must
-                // see it on opening the app, before any feed or rail.
+                // The launch offer sits above the feed and the rail (only
+                // an unread admin announcement sits higher): a new user
+                // must see it on opening the app, before any feed or rail.
                 if (_showLaunchHero)
                   SliverToBoxAdapter(
                     child: _Entrance(

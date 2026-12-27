@@ -32,7 +32,7 @@ void main() {
         'time_left_label': '2d 3h left',
       })!;
       expect(t.status, 'ending');
-      expect(t.showOnCard, isTrue);
+      expect(t.isExpiringSoon, isTrue);
       expect(t.needsAttention, isTrue);
       expect(t.offlineDateLabel, contains('Oct'));
     });
@@ -47,7 +47,6 @@ void main() {
         },
       })!;
       expect(t.isStoreCovered, isTrue);
-      expect(t.showOnCard, isFalse);
     });
 
     test('unlimited never shows on a card', () {
@@ -57,7 +56,6 @@ void main() {
         'seconds_left': null,
         'is_expiring_soon': false,
       })!;
-      expect(t.showOnCard, isFalse);
       expect(t.needsAttention, isFalse);
     });
   });
@@ -157,7 +155,7 @@ void main() {
         },
       });
       expect(l.paidUntil, isNotNull);
-      expect(l.timeLeft?.showOnCard, isTrue);
+      expect(l.timeLeft?.isExpiringSoon, isTrue);
     });
 
     test('Store and StoreBilling parse time left', () {
@@ -202,22 +200,6 @@ void main() {
         kind: LaunchOfferKind.store,
       )));
       expect(find.byKey(const Key('launch-offer-store')), findsNothing);
-    });
-
-    testWidgets('time-left chip shows only when ending soon', (tester) async {
-      await tester.pumpWidget(_host(const TimeLeftChip(
-        timeLeft: TimeLeft(
-          status: 'ending', label: '2d 3h left', secondsLeft: 183600,
-          isExpiringSoon: true,
-        ),
-      )));
-      expect(find.byKey(const Key('time-left-chip')), findsOneWidget);
-      expect(find.text('Ends in 2d 3h'), findsOneWidget);
-
-      await tester.pumpWidget(_host(const TimeLeftChip(
-        timeLeft: TimeLeft(status: 'live', label: '40d 0h left', secondsLeft: 3456000),
-      )));
-      expect(find.byKey(const Key('time-left-chip')), findsNothing);
     });
 
     testWidgets('owner banner offers renewal when ending', (tester) async {
