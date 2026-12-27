@@ -18,8 +18,11 @@ android {
         applicationId "com.broka.app"
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName "2.0.0"
+        // From pubspec.yaml ("version: 2.3.0+2"): versionName 2.3.0, versionCode 2.
+        // These used to be hardcoded to 1 / "2.0.0", so every build reported the
+        // same version and Android could not tell one release from another.
+        versionCode flutter.versionCode
+        versionName flutter.versionName
     }
 
     signingConfigs {
