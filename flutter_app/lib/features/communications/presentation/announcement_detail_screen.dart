@@ -498,9 +498,22 @@ class _DeepLinkButton extends StatelessWidget {
       _openBrokaLink(context, uri);
       return;
     }
+    // Launch the browser directly. canLaunchUrl is filtered by Android 11+
+    // package visibility (the manifest only declared the settings intent),
+    // so it answered "no" for ordinary https links and the button did
+    // nothing. launchUrl reports its own failure; say so instead of
+    // leaving the tap silent.
+    var opened = false;
     try {
-      if (await canLaunchUrl(uri)) await launchUrl(uri);
-    } catch (_) {}
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text("Couldn't open $deepLink"),
+      ));
+    }
   }
 
   void _openBrokaLink(BuildContext context, Uri uri) {

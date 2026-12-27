@@ -55,6 +55,13 @@
         <intent>
             <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
         </intent>
+        <!-- Announcement links (the download page and other broka.co.ke
+             pages) open in the browser; without this the package-visibility
+             filter hides browsers from canLaunchUrl. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <!-- No backups of app data. Its preferences hold the sign-in tokens

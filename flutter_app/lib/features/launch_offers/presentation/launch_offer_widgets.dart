@@ -634,45 +634,6 @@ class StoreCoveredBanner extends StatelessWidget {
   }
 }
 
-/// Small countdown chip for cards and rows. Renders nothing unless the
-/// deadline is actually near (or already passed, on owner rows).
-class TimeLeftChip extends StatelessWidget {
-  const TimeLeftChip({super.key, required this.timeLeft, this.showWhenOffline = false});
-  final TimeLeft? timeLeft;
-  final bool showWhenOffline;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = timeLeft;
-    if (t == null) return const SizedBox.shrink();
-    if (!t.showOnCard && !(showWhenOffline && t.isOffline)) {
-      return const SizedBox.shrink();
-    }
-    final color = t.isOffline
-        ? BrokaColors.danger
-        : (t.isExpiringSoon ? BrokaColors.warning : BrokaColors.success);
-    return Container(
-      key: const Key('time-left-chip'),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.58),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.6), width: 0.8),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.schedule_rounded, size: 11, color: color),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(t.isOffline ? 'Offline' : 'Ends in ${t.label.replaceAll(' left', '')}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
-        ),
-      ]),
-    );
-  }
-}
-
 /// Owner-facing countdown: time left, the exact offline date, and the
 /// renewal action when one is due. Quiet when there is no deadline.
 class TimeLeftBanner extends StatelessWidget {

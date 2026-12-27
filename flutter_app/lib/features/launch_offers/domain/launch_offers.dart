@@ -37,9 +37,6 @@ class TimeLeft {
   bool get isUnpaid => status == 'unpaid';
   bool get isOffline => isExpired || isUnpaid;
 
-  /// Worth a buyer's eye on a card: live, but ending within the window.
-  bool get showOnCard => isExpiringSoon && !isOffline && !isUnlimited && !isStoreCovered;
-
   /// Worth interrupting the owner: ending soon, or already offline.
   bool get needsAttention => isExpiringSoon || isOffline;
 
