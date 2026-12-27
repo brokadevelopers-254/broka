@@ -44,6 +44,12 @@ _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{
 # Payment card PANs are 15-19 digits (Kenyan MSISDN in national/international
 # format is 9-12 digits; JSON timestamps are 10 digits — neither is a PAN).
 _CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){15,19}(?!\d)")
+# Identifiers such as UUIDs are hex groups joined by hyphens. One of their
+# groups can be a run of 15-19 digits (e.g. `...-4985-8865-7132880d51fb`),
+# which _CARD_RE would otherwise rewrite and corrupt the identifier.
+_UUID_RE = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+)
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -57,12 +63,24 @@ def _is_sensitive_key(key: str) -> bool:
     return any(part in lowered for part in _SENSITIVE_KEY_PARTS)
 
 
+def _redact_card_numbers(text: str) -> str:
+    """Redact card-like digit runs while leaving UUIDs untouched."""
+    pieces: list[str] = []
+    cursor = 0
+    for match in _UUID_RE.finditer(text):
+        pieces.append(_CARD_RE.sub("[REDACTED_NUMBER]", text[cursor:match.start()]))
+        pieces.append(match.group(0))
+        cursor = match.end()
+    pieces.append(_CARD_RE.sub("[REDACTED_NUMBER]", text[cursor:]))
+    return "".join(pieces)
+
+
 def redact_text(text: str) -> str:
     if not text:
         return ""
     redacted = _BEARER_RE.sub(lambda m: f"{m.group(1)} [REDACTED]", text)
     redacted = _JWT_RE.sub("[REDACTED_TOKEN]", redacted)
-    redacted = _CARD_RE.sub("[REDACTED_NUMBER]", redacted)
+    redacted = _redact_card_numbers(redacted)
     return redacted
 
 
