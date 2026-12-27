@@ -862,12 +862,12 @@ async def test_search_trends_exposed_in_marketplace_dimension(client):
 
 @pytest.mark.asyncio
 async def test_schema_revision_32_recorded_and_critical_columns_validated():
-    """Gate H: python -m api.migrate must record contiguous revisions 1..32 and
+    """Gate H: python -m api.migrate must record contiguous revisions 1..33 and
     readiness must verify Phase 4 columns/tables via CRITICAL_SCHEMA."""
     from api.database import CRITICAL_SCHEMA, SCHEMA_REVISIONS, SCHEMA_VERSION, schema_status
 
-    assert SCHEMA_VERSION == 32
-    assert [v for v, _ in SCHEMA_REVISIONS] == list(range(1, 33))
+    assert SCHEMA_VERSION == 33
+    assert [v for v, _ in SCHEMA_REVISIONS] == list(range(1, 34))
     assert "source" in CRITICAL_SCHEMA["admin_alerts"]
     assert "resolution_notes" in CRITICAL_SCHEMA["admin_alerts"]
     assert "snapshot_date" in CRITICAL_SCHEMA["platform_daily_snapshots"]
@@ -875,6 +875,6 @@ async def test_schema_revision_32_recorded_and_critical_columns_validated():
 
     status = await schema_status()
     assert status["current"] is True, status
-    assert status["current_version"] == 32
-    assert status["required_version"] == 32
+    assert status["current_version"] == 33
+    assert status["required_version"] == 33
     assert status["missing"] == {}
