@@ -334,6 +334,10 @@ class MessageIn(BaseModel):
     # Validated to the same listing/buyer thread; private via_ai rows and
     # other threads are refused (see _validate_reply_reference).
     reply_to_message_id: Optional[str] = Field(default=None, max_length=64)
+    # Stage 2 visual escrow guidance state (provider, stage, transaction
+    # type, shown image ids). Whitelisted by visual_guides.clean_guide_context
+    # before it reaches any prompt; the room also derives it from history.
+    guide_context: Optional[dict] = None
 
 
 class DirectMessageIn(BaseModel):
@@ -467,6 +471,10 @@ class MessageOut(BaseModel):
     # both written from BROKA's own provider list, never by a model.
     suggestions:      List[str] = Field(default_factory=list)
     link:             Optional[dict] = None
+    # Stage 2 visual escrow guidance (Kenya Escrow only): the reference
+    # screenshot, checkpoints and controls for the room's Escrow chat, built
+    # from the provider manifest - never from model text or URLs.
+    visual_guide:     Optional[dict] = None
 
 
 # ── Individual AI callers ─────────────────────────────────────────────────────
@@ -1997,6 +2005,101 @@ async def _zeno_lines(db: AsyncSession, listing_id: str, buyer_id: str, role: st
     return [{"role": "assistant", "content": row[0] or ""} for row in reversed(rows)]
 
 
+def _names_other_escrow_provider(text: str, records: list[dict]) -> bool:
+    """True when [text] names a listed escrow provider other than Kenya Escrow.
+
+    The deal room's text walkthrough still serves those providers; a message
+    naming one of them must never be answered with Kenya Escrow's visual
+    guide or screenshots."""
+    t = (text or "").lower()
+    if not t:
+        return False
+    for r in records or []:
+        name = (r.get("display_name") or "").strip()
+        if not name or name.lower() == "kenya escrow":
+            continue
+        if re.search(rf"\b{re.escape(name.lower())}\b", t):
+            return True
+    return False
+
+
+async def _room_visual_turn(
+    db: AsyncSession, data: "MessageIn", listing: Listing, role: str, buyer_id: str,
+    records: list[dict],
+) -> Optional[dict]:
+    """One turn of the Kenya Escrow visual guide inside the deal room.
+
+    Returns None when this message is not for the visual guide (the legacy
+    text walkthrough or the deal model handles it). Uses the same engine and
+    manifest as the standalone Zeno screen, with the deal's own item, role
+    and agreed price as Stage 1 context - never invented details.
+    """
+    from api.domains.ai_broker.service import AIBrokerService
+    from api.domains.zeno_assistant import service as zeno_service, visual_guides
+
+    msg = data.content or ""
+    ctx = visual_guides.clean_guide_context(getattr(data, "guide_context", None))
+    names_ke = bool(re.search(r"\bkenya\s+escrow\b", msg, re.I))
+    # Another provider named without Kenya Escrow: keep the text walkthrough.
+    if not names_ke and _names_other_escrow_provider(msg, records):
+        return None
+    vis_history = await _zeno_lines(db, data.listing_id, buyer_id, role, limit=8)
+    ctx_ke = (
+        ctx.get("provider_id") == "kenya_escrow"
+        and ctx.get("visual_guide") is not False
+        and ctx.get("active") is not False
+    )
+    has_visual_history = any(
+        visual_guides.restored_offers(h.get("content") or "") for h in vis_history
+    )
+    if not (names_ke or ctx_ke or has_visual_history):
+        return None
+    ctx = dict(ctx)
+    if not ctx.get("provider_id"):
+        ctx["provider_id"] = "kenya_escrow"
+    ctx.setdefault("visual_guide", True)
+    ctx.setdefault("active", True)
+    manifest = visual_guides.manifest_for(ctx.get("provider_id")) or visual_guides.manifest_for("kenya_escrow")
+    # The provider must still be listed: a suspended provider is not walked
+    # through visually, as on the assistant route.
+    if manifest is None or not visual_guides.should_handle(msg, vis_history, ctx):
+        return None
+    if "deal" not in ctx:
+        deal: dict = {}
+        item = (listing.name or "").strip()
+        desc = (listing.description or "").strip()
+        if desc:
+            item = f"{item} — {desc}" if item else desc
+        if item:
+            deal["item_description"] = item[:400]
+        if role in ("buyer", "seller"):
+            deal["role"] = role
+        deal["currency"] = "KES"
+        deal_row = (await db.execute(
+            select(Deal).where(Deal.listing_id == data.listing_id, Deal.buyer_id == buyer_id)
+            .order_by(Deal.created_at.desc()).limit(1)
+        )).scalar_one_or_none()
+        if deal_row is not None and deal_row.agreed_price and deal_row.agreed_price > 0:
+            deal["agreed_amount"] = float(deal_row.agreed_price)
+        ctx["deal"] = deal
+    out = await visual_guides.run_turn(
+        manifest,
+        message=msg,
+        history=vis_history,
+        voice=False,
+        language_instruction=_language_instruction(getattr(data, "language", None)),
+        guide_context=ctx,
+        model_service=AIBrokerService(),
+    )
+    reply, _blocked = zeno_service._guard_visual_reply(manifest, out, msg, records)
+    return {
+        "reply": reply,
+        "suggestions": out["suggestions"],
+        "link": None,
+        "visual_guide": out["visual_guide"],
+    }
+
+
 async def _escrow_guide_turn(
     db: AsyncSession, data: "MessageIn", listing: Listing, seller: User, role: str, buyer_id: str,
 ) -> tuple[list[dict], Optional[dict]]:
@@ -2010,7 +2113,7 @@ async def _escrow_guide_turn(
     from api.domains.zeno_assistant import escrow_walkthrough, intents
     # The providers BROKA lists as of the last 30 seconds, as in the
     # assistant: an administrator may have suspended one.
-    await catalogue.refresh(lambda: directory.load_stored(db))
+    records = await catalogue.refresh(lambda: directory.load_stored(db))
     side = escrow_walkthrough.BUYING if role == "buyer" else escrow_walkthrough.SELLING
     async def for_this_deal() -> dict:
         other = seller if role == "buyer" else await db.get(User, buyer_id)
@@ -2018,6 +2121,13 @@ async def _escrow_guide_turn(
         return escrow_walkthrough.start_for_deal(
             side, item=listing.name, other=first or ("the seller" if role == "buyer" else "the buyer"),
             price=listing.price)
+
+    # Stage 2: Kenya Escrow's visual guide takes over this room when the user
+    # chooses Kenya Escrow (or a visual-guide session is already under way).
+    if not data.image_base64 and (data.content or "").strip():
+        visual = await _room_visual_turn(db, data, listing, role, buyer_id, records)
+        if visual is not None:
+            return [], visual
 
     if data.intent == ESCROW_GUIDE_INTENT:
         # Asked again with a walkthrough under way: it carries on from the
@@ -2043,11 +2153,16 @@ async def _escrow_guide_turn(
 async def _guide_offers(db: AsyncSession, content: Optional[str]) -> dict:
     """The chips and link a walkthrough line of Zeno's offered - they are
     not stored - for showing it again: read back with the history, or
-    returned to a retried send. Empty for any other line."""
+    returned to a retried send. Empty for any other line.
+
+    A stored visual-guide reply (Stage 2, Kenya Escrow) also gets its card
+    rebuilt here, without the image: the reply text does not record whether
+    that turn displayed one, and the phone keeps its own cached copy."""
     from api.domains.escrow_directory import catalogue, repository as directory
-    from api.domains.zeno_assistant import escrow_walkthrough
+    from api.domains.zeno_assistant import escrow_walkthrough, visual_guides
     if not escrow_walkthrough.is_walkthrough_line(content or ""):
-        return {}
+        await catalogue.refresh(lambda: directory.load_stored(db))
+        return visual_guides.restored_offers(content or "")
     await catalogue.refresh(lambda: directory.load_stored(db))
     offered = escrow_walkthrough.offers(content or "")
     if not offered:
@@ -3383,6 +3498,7 @@ async def send_message(
             created_at=(guide_line.created_at.isoformat() + "Z") if guide_line.created_at else None,
             suggestions=list(walk.get("suggestions") or []),
             link=walk.get("link"),
+            visual_guide=walk.get("visual_guide"),
         )
 
     # ── Delivery-date extraction (narrow, structured, backend-validated) ────
@@ -4556,8 +4672,10 @@ async def get_history(
             logger.warning("[negotiate] walkthrough chips not restored: %s", exc)
             offered = {}
         if offered:
-            newest.suggestions = offered["suggestions"]
-            newest.link = offered["link"]
+            newest.suggestions = offered.get("suggestions") or []
+            newest.link = offered.get("link")
+            if offered.get("visual_guide") is not None:
+                newest.visual_guide = offered["visual_guide"]
 
     return conditional_json(request, filtered)
 

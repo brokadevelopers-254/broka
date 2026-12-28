@@ -41,6 +41,8 @@ import '../features/safe_payment/payments_shown.dart';
 import '../features/safe_payment/safe_payment.dart' show openEscrowServices, zenoEscrowPrompt;
 import '../features/safe_payment/transaction_preparation.dart' show PreparationServices, openProviderFromLink;
 import '../features/zeno_assistant/domain/zeno_action.dart' show ZenoLink;
+import '../features/zeno_assistant/domain/zeno_visual_guide.dart';
+import '../features/zeno_assistant/presentation/zeno_visual_card.dart';
 import '../features/zeno_assistant/zeno_voice_sound.dart' show zenoVoiceLanguage;
 import '../core/errors/user_facing_error.dart';
 
@@ -51,12 +53,21 @@ import '../core/errors/user_facing_error.dart';
 List<Message> mergeZenoThreads(List<Message> server, List<Message> local) {
   final seen = <String>{};
   final sent = <String>{};
+  final localById = <String, Message>{};
   for (final m in server) {
     if (m.id.isNotEmpty) seen.add(m.id);
     final client = m.clientMsgId;
     if (client != null && client.isNotEmpty) sent.add(client);
   }
-  final out = List<Message>.of(server);
+  for (final m in local) {
+    if (m.id.isNotEmpty) localById[m.id] = m;
+  }
+  // The transcript stores text only: a server copy of a visual-guide reply
+  // carries the rebuilt card without its image. Keep the phone's own cached
+  // card (image and all) when the server has none.
+  final out = <Message>[
+    for (final m in server) localById[m.id] != null ? m.withVisualFrom(localById[m.id]!) : m,
+  ];
   for (final m in local) {
     if (m.id.isNotEmpty && seen.contains(m.id)) continue;
     // The bubble put up as the user sent it never gets the server's id;
@@ -659,6 +670,40 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
       '${(DateTime.now().millisecond * 1000 + _zenoClientSeq++).toRadixString(36)}';
   static int _zenoClientSeq = 0;
 
+  /// Stage 2 visual escrow guidance state for this deal room, from the newest
+  /// visual-guide card in the conversation (provider, stage, transaction
+  /// type) and the images already shown. Null until the room has entered a
+  /// visual guide; the backend also derives this from the transcript.
+  Map<String, dynamic>? get _visualGuideContext {
+    if (_listing == null) return null;
+    ZenoVisualGuide? last;
+    final shown = <String>[];
+    for (final m in _messages) {
+      final g = ZenoVisualGuide.fromJson(m.visualGuide);
+      if (g == null) continue;
+      last = g;
+      final id = g.asset?.id;
+      if (id != null && !shown.contains(id)) shown.add(id);
+    }
+    if (last == null) return null;
+    if (!ZenoEscrowGuideConfig.supportsVisualGuideProviderId(last.providerId)) return null;
+    return {
+      'provider_id': last.providerId,
+      'visual_guide': true,
+      'active': true,
+      'stage': last.stage,
+      if (last.transactionType != null) 'transaction_type': last.transactionType,
+      'shown_asset_ids': shown,
+    };
+  }
+
+  /// The spoken form of a reply: the visual guide's stage header ("Kenya
+  /// Escrow guide · Introduction") is a label for the card, not something
+  /// to read aloud before every answer.
+  static String _spokenReply(String content) => content
+      .replaceFirst(RegExp(r'^[^\n]+? guide ·[^\n]*\n+'), '')
+      .trim();
+
   /// [intent]: the room's own request behind the words - the escrow
   /// sheet's "Ask Zeno" sends its question as escrow_guide (_startEscrowGuide).
   Future<void> _send([String? quickText, List<int>? photo, String? intent]) async {
@@ -697,6 +742,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
           buyerIdForThread: _role == 'seller' ? _buyerId : null,
           clientMsgId: clientId,
           intent: intent,
+          guideContext: photo == null ? _visualGuideContext : null,
         );
       } else {
         final shop = _storeName.isNotEmpty ? _storeName : 'this store';
@@ -719,7 +765,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
         });
         if (reply.isBroker) _sawZeno();
         _scrollDown();
-        if (_ttsEnabled) _speak(reply.content);
+        if (_ttsEnabled) _speak(_spokenReply(reply.content));
       }
       unawaited(_cacheMessages());
       // Zeno's action proposal, if any.
@@ -2090,9 +2136,14 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
         return const Padding(padding: EdgeInsets.only(bottom: 12), child: ZenoTypingBubble());
       }
       final msg = _messages[i];
+      // A visual guide's controls act only on the newest reply, once it has
+      // finished arriving - older cards stay readable but inert.
+      final newest = i == _messages.length - 1;
       return _Bubble(msg: msg, role: _role, myName: _myFirst,
           myPhoto: _myPhoto, counterPhoto: _sellerPhoto, counterName: _counterName,
           stream: _fresh.contains(msg),
+          visualInteractive: newest && !_typing && !_fresh.contains(msg),
+          onVisualAction: (m) => _send(m),
           // Written out: what it offers (_zenoOffers) can go up under it.
           onStreamed: () {
             if (_fresh.remove(msg) && mounted && (msg.suggestions.isNotEmpty || msg.link != null)) {
@@ -2349,9 +2400,16 @@ class _Bubble extends StatelessWidget {
   final bool stream;
   final VoidCallback? onStreamed;
   final VoidCallback? onGrow;
+
+  /// Stage 2 visual escrow guidance: a control chip's message goes through
+  /// the room's normal conversational send path. Interactive only on the
+  /// newest reply while nothing is arriving.
+  final ValueChanged<String>? onVisualAction;
+  final bool visualInteractive;
   const _Bubble({required this.msg, required this.role, required this.myName,
       this.myPhoto, this.counterPhoto, this.counterName = 'User',
-      this.stream = false, this.onStreamed, this.onGrow});
+      this.stream = false, this.onStreamed, this.onGrow,
+      this.onVisualAction, this.visualInteractive = false});
 
   @override
   Widget build(BuildContext context) {
@@ -2447,6 +2505,20 @@ class _Bubble extends StatelessWidget {
             onDone: onStreamed,
             onGrow: onGrow,
           )),
+        if (msg.visualGuide != null)
+          Builder(builder: (_) {
+            final guide = ZenoVisualGuide.fromJson(msg.visualGuide);
+            if (guide == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 6, right: 4),
+              child: ZenoVisualCard(
+                key: ObjectKey(msg.visualGuide),
+                guide: guide,
+                interactive: visualInteractive,
+                onAction: onVisualAction ?? (_) {},
+              ),
+            );
+          }),
         if (formatMessageTime(msg.createdAt).isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(left: 4, top: 3),

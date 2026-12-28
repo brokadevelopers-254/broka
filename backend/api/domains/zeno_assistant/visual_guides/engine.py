@@ -115,6 +115,23 @@ _FEE_TOPIC_QUESTION = re.compile(
 )
 
 _SHOW_IMAGE_WORDS = re.compile(r"\b(show|image|picture|photo|screenshot|illustration|see it|look at)\b", re.I)
+
+# "Take me through Kenya Escrow again" / "Start over": the visual guide
+# restarts at the introduction instead of letting the legacy text
+# walkthrough claim the message just because it names the provider.
+_RESTART_PHRASES = re.compile(
+    r"\b(?:start over|start again|restart|from the (?:beginning|start)|"
+    r"(?:take|walk|guide)\s+me\s+through\b[^.?!]{0,60}\bagain)\b",
+    re.I,
+)
+_REPEAT_PHRASES = re.compile(
+    r"^(?:repeat(?: this step)?|show (?:me )?(?:this|that) (?:step|screen|image|picture) again|"
+    r"show (?:it|this) again|repeat please)$",
+    re.I,
+)
+# A bare provider choice ("Kenya Escrow") after the legacy walkthrough asked
+# which service: it belongs to the visual guide, not the legacy 7-step flow.
+_BARE_KENYA_ESCROW = re.compile(r"^\s*kenya\s+escrow[\s.!,]*$", re.I)
 _SMALL_TALK = re.compile(
     r"^(?:thanks?|thank you|thank you so much|asante|asante sana|ok(?:ay)?|sawa|got it|cool|nice|great|"
     r"perfect|understood|alright|all right)[\s!.😊👍🙏]*$",
@@ -392,19 +409,27 @@ def should_handle(message: str, history: list[dict], guide_context: Any) -> bool
     if not re.search(r"\bkenya\s+escrow\b", text, re.I) or not _is_listed(m):
         return False
 
-    # Leave the legacy text-only walkthrough's own commands to it.
+    # Leave the legacy text-only walkthrough's own commands to it - except a
+    # bare provider choice ("Kenya Escrow") or an explicit restart naming the
+    # provider: those are how a user enters or restarts the visual guide, and
+    # the legacy walkthrough would otherwise swallow them as a text step.
     from api.domains.zeno_assistant import escrow_walkthrough, intents
     if escrow_walkthrough.turn(intents.normalise(text), history) is not None:
-        return False
+        if not (_BARE_KENYA_ESCROW.match(text) or _RESTART_PHRASES.search(text)):
+            return False
     return True
 
 
 def _parse_mode(message: str) -> str:
     t = re.sub(r"\s+", " ", (message or "").strip().lower()).rstrip("!?.").strip()
+    if _RESTART_PHRASES.search(t):
+        return "nav_restart"
+    if _REPEAT_PHRASES.match(t):
+        return "repeat"
     if t in ("back", "go back", "previous", "previous stage", "previous step", "back please", "rudi"):
         return "nav_back"
     if t in ("continue", "next", "next stage", "next step", "go on", "continue please", "endelea",
-             "done - what's next?", "done", "next please"):
+             "done - what's next?", "done - what's next", "done", "next please"):
         return "nav_continue"
     if t in ("i can see this screen", "i can see it", "yes i can see it", "i see this screen",
              "my screen matches", "it matches", "matches the reference", "yes my screen matches",
@@ -659,6 +684,10 @@ def _fallback_reply(m: dict, *, mode: str, asset: Optional[dict], stage: str, tx
         parts.append(f"Back to the previous part of the {name} guide - " + _stage_label(m, stage).lower() + ".")
     elif mode == "nav_continue":
         parts.append(f"On to the next supported stage: {_stage_label(m, stage).lower()}.")
+    elif mode == "nav_restart":
+        parts.append(f"Starting the {name} guide again from the beginning.")
+    elif mode == "repeat":
+        parts.append(f"Here is the {name} reference screen for {_stage_label(m, stage).lower()} again.")
 
     if asset is not None:
         text = asset["fallback_explanation"]
@@ -743,6 +772,15 @@ async def run_turn(
             stage = "provider_intro"
         target_asset = None
         force_no_asset = True
+    elif mode == "nav_restart":
+        idx = 0
+        stage = stage_order[0]
+        target_asset = _stage_asset(m, stage, tx_type)
+    elif mode == "repeat":
+        if stage is None:
+            stage = stage_order[0]
+        idx = stage_order.index(stage)
+        target_asset = _stage_asset(m, stage, tx_type)
     elif mode == "nav_back":
         idx = max(0, idx - 1)
         stage = stage_order[idx]
@@ -992,4 +1030,66 @@ async def run_turn(
         "gap_enforced": gap_enforced,
         "fee_guarded": fee_guarded,
         "needs_type_clarification": clarify_type,
+    }
+
+
+def restored_offers(reply_text: str) -> dict:
+    """Rebuild the visual-guide card for a stored reply, or {} if it is not one.
+
+    The chat transcript stores text only, so a room read back (or opened on
+    another phone) has no structured payload. The reply's header line carries
+    the stage and transaction type; controls and follow-up chips are derived
+    from the manifest exactly as run_turn built them. No image is attached
+    here: the reply text does not record whether that turn displayed one, and
+    guessing would repeat pictures the guide deliberately de-duplicated - the
+    phone that rendered the card keeps it in its own cached copy.
+    """
+    m = _MANIFESTS.get("kenya_escrow")
+    if m is None or not _is_listed(m):
+        return {}
+    mm = _STAGE_LINE.search(reply_text or "")
+    if not mm:
+        return {}
+    stage = _LABEL_TO_STAGE.get(mm.group(1).lower())
+    if stage is None:
+        return {}
+    tx_type = mm.group(2) if mm.group(2) in ("product", "service") else None
+    stage_order = m["stage_order"]
+    idx = stage_order.index(stage)
+    controls: list[dict] = []
+    if idx > 0:
+        controls.append({"id": "back", "label": "Back", "message": "Back"})
+    if idx < len(stage_order) - 1:
+        controls.append({"id": "continue", "label": "Continue", "message": "Continue"})
+    controls += [
+        {"id": "sees_screen", "label": "I can see this screen", "message": "I can see this screen"},
+        {"id": "different_screen", "label": "My screen looks different", "message": "My screen looks different"},
+        {"id": "stuck", "label": "I'm stuck", "message": "I'm stuck"},
+    ]
+    suggestions_by_stage = {
+        "provider_intro": ["What exactly is Kenya Escrow?", "How does escrow protect a buyer?"],
+        "transaction_details": (
+            ["Why does the example use seven days?", "What is the difference between a product and a service?"]
+            if tx_type != "service" else
+            ["What should I write in the description?", "Can I change the duration?"]
+        ),
+        "payment_details": ["Why is the buyer paying more than the seller receives?", "What happens after I press Review & Pay?"],
+    }
+    return {
+        "visual_guide": {
+            "provider_id": m["provider_id"],
+            "provider_name": m["display_name"],
+            "website": m["website"],
+            "stage": stage,
+            "stage_index": idx,
+            "stage_count": len(stage_order),
+            "stage_label": _stage_label(m, stage),
+            "transaction_type": tx_type,
+            "controls": controls,
+            "asset": None,
+            "deal_context_summary": {
+                "has_item": False, "has_amount": False, "role": None, "counterparty_name": None,
+            },
+        },
+        "suggestions": suggestions_by_stage.get(stage, [])[:2],
     }

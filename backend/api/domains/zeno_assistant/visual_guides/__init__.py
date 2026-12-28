@@ -9,6 +9,7 @@ from .engine import (
     canonical_provider_id,
     clean_guide_context,
     manifest_for,
+    restored_offers,
     run_turn,
     should_handle,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "canonical_provider_id",
     "clean_guide_context",
     "manifest_for",
+    "restored_offers",
     "run_turn",
     "should_handle",
 ]
