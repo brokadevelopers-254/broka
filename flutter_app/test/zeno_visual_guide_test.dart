@@ -31,6 +31,8 @@ import 'package:broka/features/safe_payment/safe_payment.dart';
 import 'package:broka/features/zeno_assistant/domain/zeno_visual_guide.dart';
 import 'package:broka/features/zeno_assistant/presentation/zeno_visual_card.dart';
 import 'package:broka/features/zeno_assistant/zeno_voice_sound.dart';
+import 'package:broka/models/listing.dart';
+import 'package:broka/screens/negotiate_screen.dart';
 import 'package:broka/screens/zeno_screen.dart';
 import 'package:broka/services/api_service.dart';
 import 'package:broka/services/zeno_chat_store.dart';
@@ -728,6 +730,101 @@ void main() {
     expect(find.text(wMasked), findsOneWidget);
     expect(find.byKey(const Key('visual-card-warning')), findsOneWidget);
     expect(find.byKey(const Key('visual-card-warning-1')), findsOneWidget);
+  });
+
+  // The deal room (NegotiateScreen) has its own embedded Zeno, and that is
+  // where "Help me pay with escrow" is actually asked from. It used to show
+  // only the text walkthrough: the card, its controls and guide_context were
+  // wired into the standalone Zeno tab alone.
+  testWidgets('14. The deal room renders the visual card and its controls send turns with guide_context',
+      (tester) async {
+    final intro = _turnJson(
+      reply: 'Here is how Kenya Escrow introduces itself.',
+      stage: 'provider_intro',
+      assetId: 'ke_homepage',
+    );
+    final next = _turnJson(
+      reply: 'Check the transaction details.',
+      stage: 'transaction_details',
+      stageIndex: 1,
+      tx: 'product',
+      assetId: 'ke_product_details',
+    );
+    setFakeRoute((uri) {
+      if (uri.host == 'media.broka.co.ke') return null; // image overrides
+      final p = uri.path;
+      if (p == '/negotiate/listing-1/history') {
+        return [
+          {'role': 'buyer', 'content': 'Help me pay with escrow', 'via_ai': true, 'id': 'u1'},
+          {
+            'role': 'broker',
+            'content': intro['reply'],
+            'id': 'g1',
+            'suggestions': intro['suggestions'],
+            'visual_guide': intro['visual_guide'],
+          },
+        ];
+      }
+      if (p == '/negotiate/message') {
+        return {
+          'role': 'broker',
+          'content': next['reply'],
+          'id': 'g2',
+          'suggestions': next['suggestions'],
+          'visual_guide': next['visual_guide'],
+        };
+      }
+      if (p.startsWith('/negotiate/deal-status')) return {'has_deal': false};
+      if (p == '/auth/user/seller-1') return {'id': 'seller-1', 'name': 'Xavier Bravin'};
+      return null;
+    });
+
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      onGenerateRoute: (_) => MaterialPageRoute(
+        settings: RouteSettings(arguments: {
+          'listing': Listing.fromJson({
+            ...fakeListingJson(1),
+            'listing_type': 'fixed',
+            'status': 'active',
+          }),
+          'role': 'buyer',
+        }),
+        builder: (_) => const NegotiateScreen(animateBackground: false),
+      ),
+    ));
+    await pumpBounded(tester, 30);
+
+    expect(find.byType(NegotiateScreen), findsOneWidget);
+    expect(find.byType(ZenoVisualCard), findsOneWidget);
+    expect(find.byKey(const ValueKey('vg-continue')), findsOneWidget);
+    expect(imageCalls, contains(_urls['ke_homepage']),
+        reason: 'the reference screenshot renders inside the deal room');
+
+    await tester.ensureVisible(find.byKey(const ValueKey('vg-continue')).last);
+    await pumpBounded(tester, 5);
+    await tester.tap(find.byKey(const ValueKey('vg-continue')).last);
+    await pumpBounded(tester, 60);
+
+    final sent = fakeRequests.lastWhere((r) => r.uri.path == '/negotiate/message').json as Map;
+    expect(sent['content'], 'Continue', reason: 'the control goes through the room\'s send path');
+    final ctx = sent['guide_context'] as Map;
+    expect(ctx['provider_id'], 'kenya_escrow');
+    expect(ctx['visual_guide'], isTrue);
+    expect(ctx['active'], isTrue);
+    expect(ctx['stage'], 'provider_intro');
+    expect((ctx['shown_asset_ids'] as List).cast<String>(), contains('ke_homepage'));
+
+    // The reply's card takes over: new stage, new screenshot, its own Back.
+    expect(find.byType(ZenoVisualCard), findsWidgets);
+    expect(find.text('Kenya Escrow · Transaction details'), findsOneWidget,
+        reason: 'the newest card is the next stage');
+    expect(find.text('Stage 2 of 3'), findsOneWidget);
+    expect(imageCalls, contains(_urls['ke_product_details']));
+    expect(find.byKey(const ValueKey('vg-back')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

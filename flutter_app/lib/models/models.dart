@@ -101,6 +101,12 @@ class Message {
   final List<String> suggestions;
   final Map<String, dynamic>? link;
 
+  /// Stage 2 provider visual escrow guidance (Kenya Escrow in this pilot) on
+  /// a Zeno reply in the deal room (backend negotiate.py, _escrow_guide_turn):
+  /// the reference image, checkpoints and controls as the server manifest
+  /// sent them. Parsed with ZenoVisualGuide.fromJson when rendered.
+  final Map<String, dynamic>? visualGuide;
+
   const Message({
     required this.role,
     required this.content,
@@ -128,6 +134,7 @@ class Message {
     this.storeOrderId,
     this.suggestions = const [],
     this.link,
+    this.visualGuide,
   });
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
@@ -165,7 +172,45 @@ class Message {
         if (s is String && s.trim().isNotEmpty && s.trim().length <= 60) s.trim(),
     ].take(6).toList(),
     link: (j['link'] as Map?)?.cast<String, dynamic>(),
+    visualGuide: (j['visual_guide'] as Map?)?.cast<String, dynamic>(),
   );
+
+  /// Keeps the locally-cached visual card when the server's copy (read back
+  /// from the transcript, which stores text only) carries none. The image
+  /// lives only in the phone's own cached copy; the rebuilt server card has
+  /// the stage and controls but no picture to repeat.
+  Message withVisualFrom(Message local) {
+    if (visualGuide != null || local.visualGuide == null) return this;
+    return Message(
+      role: role,
+      content: content,
+      dealProbability: dealProbability,
+      viaAi: viaAi,
+      id: id,
+      msgType: msgType,
+      mediaUrl: mediaUrl,
+      durationSecs: durationSecs,
+      callType: callType,
+      createdAt: createdAt,
+      timerOffer: timerOffer,
+      suggestDirectChat: suggestDirectChat,
+      zenoAction: zenoAction,
+      isAgentInitiated: isAgentInitiated,
+      clientMsgId: clientMsgId,
+      editedAt: editedAt,
+      deleted: deleted,
+      replyToMessageId: replyToMessageId,
+      replyPreview: replyPreview,
+      fileName: fileName,
+      fileSize: fileSize,
+      fileMime: fileMime,
+      albumId: albumId,
+      storeOrderId: storeOrderId,
+      suggestions: suggestions.isEmpty ? local.suggestions : suggestions,
+      link: link ?? local.link,
+      visualGuide: local.visualGuide,
+    );
+  }
 
   bool get isBroker => role == 'broker';
   bool get isSeller => role == 'seller';
@@ -197,6 +242,7 @@ class Message {
     if (storeOrderId != null) 'store_order_id': storeOrderId,
     if (suggestions.isNotEmpty) 'suggestions': suggestions,
     if (link != null) 'link': link,
+    if (visualGuide != null) 'visual_guide': visualGuide,
   };
 }
 

@@ -757,3 +757,55 @@ class TestGuestPublicVisualGuideIntegration:
         assert "visual_guide" not in direct
         assert "TumaLock" in direct["reply"]
         assert "media.broka.co.ke/img/escrow_guides" not in json.dumps(direct)
+
+
+@pytest.mark.asyncio
+class TestEnteringAndRestartingTheVisualGuide:
+    """How a user gets into (and restarts) the visual guide after the legacy
+    walkthrough has already asked which provider they use."""
+
+    async def test_bare_provider_choice_after_the_provider_question_opens_the_visual_guide(
+            self, client, monkeypatch):
+        from api.domains.zeno_assistant import escrow_walkthrough, intents
+        headers = await _auth(client)
+        _no_model(monkeypatch)
+        first = escrow_walkthrough.turn(intents.normalise("Help me pay with escrow"), [])
+        history = [{"role": "assistant", "content": first["reply"]}]
+        out = await _say(client, headers, "Kenya Escrow", history=history)
+        vg = out.get("visual_guide")
+        assert vg is not None
+        assert vg["stage"] == "provider_intro"
+        assert vg["asset"]["id"] == "ke_homepage"
+        assert out["reply"].startswith("Kenya Escrow guide · Introduction")
+
+    async def test_take_me_through_kenya_escrow_again_restarts_the_visual_guide(
+            self, client, monkeypatch):
+        headers = await _auth(client)
+        _no_model(monkeypatch)
+        history = [
+            {"role": "assistant", "content": "Step 2 of 7 · Buying with Kenya Escrow\n\nOpen Kenya Escrow yourself."},
+        ]
+        out = await _say(client, headers, "Take me through Kenya escrow again", history=history)
+        vg = out.get("visual_guide")
+        assert vg is not None
+        assert vg["stage"] == "provider_intro"
+        assert vg["asset"]["id"] == "ke_homepage"
+
+    async def test_repeat_this_step_shows_the_same_reference_again_on_request(
+            self, client, monkeypatch):
+        headers = await _auth(client)
+        _no_model(monkeypatch)
+        ctx = _ctx(stage="transaction_details", tx="product", shown=["ke_product_details"])
+        out = await _say(client, headers, "Repeat this step", ctx=ctx)
+        vg = out["visual_guide"]
+        assert vg["stage"] == "transaction_details"
+        assert vg["asset"]["id"] == "ke_product_details"
+
+    async def test_start_over_returns_to_the_introduction(self, client, monkeypatch):
+        headers = await _auth(client)
+        _no_model(monkeypatch)
+        ctx = _ctx(stage="payment_details", shown=["ke_homepage", "ke_product_details", "ke_payment_details"])
+        out = await _say(client, headers, "Start over", ctx=ctx)
+        vg = out["visual_guide"]
+        assert vg["stage"] == "provider_intro"
+        assert vg["asset"]["id"] == "ke_homepage"

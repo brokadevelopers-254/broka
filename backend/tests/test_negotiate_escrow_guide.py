@@ -20,7 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from api.database import (
-    AsyncSessionLocal, Interest, Listing, NegotiationMessage, User, init_db, reset_engine,
+    AsyncSessionLocal, Deal, Interest, Listing, NegotiationMessage, User, init_db, reset_engine,
 )
 from api.domains.zeno_assistant import escrow_walkthrough
 from api.domains.zeno_assistant.fraud_guidance import IMAGE_CAUTION
@@ -70,6 +70,13 @@ async def _deal_room() -> tuple[str, str, str]:
 
 def _first_provider() -> str:
     return escrow_walkthrough._listed()[0]["name"]
+
+
+def _other_provider() -> str:
+    """A listed provider without a visual-guide manifest (Kenya Escrow is the
+    only visual-guide pilot provider): the legacy 7-step text walkthrough
+    still serves these, and Kenya Escrow's screenshots must never appear."""
+    return next(p["name"] for p in escrow_walkthrough._listed() if p["name"] != "Kenya Escrow")
 
 
 def _no_model():
@@ -158,14 +165,14 @@ async def test_a_seller_is_walked_through_getting_paid(client):
     assert out["content"].startswith("Let's get you paid for the iPhone 13 128GB safely")
     assert "Bea pays an independent service" in out["content"]
     assert "Which escrow service will you and the buyer use?" in out["content"]
-    step = await _walk(client, listing_id, seller, "seller", _first_provider(), buyer_id=buyer)
-    assert step["content"].startswith(f"Step 1 of 7 · Selling with {_first_provider()}")
+    step = await _walk(client, listing_id, seller, "seller", _other_provider(), buyer_id=buyer)
+    assert step["content"].startswith(f"Step 1 of 7 · Selling with {_other_provider()}")
 
 
 @pytest.mark.asyncio
 async def test_the_steps_move_on_with_the_chips_and_no_model_is_asked(client):
     listing_id, _, buyer = await _deal_room()
-    name = _first_provider()
+    name = _other_provider()
     await _walk(client, listing_id, buyer, "buyer", "Help me pay with escrow", intent="escrow_guide")
     first = await _walk(client, listing_id, buyer, "buyer", name)
     assert first["content"].startswith(f"Step 1 of 7 · Buying with {name}")
@@ -184,7 +191,7 @@ async def test_the_steps_move_on_with_the_chips_and_no_model_is_asked(client):
 @pytest.mark.asyncio
 async def test_a_room_read_back_shows_the_steps_chips_again(client):
     listing_id, _, buyer = await _deal_room()
-    name = _first_provider()
+    name = _other_provider()
     await _walk(client, listing_id, buyer, "buyer", "Help me pay with escrow", intent="escrow_guide")
     await _walk(client, listing_id, buyer, "buyer", name)
     await _walk(client, listing_id, buyer, "buyer", "next")
@@ -205,7 +212,7 @@ async def test_ok_said_after_zeno_moved_on_is_about_the_deal_not_the_step(client
     walkthrough on."""
     listing_id, _, buyer = await _deal_room()
     await _walk(client, listing_id, buyer, "buyer", "Help me pay with escrow", intent="escrow_guide")
-    await _walk(client, listing_id, buyer, "buyer", _first_provider())
+    await _walk(client, listing_id, buyer, "buyer", _other_provider())
     await _zeno_says(listing_id, buyer, "buyer", "Sam says he can do 40K if you collect today.")
     relay = {"needs_relay": True, "relay_summary": "The buyer agrees to 40K.",
              "is_availability_confirmation": False}
@@ -220,7 +227,7 @@ async def test_ok_said_after_zeno_moved_on_is_about_the_deal_not_the_step(client
 @pytest.mark.asyncio
 async def test_a_question_in_a_step_is_answered_from_its_facts_and_keeps_the_place(client):
     listing_id, _, buyer = await _deal_room()
-    name = _first_provider()
+    name = _other_provider()
     await _walk(client, listing_id, buyer, "buyer", "Help me pay with escrow", intent="escrow_guide")
     await _walk(client, listing_id, buyer, "buyer", name)
     await _walk(client, listing_id, buyer, "buyer", "next")
@@ -249,7 +256,7 @@ async def test_a_question_in_a_step_is_answered_from_its_facts_and_keeps_the_pla
 async def test_a_screenshot_in_a_step_is_checked_and_never_taken_as_proof(client):
     listing_id, _, buyer = await _deal_room()
     await _walk(client, listing_id, buyer, "buyer", "Help me pay with escrow", intent="escrow_guide")
-    await _walk(client, listing_id, buyer, "buyer", _first_provider())
+    await _walk(client, listing_id, buyer, "buyer", _other_provider())
     seen = {}
 
     async def fake_ai(system, messages, image_base64=None, **kw):
@@ -270,7 +277,7 @@ async def test_a_screenshot_in_a_step_is_checked_and_never_taken_as_proof(client
 async def test_a_number_the_model_makes_up_mid_step_is_never_shown(client):
     listing_id, _, buyer = await _deal_room()
     await _walk(client, listing_id, buyer, "buyer", "Help me pay with escrow", intent="escrow_guide")
-    await _walk(client, listing_id, buyer, "buyer", _first_provider())
+    await _walk(client, listing_id, buyer, "buyer", _other_provider())
     quiet = {"needs_relay": False, "relay_summary": "", "is_availability_confirmation": False}
     with patch("api.routers.negotiate._call_ai",
                AsyncMock(return_value="Just pay to paybill 4455667, account 123456.")), \
@@ -283,7 +290,7 @@ async def test_a_number_the_model_makes_up_mid_step_is_never_shown(client):
 @pytest.mark.asyncio
 async def test_asking_again_picks_up_where_it_left_off(client):
     listing_id, _, buyer = await _deal_room()
-    name = _first_provider()
+    name = _other_provider()
     await _walk(client, listing_id, buyer, "buyer", "Help me pay with escrow", intent="escrow_guide")
     await _walk(client, listing_id, buyer, "buyer", name)
     await _walk(client, listing_id, buyer, "buyer", "next")
@@ -296,7 +303,7 @@ async def test_asking_again_picks_up_where_it_left_off(client):
 
 
 def test_a_known_side_is_never_asked_and_never_guessed():
-    name = _first_provider()
+    name = _other_provider()
     started = escrow_walkthrough.turn("walk me through escrow", [], role=escrow_walkthrough.SELLING)
     assert "Which escrow service will you and the buyer use?" in started["reply"]
     straight = escrow_walkthrough.turn(f"walk me through {name.lower()}", [],
@@ -306,3 +313,107 @@ def test_a_known_side_is_never_asked_and_never_guessed():
     over = escrow_walkthrough.turn("start over", [{"role": "assistant", "content": straight["reply"]}],
                                    role=escrow_walkthrough.SELLING)
     assert "are you buying or selling" not in over["reply"].lower()
+
+
+# ── Stage 2: Kenya Escrow's visual guide inside the deal room ────────────────
+
+def _visual_model(monkeypatch, seen=None, reply="Here is what the reference shows."):
+    """Deterministic model for the visual-guide turn; records the prompt."""
+    async def fake(self, **kw):
+        if seen is not None:
+            seen.update(kw)
+        return {"reply": reply, "action": {"type": "NONE"},
+                "visual_asset_id": None, "transaction_type": None}
+    monkeypatch.setattr(
+        "api.domains.ai_broker.service.AIBrokerService.assistant_turn", fake)
+
+
+@pytest.mark.asyncio
+async def test_choosing_kenya_escrow_in_the_deal_room_opens_the_visual_guide(client, monkeypatch):
+    listing_id, _, buyer = await _deal_room()
+    _visual_model(monkeypatch)
+    await _walk(client, listing_id, buyer, "buyer", "Help me pay with escrow", intent="escrow_guide")
+    out = await _walk(client, listing_id, buyer, "buyer", "Kenya Escrow")
+    assert out["content"].startswith("Kenya Escrow guide · Introduction"), out["content"]
+    vg = out["visual_guide"]
+    assert vg["provider_id"] == "kenya_escrow"
+    assert vg["stage"] == "provider_intro"
+    assert vg["asset"]["id"] == "ke_homepage"
+    assert vg["asset"]["url"] == "https://media.broka.co.ke/img/escrow_guides/01-homepage-example.webp"
+    assert any(c["id"] == "continue" for c in vg["controls"])
+    assert any(c["id"] == "stuck" for c in vg["controls"])
+    # Private to the buyer: nothing was relayed to the seller.
+    async with AsyncSessionLocal() as db:
+        relayed = (await db.execute(select(NegotiationMessage).where(
+            NegotiationMessage.listing_id == listing_id,
+            NegotiationMessage.recipient_role == "seller"))).scalars().all()
+    assert relayed == []
+
+
+@pytest.mark.asyncio
+async def test_visual_guide_moves_stages_and_uses_the_deal_context(client, monkeypatch):
+    listing_id, _, buyer = await _deal_room()
+    seen = {}
+    _visual_model(monkeypatch, seen)
+    first = await _walk(client, listing_id, buyer, "buyer", "Kenya Escrow")
+    assert first["visual_guide"]["asset"]["id"] == "ke_homepage"
+    assert "iPhone 13 128GB" in seen.get("visual_guide", ""), "deal item reaches the prompt"
+
+    nxt = await _walk(client, listing_id, buyer, "buyer", "Done - what's next?")
+    vg = nxt["visual_guide"]
+    assert vg["stage"] == "transaction_details"
+    assert vg["transaction_type"] == "product", "the iPhone listing is a product"
+    assert vg["asset"]["id"] == "ke_product_details"
+
+    back = await _walk(client, listing_id, buyer, "buyer", "Back")
+    assert back["visual_guide"]["stage"] == "provider_intro"
+    assert back["visual_guide"]["asset"]["id"] == "ke_homepage"
+
+    again = await _walk(client, listing_id, buyer, "buyer", "Take me through Kenya escrow again")
+    assert again["visual_guide"]["stage"] == "provider_intro"
+    assert again["visual_guide"]["asset"]["id"] == "ke_homepage"
+
+    pay = await _walk(client, listing_id, buyer, "buyer",
+                      "Why is the buyer paying more than the seller receives?")
+    assert pay["visual_guide"]["stage"] == "payment_details"
+    assert pay["visual_guide"]["asset"]["id"] == "ke_payment_details"
+
+
+@pytest.mark.asyncio
+async def test_visual_guide_uses_recorded_agreed_price_when_a_deal_exists(client, monkeypatch):
+    listing_id, seller, buyer = await _deal_room()
+    async with AsyncSessionLocal() as db:
+        db.add(Deal(listing_id=listing_id, seller_id=seller, buyer_id=buyer,
+                    agreed_price=42000, commission=0))
+        await db.commit()
+    seen = {}
+    _visual_model(monkeypatch, seen)
+    await _walk(client, listing_id, buyer, "buyer", "Kenya Escrow")
+    assert "42000" in seen.get("visual_guide", ""), "recorded deal amount reaches the prompt"
+
+
+@pytest.mark.asyncio
+async def test_visual_guide_never_leaks_to_another_provider_in_the_room(client, monkeypatch):
+    listing_id, _, buyer = await _deal_room()
+    _visual_model(monkeypatch)
+    await _walk(client, listing_id, buyer, "buyer", "Kenya Escrow")
+    other = _other_provider()
+    out = await _walk(client, listing_id, buyer, "buyer", f"Walk me through paying with {other}")
+    assert out.get("visual_guide") is None
+    assert out["content"].startswith(f"Step 1 of 7 · Buying with {other}")
+    assert "media.broka.co.ke/img/escrow_guides" not in str(out)
+
+
+@pytest.mark.asyncio
+async def test_room_read_back_restores_the_visual_card_without_repeating_the_image(client, monkeypatch):
+    listing_id, _, buyer = await _deal_room()
+    _visual_model(monkeypatch)
+    await _walk(client, listing_id, buyer, "buyer", "Kenya Escrow")
+    history = (await client.get(f"/negotiate/{listing_id}/history", headers=_auth(buyer))).json()
+    newest = [m for m in history if m["role"] == "broker"][-1]
+    assert newest["content"].startswith("Kenya Escrow guide · Introduction")
+    vg = newest["visual_guide"]
+    assert vg["stage"] == "provider_intro"
+    assert vg["asset"] is None, "the stored text cannot say an image was shown; never repeat blindly"
+    assert any(c["id"] == "continue" for c in vg["controls"])
+    assert newest["suggestions"]

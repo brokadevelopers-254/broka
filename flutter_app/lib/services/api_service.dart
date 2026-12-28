@@ -1241,6 +1241,9 @@ class ApiService {
     // Stable id for the outgoing message: a retry after a lost response
     // returns the stored row instead of writing a duplicate.
     String? clientMsgId,
+    // Stage 2 visual escrow guidance state (provider, stage, transaction
+    // type, shown image ids). Sanitised again by the backend.
+    Map<String, dynamic>? guideContext,
   }) async {
     final response = await http.post(
       Uri.parse('$baseUrl/negotiate/message'),
@@ -1260,6 +1263,7 @@ class ApiService {
         if (intent           != null) 'intent':      intent,
         if (imageBase64      != null) 'image_base64': imageBase64,
         if (clientMsgId      != null) 'client_msg_id': clientMsgId,
+        if (guideContext     != null) 'guide_context': guideContext,
         'language': currentUserLanguage,
       }),
     ).timeout(const Duration(seconds: 60));
