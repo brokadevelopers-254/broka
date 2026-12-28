@@ -190,6 +190,9 @@ class TestTaxonomyMigration:
         tree = (await client.get("/categories/tree")).json()
         by_name = {c["name"]: c for c in tree}
         for name in seed.CANONICAL_CATEGORIES:
+            if name in seed.NOT_POSTABLE_CATEGORIES:
+                assert name not in by_name, f"{name} must not be offered when posting"
+                continue
             got = [s["name"] for s in by_name[name]["subcategories"]]
             assert got[:len(seed.SUBCATEGORIES[name])] == seed.SUBCATEGORIES[name], name
         assert tree[0]["name"] == "Automobiles"

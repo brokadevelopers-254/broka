@@ -103,7 +103,7 @@ class TestOnlineStore:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("category, attributes", [
         ("Land", LAND), ("Automobiles", None), ("Property", None),
-        ("Services", None), ("Other", None), ("land", LAND),
+        ("Services", None), ("land", LAND),
     ])
     async def test_a_trade_it_does_not_sell_is_refused(self, client, category, attributes):
         h = await _owner()

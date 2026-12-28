@@ -117,12 +117,6 @@ class CategorySearch {
     'Bedding & Curtains': ['curtain', 'duvet', 'bedsheet', 'blanket', 'pillow'],
     'Lighting': ['bulb', 'lamp', 'chandelier'],
     'Office Furniture': ['office chair', 'office desk'],
-    // Food and food stuffs
-    'Packaged Foods & Groceries': ['flour', 'unga', 'sugar', 'groceries'],
-    'Bakery & Snacks': ['cake', 'bread', 'snacks', 'crisps', 'cookies'],
-    'Meat & Fish': ['meat', 'nyama', 'samaki', 'beef'],
-    'Spices, Oils & Condiments': ['spices', 'salt', 'cooking oil', 'masala'],
-    'Ready Meals & Catering': ['catering', 'meals', 'food delivery'],
     // Construction
     'Building Materials': ['cement', 'sand', 'ballast', 'bricks', 'blocks', 'stones', 'timber'],
     'Roofing Materials': ['mabati', 'iron sheets', 'roofing'],

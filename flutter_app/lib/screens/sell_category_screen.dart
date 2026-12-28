@@ -14,7 +14,9 @@
 // Sellers found a category opening in place, with its types pushed into
 // the same long list, hard to read. Tapping a type moves on to Details;
 // Back from the types returns to the categories. A search still finds a
-// type directly, and "Other", which has no types, moves on as it is tapped.
+// type directly. "Other" is not offered here - it is a catch-all for legacy
+// listings, not a category a seller should post into - so the tree is
+// filtered to real categories as it loads.
 //
 // Each category and type carries the picture buyers browse it by
 // (2026-10-08): Home's category cards and the types' own screens use the
@@ -77,7 +79,11 @@ class _SellCategoryScreenState extends State<SellCategoryScreen> {
     if (!mounted) return;
     result.fold(
       onSuccess: (tree) => setState(() {
-        _tree = tree;
+        // "Other" is a catch-all for legacy listings, not a choice when
+        // posting: leave it out even if the server ever returns it.
+        _tree = tree
+            .where((node) => node.category.name.trim().toLowerCase() != 'other')
+            .toList(growable: false);
         _loading = false;
       }),
       onFailure: (_, __) => setState(() {
@@ -97,7 +103,7 @@ class _SellCategoryScreenState extends State<SellCategoryScreen> {
   }
 
   /// A category tapped: its types, on their own screen - or, for one with
-  /// none ("Other"), straight on.
+  /// none, straight on.
   Future<void> _open(CategoryNode node) async {
     if (node.subcategories.isEmpty) {
       _pickAndGo(node, null);

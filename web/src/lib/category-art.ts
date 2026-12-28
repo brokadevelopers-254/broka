@@ -9,7 +9,6 @@ const TOP_LEVEL: Record<string, string> = {
   "fashion": "fashion.webp",
   "agriculture": "agriculture.webp",
   "home & furniture": "home-and-furniture.webp",
-  "food and food stuffs": "food-and-beverages.webp",
   "construction": "construction.webp",
   "beauty & personal care": "beauty-and-personal-care.webp",
   "health & medical": "health-and-medical.webp",
@@ -118,13 +117,6 @@ const SUBCATEGORIES: Record<string, Record<string, string>> = {
     "office furniture": "home-and-furniture/office-furniture.webp",
     "outdoor & garden": "home-and-furniture/outdoor-garden.webp",
     "storage & organization": "home-and-furniture/storage-organization.webp"
-  },
-  "food and food stuffs": {
-    "packaged foods & groceries": "food-and-beverages/packaged-foods-groceries.webp",
-    "bakery & snacks": "food-and-beverages/bakery-snacks.webp",
-    "meat & fish": "food-and-beverages/meat-fish.webp",
-    "spices, oils & condiments": "food-and-beverages/spices-oils-condiments.webp",
-    "ready meals & catering": "food-and-beverages/ready-meals-catering.webp"
   },
   "construction": {
     "building materials": "construction/materials.webp",
@@ -265,7 +257,6 @@ const HERO_ART: Record<string, string> = {
   "fashion": "fashion.webp",
   "agriculture": "agriculture.webp",
   "home & furniture": "home-and-furniture.webp",
-  "food and food stuffs": "food-and-beverages.webp",
   "construction": "construction.webp",
   "beauty & personal care": "beauty-and-personal-care.webp",
   "health & medical": "health-and-medical.webp",

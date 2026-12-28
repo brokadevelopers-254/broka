@@ -301,7 +301,6 @@ class SellWizardData {
   /// lower-cased old name.
   static const Map<String, String> _renamedCategories = <String, String>{
     'vehicles': 'Automobiles',
-    'food & beverages': 'Food and food stuffs',
   };
 
   static String _currentCategoryName(String name) =>

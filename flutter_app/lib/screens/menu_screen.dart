@@ -431,7 +431,7 @@ class _MenuScreenState extends State<MenuScreen> {
       ]),
       const SizedBox(height: 24),
       const Center(
-        child: Text('BROKA v2.4.1',
+        child: Text('BROKA v2.5.0',
             style: TextStyle(color: BrokaColors.textMid, fontSize: 11.5)),
       ),
     ];

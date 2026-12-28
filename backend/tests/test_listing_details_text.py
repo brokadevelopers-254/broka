@@ -100,7 +100,7 @@ class TestPosted:
     @pytest.mark.asyncio
     async def test_nothing_to_say_stays_empty(self, client):
         r = await client.post("/listings/", headers=await _headers(), json={
-            "name": "Mystery box", "category": "Other", "price": 500,
+            "name": "Mystery box", "category": "Electronics", "price": 500,
             "lat": -1.28, "lng": 36.82, "description": ""})
         assert r.status_code == 201, r.text
         assert r.json()["description"] == ""

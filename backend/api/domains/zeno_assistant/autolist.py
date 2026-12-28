@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 # Kinds of item whose condition isn't a question - the sell wizard's
 # Details step asks none for them either.
-NO_CONDITION = {"land", "property", "services", "food and food stuffs"}
+NO_CONDITION = {"land", "property", "services"}
 
 _ATTR_VALUE_MAX = 60
 _MAX_ATTRIBUTES = 12
@@ -80,7 +80,12 @@ class Taxonomy:
     @classmethod
     async def load(cls, db: AsyncSession) -> "Taxonomy":
         from api.domains.buy_agent.conversation import _taxonomy
-        return cls(*await _taxonomy(db))
+        from api.domains.categories.seed import NOT_POSTABLE_CATEGORIES
+        names, subs, top_by_name, children_by_cat = await _taxonomy(db)
+        # "Other" is not offered when posting a listing, so Zeno must not
+        # file a listing there either.
+        names = [n for n in names if n not in NOT_POSTABLE_CATEGORIES]
+        return cls(names, subs, top_by_name, children_by_cat)
 
     def prompt(self) -> str:
         return "\n".join(

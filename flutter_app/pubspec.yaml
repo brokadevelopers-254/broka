@@ -1,7 +1,7 @@
 name: broka
 description: AI-powered marketplace - secure, fair, transparent transactions.
 publish_to: none
-version: 2.4.1+4
+version: 2.5.0+5
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -112,7 +112,6 @@ flutter:
     - assets/category_art/construction/
     - assets/category_art/electronics/
     - assets/category_art/fashion/
-    - assets/category_art/food-and-beverages/
     - assets/category_art/gaming/
     - assets/category_art/health-and-medical/
     - assets/category_art/home-and-furniture/
