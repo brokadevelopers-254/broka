@@ -149,6 +149,28 @@ void main() {
       expect(calls, 3);
       expect(offline.data.single.name, 'Phones');
     });
+
+    test('never serves a retired category from an older server or cache', () async {
+      final repo = CategoriesRepository(client: ApiClient(client: MockClient((req) async {
+        if (req.url.path.endsWith('/tree')) {
+          return _json([
+            {'id': 'food', 'name': 'Food and food stuffs', 'icon': null, 'parent_id': null,
+             'subcategories': []},
+            {'id': 'elec', 'name': 'Electronics', 'icon': null, 'parent_id': null,
+             'subcategories': []},
+          ]);
+        }
+        return _json([
+          {'id': 'food', 'name': 'Food and food stuffs', 'icon': null, 'parent_id': null},
+          {'id': 'elec', 'name': 'Electronics', 'icon': null, 'parent_id': null},
+        ]);
+      })));
+
+      final top = await repo.getTopLevel(forceRefresh: true);
+      expect(top.data.map((c) => c.name), ['Electronics']);
+      final tree = await repo.getTree();
+      expect(tree.data.map((n) => n.category.name), ['Electronics']);
+    });
   });
 
   test('a saved feed keeps its result count', () async {

@@ -6,6 +6,17 @@ import '../../domain/models/category.dart';
 import '../../../../core/errors/user_facing_error.dart';
 
 class CategoriesRepository {
+  /// Categories retired on the server, matched case-insensitively. An
+  /// older backend build (or a cached copy from before the deploy) still
+  /// returns them; the app must never show a category that was removed.
+  static const Set<String> retiredCategories = {
+    'food and food stuffs',
+    'food & beverages',
+  };
+
+  static List<T> _withoutRetired<T>(List<T> items, String Function(T) nameOf) =>
+      items.where((item) => !retiredCategories.contains(nameOf(item).trim().toLowerCase())).toList();
+
   final ApiClient _client;
   CategoriesRepository({ApiClient? client}) : _client = client ?? apiClient;
 
@@ -21,7 +32,8 @@ class CategoriesRepository {
     List<Category>? parse(Object? data) {
       if (data is! List) return null;
       try {
-        return data.map((e) => Category.fromJson(e as Map<String, dynamic>)).toList();
+        final list = data.map((e) => Category.fromJson(e as Map<String, dynamic>)).toList();
+        return _withoutRetired(list, (c) => c.name);
       } catch (_) {
         return null;
       }
@@ -33,7 +45,8 @@ class CategoriesRepository {
     }
     try {
       final res = await cache.fetch(key, () => _client.get('/categories'));
-      return Success((res as List).map((e) => Category.fromJson(e)).toList());
+      return Success(_withoutRetired(
+          (res as List).map((e) => Category.fromJson(e)).toList(), (c) => c.name));
     } on ApiException catch (e) {
       final cached = parse(saved?.data);
       if (cached != null && cached.isNotEmpty) return Success(cached);
@@ -50,9 +63,11 @@ class CategoriesRepository {
   Future<Result<List<CategoryNode>>> getTree() async {
     try {
       final res = await _client.get('/categories/tree');
-      return Success((res as List)
-          .map((e) => CategoryNode.fromJson(e as Map<String, dynamic>))
-          .toList());
+      return Success(_withoutRetired(
+          (res as List)
+              .map((e) => CategoryNode.fromJson(e as Map<String, dynamic>))
+              .toList(),
+          (n) => n.category.name));
     } on ApiException catch (e) {
       return Failure(sanitizeErrorText(e.message), statusCode: e.statusCode);
     } catch (e) {
