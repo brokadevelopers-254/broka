@@ -39,7 +39,6 @@ class StoreHeroBanners {
     'fashion': 'fashion.webp',
     'agriculture': 'agriculture.webp',
     'home & furniture': 'home-and-furniture.webp',
-    'food and food stuffs': 'food-and-beverages.webp',
     'construction': 'construction.webp',
     'beauty & personal care': 'beauty-and-personal-care.webp',
     'health & medical': 'health-and-medical.webp',

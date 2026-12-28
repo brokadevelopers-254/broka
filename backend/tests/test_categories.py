@@ -138,6 +138,7 @@ class TestSeedCategories:
         names = [c["name"] for c in (await client.get("/categories")).json()]
         for expected in ("Automobiles", "Land", "Electronics", "Agriculture", "Other"):
             assert expected in names
+        assert "Food and food stuffs" not in names
 
     @pytest.mark.asyncio
     async def test_canonical_subcategories_and_filters_present(self, client):
@@ -183,6 +184,7 @@ class TestSeedCategories:
         after = len((await client.get("/categories")).json())
         assert result == {
             "categories_created": 0,
+            "categories_retired": 0,
             "subcategories_created": 0,
             "subcategories_retired": 0,
             "filters_created": 0,
@@ -195,113 +197,120 @@ class TestSeedCategories:
         assert before == after
 
     @pytest.mark.asyncio
-    async def test_retired_beverages_subcategory_goes_and_its_listings_stay(
-            self, client, seller_token):
-        # A database seeded before "Beverages" was retired still holds the
-        # row, and the seed only ever adds - so without Pass 2b it would keep
-        # being returned under Food and food stuffs forever. Retiring it must
-        # delete the row and its filter fields, and leave a listing filed
-        # under it in the category (with no type) rather than losing the
-        # listing along with the type.
-        top = {c["name"]: c["id"] for c in (await client.get("/categories")).json()}
-        food_id = top["Food and food stuffs"]
+    async def test_other_is_kept_for_legacy_but_not_offered_for_posting(self, client):
+        # "Other" stays in the taxonomy (Home, stores, legacy listings) but
+        # the sell wizard's tree leaves it out, so a seller cannot pick it.
+        names = [c["name"] for c in (await client.get("/categories")).json()]
+        assert "Other" in names
+        tree = [c["name"] for c in (await client.get("/categories/tree")).json()]
+        assert "Other" not in tree
+        assert "Food and food stuffs" not in tree
 
-        created = await client.post("/listings/", json={
-            "description": "Fresh stock delivered weekly, sold by the crate.",
-            "name": "Maize flour, 2kg",
-            "category": "Food and food stuffs", "price": 220,
-            "lat": -1.286, "lng": 36.817,
-        }, headers={"Authorization": f"Bearer {seller_token}"})
-        assert created.status_code == 201, created.text
-        listing_id = created.json()["id"]
+    @pytest.mark.asyncio
+    async def test_posting_food_or_other_is_refused(self, client, seller_token):
+        headers = {"Authorization": f"Bearer {seller_token}"}
+        for category in ("Food and food stuffs", "Food & Beverages", "Other"):
+            r = await client.post("/listings/", headers=headers, json={
+                "name": "Something for sale",
+                "description": "A real item, described properly for buyers.",
+                "category": category, "price": 500,
+                "lat": -1.286, "lng": 36.817,
+            })
+            assert r.status_code == 422, (category, r.text)
 
+    @pytest.mark.asyncio
+    async def test_retired_food_category_is_deleted_and_its_data_moves(self,
+            client, seller_token):
+        # A database seeded before "Food and food stuffs" was retired still
+        # holds the row, its subcategory and filters. Retiring must delete
+        # them, clear every FK that points at them (Postgres enforces them),
+        # and move listings, stores and buy-agent requests to "Other" rather
+        # than losing the listings along with the category.
         from api.database import (
             BuyAgentRequest, CategoryFilter, Listing, UserSpecialization,
         )
         from api.domains.categories.seed import seed_categories
+        from api.models.store import Store, StoreCategoryLink
         from sqlalchemy import func as _func, select
 
         async with AsyncSessionLocal() as db:
-            # Exactly the row an earlier start of this deployment created.
-            db.add(Category(id="cat-food-beverages", name="Beverages",
-                            icon=None, parent_id=food_id))
+            db.add(Category(id="cat-food-retired", name="Food and food stuffs",
+                            icon=None, parent_id=None))
+            db.add(Category(id="cat-food-retired-groceries",
+                            name="Packaged Foods & Groceries", icon=None,
+                            parent_id="cat-food-retired"))
             db.add(CategoryFilter(
-                id="filt-beverages", category_id="cat-food-beverages",
-                field_name="type", field_type="select",
-                options='["Soft Drinks", "Juice"]',
+                id="filt-food-retired", category_id="cat-food-retired-groceries",
+                field_name="brand", field_type="text",
             ))
             await db.commit()
+
+        headers = {"Authorization": f"Bearer {seller_token}"}
+        created = await client.post("/listings/", headers=headers, json={
+            "description": "A well kept item, sold because I upgraded.",
+            "name": "Bag of maize flour",
+            "category": "Agriculture", "price": 220,
+            "lat": -1.286, "lng": 36.817,
+        })
+        assert created.status_code == 201, created.text
+        listing_id = created.json()["id"]
+
+        async with AsyncSessionLocal() as db:
             listing = (await db.execute(
                 select(Listing).where(Listing.id == listing_id))).scalar_one()
-            listing.subcategory_id = "cat-food-beverages"
+            listing.category = "Food and food stuffs"
+            listing.subcategory_id = "cat-food-retired-groceries"
             seller_id = listing.seller_id
             await db.commit()
-            # Every other table that can point at a category, the way real
-            # data does - Postgres enforces these foreign keys, so retiring
-            # must clear or remove each one or the delete is rejected there
-            # while passing unnoticed on SQLite.
             db.add(BuyAgentRequest(
-                id="buy-beverages", buyer_id=seller_id,
+                id="buy-food-retired", buyer_id=seller_id,
                 category="Food and food stuffs",
-                subcategory_id="cat-food-beverages", max_price=500,
+                subcategory_id="cat-food-retired-groceries", max_price=500,
             ))
             db.add(UserSpecialization(
-                id="spec-beverages", user_id=seller_id,
-                category_id="cat-food-beverages", listing_count=1,
+                id="spec-food-retired", user_id=seller_id,
+                category_id="cat-food-retired-groceries", listing_count=1,
+            ))
+            db.add(Store(id="store-food-retired", owner_id=seller_id,
+                         name="Mama Mboga", slug="mama-mboga-retired",
+                         category="Food and food stuffs"))
+            db.add(StoreCategoryLink(
+                id="link-food-retired", store_id="store-food-retired",
+                category="Food and food stuffs",
             ))
             await db.commit()
 
         result = await seed_categories()
-        assert result["subcategories_retired"] == 1
+        assert result["categories_retired"] == 1
 
-        subs = {c["name"]: c["id"] for c in
-                (await client.get(f"/categories/{food_id}/subcategories")).json()}
-        assert "Beverages" not in subs
-        assert "Packaged Foods & Groceries" in subs
+        names = [c["name"] for c in (await client.get("/categories")).json()]
+        assert "Food and food stuffs" not in names
 
         async with AsyncSessionLocal() as db:
             assert (await db.execute(select(_func.count()).select_from(Category).where(
-                Category.name == "Beverages",
-                Category.parent_id == food_id))).scalar_one() == 0
+                Category.name.in_(["Food and food stuffs", "Packaged Foods & Groceries"]),
+            ))).scalar_one() == 0
             assert (await db.execute(select(_func.count()).select_from(CategoryFilter).where(
-                CategoryFilter.category_id == "cat-food-beverages"))).scalar_one() == 0
+                CategoryFilter.id == "filt-food-retired"))).scalar_one() == 0
             listing = (await db.execute(
                 select(Listing).where(Listing.id == listing_id))).scalar_one()
             assert listing.subcategory_id is None
-            assert listing.category == "Food and food stuffs"
+            assert listing.category == "Other"
             buy = (await db.execute(
-                select(BuyAgentRequest).where(BuyAgentRequest.id == "buy-beverages")
+                select(BuyAgentRequest).where(BuyAgentRequest.id == "buy-food-retired")
             )).scalar_one()
             assert buy.subcategory_id is None
+            assert buy.category == "Other"
             assert (await db.execute(select(_func.count()).select_from(
                 UserSpecialization).where(
-                UserSpecialization.id == "spec-beverages"))).scalar_one() == 0
-
-    @pytest.mark.asyncio
-    async def test_retired_subcategory_with_children_is_left_alone(
-            self, client):
-        # RETIRED_SUBCATEGORIES is leaf types only: if a retired name ever
-        # gains children, deleting it would orphan them under a parent
-        # that vanished (and Postgres would reject it), so the seed must
-        # skip it instead.
-        from api.domains.categories.seed import seed_categories
-        from sqlalchemy import select
-
-        top = {c["name"]: c["id"] for c in (await client.get("/categories")).json()}
-        food_id = top["Food and food stuffs"]
-        async with AsyncSessionLocal() as db:
-            db.add(Category(id="cat-food-beverages-parent", name="Beverages",
-                            icon=None, parent_id=food_id))
-            db.add(Category(id="cat-food-beverages-child", name="Soft Drinks",
-                            icon=None, parent_id="cat-food-beverages-parent"))
-            await db.commit()
-
-        result = await seed_categories()
-        assert result["subcategories_retired"] == 0
-        async with AsyncSessionLocal() as db:
-            row = (await db.execute(select(Category).where(
-                Category.id == "cat-food-beverages-parent"))).scalar_one()
-            assert row.name == "Beverages"
+                UserSpecialization.id == "spec-food-retired"))).scalar_one() == 0
+            store = (await db.execute(
+                select(Store).where(Store.id == "store-food-retired"))).scalar_one()
+            assert store.category == "Other"
+            link = (await db.execute(
+                select(StoreCategoryLink).where(
+                    StoreCategoryLink.id == "link-food-retired"))).scalar_one()
+            assert link.category == "Other"
 
 
 @pytest_asyncio.fixture(scope="module")

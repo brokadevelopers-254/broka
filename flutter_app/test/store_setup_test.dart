@@ -316,11 +316,11 @@ void main() {
 
   group('Store categories', () {
     test('signup business categories map onto BROKA categories', () {
-      expect(StoreCategories.all, hasLength(21));
+      expect(StoreCategories.all, hasLength(20));
       expect(StoreCategories.fromAny('electronics'), 'Electronics');
       expect(StoreCategories.fromAny('Automotive'), 'Automobiles');
       expect(StoreCategories.fromAny('Vehicles'), 'Automobiles');
-      expect(StoreCategories.fromAny('Food & Beverages'), 'Food and food stuffs');
+      expect(StoreCategories.fromAny('Food & Beverages'), 'Other');
       expect(StoreCategories.fromAny('Clothing & Fashion'), 'Fashion');
       expect(StoreCategories.fromAny('Wholesale'), 'Business & Industrial');
       expect(StoreCategories.fromAny('Supermarket'), 'Other');

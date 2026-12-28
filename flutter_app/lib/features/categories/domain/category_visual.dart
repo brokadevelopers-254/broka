@@ -87,7 +87,7 @@ class CategoryVisual {
 class CategoryVisuals {
   const CategoryVisuals._();
 
-  /// The twenty-one top-level categories, in the backend's own seed order
+  /// The twenty top-level categories, in the backend's own seed order
   /// (which is also the order GET /categories returns them in).
   static const List<CategoryVisual> canonical = <CategoryVisual>[
     // Was "Vehicles" until the 2026-09-25 listing overhaul (see _aliases).
@@ -146,14 +146,6 @@ class CategoryVisuals {
       icon: Icons.chair_rounded,
       gradient: [BrokaColors.zoneAmber, BrokaColors.gold],
       assetPath: 'assets/category_art/home-and-furniture.webp',
-    ),
-    CategoryVisual(
-      categoryName: 'Food and food stuffs',
-      zoneTitle: 'Kitchen',
-      emoji: '🍽️',
-      icon: Icons.restaurant_rounded,
-      gradient: [BrokaColors.zoneOrange, BrokaColors.zoneAmber],
-      assetPath: 'assets/category_art/food-and-beverages.webp',
     ),
     CategoryVisual(
       categoryName: 'Construction',
@@ -280,8 +272,6 @@ class CategoryVisuals {
   static const Map<String, String> _aliases = <String, String>{
     // Renamed in place on 2026-09-25; drafts and older listings still say it.
     'vehicles': 'Automobiles',
-    // Renamed in place on 2026-12-17; drafts and older listings still say it.
-    'food & beverages': 'Food and food stuffs',
     'cars': 'Automobiles',
     'phones': 'Electronics',
     'computers': 'Electronics',
@@ -292,7 +282,6 @@ class CategoryVisuals {
     'mtumba': 'Fashion',
     'livestock': 'Agriculture',
     'farm equipment': 'Agriculture',
-    'food': 'Food and food stuffs',
     'beauty': 'Beauty & Personal Care',
     'health': 'Health & Medical',
     'baby': 'Baby & Kids',

@@ -247,7 +247,6 @@ class _SellDescriptionScreenState extends State<SellDescriptionScreen> {
       case 'Land':
         return ['Title deed: ', 'Distance from the main road: ', 'Water and power: ', 'Neighbourhood: '];
       case 'Agriculture':
-      case 'Food and food stuffs':
         return ['Harvested / made: ', 'Quality: ', 'Minimum order: ', 'Packaging: '];
       case 'Automobiles':
         return ['Mileage and service history: ', 'Known issues: ', 'Logbook: ', 'Why selling: '];

@@ -662,8 +662,8 @@ class AuthService:
         biz = {}
         if resolved_seller_tier == SellerTier.long_term:
             b_name = (business_name or "").strip()
-            # A category renamed since the app was built ("Food & Beverages")
-            # is stored under its current name.
+            # A category renamed since the app was built ("Vehicles") is
+            # stored under its current name.
             from api.domains.categories.seed import canonical_category_name
             b_cat = canonical_category_name((business_category or "").strip())
             b_loc = (business_location or "").strip()

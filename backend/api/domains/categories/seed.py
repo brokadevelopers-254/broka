@@ -32,20 +32,25 @@ from api.database import AsyncSessionLocal, Category, CategoryFilter
 
 # Canonical top-level taxonomy (Design Journal Volume 6 / spec §2), in the
 # order sellers see it: GET /categories returns this order (see service.py),
-# so the sell wizard's category list leads with what Kenyans sell most and
-# ends on the catch-all "Other". Home re-cuts this into a browsing order of
-# its own (flutter_app/lib/screens/home_screen.dart, _popularCategoryOrder);
-# the taxonomy itself is unchanged.
+# so the sell wizard's category list leads with what Kenyans sell most.
+# Home re-cuts this into a browsing order of its own
+# (flutter_app/lib/screens/home_screen.dart, _popularCategoryOrder); the
+# taxonomy itself is unchanged.
 #
 # 2026-09-25 listing overhaul: "Vehicles" is now "Automobiles" (renamed in
-# place - see RENAMED_CATEGORIES), and Land, Food & Beverages, Health &
-# Medical, Baby & Kids and Arts & Crafts are new. Land used to be a
-# Property subcategory; a plot is what a large share of Kenyan sellers
-# list, and it needs its own required details (its size), so it is a
-# category of its own now (see MOVED_SUBCATEGORIES).
+# place - see RENAMED_CATEGORIES), and Land, Health & Medical, Baby & Kids
+# and Arts & Crafts are new. Land used to be a Property subcategory; a
+# plot is what a large share of Kenyan sellers list, and it needs its own
+# required details (its size), so it is a category of its own now (see
+# MOVED_SUBCATEGORIES).
+#
+# 2026-12-28: "Food and food stuffs" is retired from the marketplace
+# entirely (see RETIRED_CATEGORIES). "Other" remains the catch-all in the
+# taxonomy (Home, stores, legacy listings) but is not offered when posting
+# a listing (see categories/service.py tree()).
 CANONICAL_CATEGORIES = [
     "Automobiles", "Property", "Land", "Electronics", "Fashion", "Agriculture",
-    "Home & Furniture", "Food and food stuffs", "Construction",
+    "Home & Furniture", "Construction",
     "Beauty & Personal Care", "Health & Medical", "Baby & Kids", "Gaming",
     "Sports & Fitness", "Books & Education", "Music & Instruments",
     "Arts & Crafts", "Business & Industrial", "Pets & Animals", "Services",
@@ -57,12 +62,32 @@ CANONICAL_CATEGORIES = [
 # at it. The seed is otherwise skip-if-exists by name, so without this a
 # new name would create a second, empty category next to the old one.
 #
-# "Food & Beverages" (2026-12-17): the category is food and foodstuffs only,
-# so it is named for that. Its "Beverages" type is retired below.
 RENAMED_CATEGORIES: dict[str, str] = {
     "Vehicles": "Automobiles",
-    "Food & Beverages": "Food and food stuffs",
 }
+
+# Top-level categories retired from the taxonomy for good, by name (any
+# case). Taking a name out of CANONICAL_CATEGORIES stops a FRESH database
+# creating it; every database seeded before that keeps the row and the API
+# would go on returning a category no seller should pick. Retiring deletes
+# the row, its subcategories and filter fields, clears every reference to
+# it, and moves listings/stores still filed under it to "Other" - see
+# _retire_top_level_categories and _sync_stored_category_names.
+#
+# "Food and food stuffs" (2026-12-28): removed from the marketplace
+# entirely. "Food & Beverages" is listed too because a database seeded
+# before its 2026-12-17 rename may still carry that name.
+RETIRED_CATEGORIES: set[str] = {
+    "Food and food stuffs",
+    "Food & Beverages",
+}
+
+# Categories that stay in the taxonomy (Home, stores, old listings) but are
+# not offered when posting a listing. "Other" is the catch-all the app falls
+# back to for unknown/legacy text; a seller posting today must pick a real
+# category, so the sell wizard's tree leaves it out and listings/validation
+# refuses it.
+NOT_POSTABLE_CATEGORIES: set[str] = {"Other"}
 
 # Subcategories renamed in place, keyed by (parent's current name, old
 # name). Same reason as above.
@@ -94,15 +119,7 @@ RETIRED_SUBCATEGORY_FILTERS: dict[tuple[str, str], tuple[str, ...]] = {
 # under it (the listing keeps its category) - see seed_categories Pass 2b.
 # Leaf types only: a row with children is left alone rather than orphaning
 # them under a parent that vanished.
-#
-# "Beverages" (2026-10-28): Food and food stuffs (then "Food & Beverages")
-# lists food and foodstuffs only. A drinks aisle is a business of its own,
-# and offering it here put a type in the category that its own name no
-# longer describes. The key uses the category's current name: Pass 0 renames
-# the row before this pass looks it up.
-RETIRED_SUBCATEGORIES: set[tuple[str, str]] = {
-    ("Food and food stuffs", "Beverages"),
-}
+RETIRED_SUBCATEGORIES: set[tuple[str, str]] = set()
 
 # Subcategories per top-level category (spec §3), in display order - the
 # most common first (service.py returns them in this order). "Other" is
@@ -149,10 +166,6 @@ SUBCATEGORIES: dict[str, list[str]] = {
         "Kitchenware & Cookware", "Appliances", "Home Décor",
         "Bedding & Curtains", "Lighting", "Office Furniture", "Outdoor & Garden",
         "Storage & Organization",
-    ],
-    "Food and food stuffs": [
-        "Packaged Foods & Groceries", "Bakery & Snacks",
-        "Meat & Fish", "Spices, Oils & Condiments", "Ready Meals & Catering",
     ],
     "Construction": [
         "Building Materials", "Roofing Materials", "Steel & Metal Works",
@@ -310,10 +323,6 @@ CATEGORY_FILTERS: dict[str, list[tuple[str, str, list[str] | None]]] = {
     ],
     "Services": [
         ("service_type", "text", None),
-    ],
-    "Food and food stuffs": [
-        ("brand", "text", None),
-        ("packaging", "select", ["Single", "Pack", "Carton", "Bulk"]),
     ],
     "Health & Medical": [
         ("brand", "text", None),
@@ -785,10 +794,6 @@ SUBCATEGORY_FILTERS: dict[tuple[str, str], list[tuple[str, str, list[str] | None
     ("Home & Furniture", "Bedding & Curtains"): [("type", "text", None), ("size", "text", None)],
     ("Home & Furniture", "Lighting"): [("type", "text", None)],
 
-    ("Food and food stuffs", "Packaged Foods & Groceries"): [("brand", "text", None)],
-    ("Food and food stuffs", "Meat & Fish"): [
-        ("type", "select", ["Beef", "Goat", "Chicken", "Pork", "Fish", "Other"]),
-    ],
 
     ("Construction", "Roofing Materials"): [
         ("material", "select", ["Iron Sheets", "Tiles", "Stone Coated", "Other"]),
@@ -1073,6 +1078,7 @@ async def seed_categories() -> dict:
     """
     counts = {
         "categories_created": 0,
+        "categories_retired": 0,
         "subcategories_created": 0,
         "subcategories_retired": 0,
         "filters_created": 0,
@@ -1103,6 +1109,13 @@ async def seed_categories() -> dict:
             if old_row is not None and await _child(db, parent.id, new_name) is None:
                 old_row.name = new_name
                 counts["categories_renamed"] += 1
+        await db.commit()
+
+        # ── Pass 0b: retired top-level categories ────────────────────────
+        # Runs before Pass 1 so the deleted rows are not looked up by name
+        # anywhere later, and before Pass 2 so their subcategories are
+        # gone before subcategory seeding/retirement looks for them.
+        counts["categories_retired"] = await _retire_top_level_categories(db)
         await db.commit()
 
         # ── Pass 1: top-level categories ──────────────────────────────────
@@ -1321,6 +1334,62 @@ async def seed_categories() -> dict:
     return counts
 
 
+async def _retire_top_level_categories(db) -> int:
+    """Delete the top-level categories in RETIRED_CATEGORIES for good.
+
+    A name taken out of CANONICAL_CATEGORIES stops a fresh database creating
+    it, but a database seeded before that keeps the row, its subcategories
+    and its filter fields, and the API would keep returning a category no
+    seller should pick. Every row that points at a category is handled here
+    so Postgres (which enforces foreign keys, unlike the SQLite test double)
+    accepts the delete:
+      category_filters.category_id      - its form fields, deleted
+      categories.parent_id              - its subcategories, deleted too
+      listings.subcategory_id           - cleared; the listing stays
+      buy_agent_requests.subcategory_id - cleared
+      user_specializations.category_id  - NOT NULL, so the derived row goes
+    The free-text category on listings, stores, store category links, sellers
+    and buy-agent requests is moved to "Other" by
+    _sync_stored_category_names, so no screen shows a removed category.
+    """
+    from api.database import BuyAgentRequest, Listing, UserSpecialization
+
+    retired = 0
+    for name in RETIRED_CATEGORIES:
+        rows = (await db.execute(select(Category).where(
+            Category.parent_id.is_(None),
+            func.lower(Category.name) == name.lower(),
+        ))).scalars().all()
+        for row in rows:
+            # Its subcategories, and anything nested under them.
+            ids = [row.id]
+            frontier = [row.id]
+            levels: list[list[str]] = []
+            while frontier:
+                children = list((await db.execute(
+                    select(Category.id).where(Category.parent_id.in_(frontier))
+                )).scalars().all())
+                if not children:
+                    break
+                levels.append(children)
+                ids.extend(children)
+                frontier = children
+            await db.execute(delete(CategoryFilter).where(
+                CategoryFilter.category_id.in_(ids)))
+            await db.execute(delete(UserSpecialization).where(
+                UserSpecialization.category_id.in_(ids)))
+            await db.execute(update(Listing).where(
+                Listing.subcategory_id.in_(ids)).values(subcategory_id=None))
+            await db.execute(update(BuyAgentRequest).where(
+                BuyAgentRequest.subcategory_id.in_(ids)).values(subcategory_id=None))
+            # Children before their parent: the FK is self-referential.
+            for level in reversed(levels):
+                await db.execute(delete(Category).where(Category.id.in_(level)))
+            await db.execute(delete(Category).where(Category.id == row.id))
+            retired += 1
+    return retired
+
+
 async def _top_level(db, name: str):
     return (await db.execute(
         select(Category).where(Category.name == name, Category.parent_id.is_(None))
@@ -1385,6 +1454,38 @@ async def _sync_stored_category_names(db, by_name: dict) -> None:
                 business_category=new_name,
             )
         )
+    # A retired category's name no longer exists: anything still filed under
+    # it (a listing, a store, a buy-agent request) falls back to the
+    # catch-all, so no screen shows a category that was removed.
+    for retired_name in RETIRED_CATEGORIES:
+        for model in (Listing, Store, BuyAgentRequest):
+            await db.execute(
+                update(model).where(func.lower(model.category) == retired_name.lower())
+                .values(category="Other")
+            )
+        linked = aliased(StoreCategoryLink)
+        await db.execute(
+            delete(StoreCategoryLink).where(
+                func.lower(StoreCategoryLink.category) == retired_name.lower(),
+                StoreCategoryLink.store_id.in_(
+                    select(linked.store_id).where(linked.category == "Other")
+                ),
+            )
+        )
+        await db.execute(
+            update(StoreCategoryLink)
+            .where(func.lower(StoreCategoryLink.category) == retired_name.lower())
+            .values(category="Other")
+        )
+        await db.execute(
+            update(User).where(func.lower(User.business_category) == retired_name.lower())
+            .values(
+                business_display_name=func.replace(
+                    User.business_display_name, User.business_category, "Other"),
+                business_category="Other",
+            )
+        )
+
     # A listing filed under a subcategory that moved (Property -> Land)
     # says the old parent's name; it now belongs to the new parent.
     for _old, (new_parent, new_name) in MOVED_SUBCATEGORIES.items():

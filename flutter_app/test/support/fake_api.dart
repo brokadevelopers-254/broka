@@ -80,7 +80,7 @@ void clearFakeRequests() => fakeRequests.clear();
 /// Ids are the names themselves so a test can assert on them readably.
 const List<String> fakeTopLevelCategories = [
   'Automobiles', 'Property', 'Land', 'Electronics', 'Fashion', 'Agriculture',
-  'Home & Furniture', 'Food and food stuffs', 'Construction',
+  'Home & Furniture', 'Construction',
   'Beauty & Personal Care', 'Health & Medical', 'Baby & Kids', 'Gaming',
   'Sports & Fitness', 'Books & Education', 'Music & Instruments',
   'Arts & Crafts', 'Business & Industrial', 'Pets & Animals', 'Services',

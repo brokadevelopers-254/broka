@@ -119,14 +119,22 @@ def clean_name(value: str) -> str:
 
 
 def clean_category(value: str) -> str:
-    from api.domains.categories.seed import canonical_category_name
+    from api.domains.categories.seed import (
+        NOT_POSTABLE_CATEGORIES, RETIRED_CATEGORIES, canonical_category_name,
+    )
 
     category = " ".join(value.split())
     if not MIN_CATEGORY_LEN <= len(category) <= MAX_CATEGORY_LEN:
         raise invalid("Choose a category for the listing.")
     # A draft saved before "Vehicles" became "Automobiles" still says
     # "Vehicles"; it is filed under the category's current name.
-    return canonical_category_name(category)
+    category = canonical_category_name(category)
+    # A retired category ("Food and food stuffs") or the catch-all "Other"
+    # is not something a seller can post into.
+    blocked = {c.lower() for c in RETIRED_CATEGORIES | NOT_POSTABLE_CATEGORIES}
+    if category.lower() in blocked:
+        raise invalid("Choose a category for the listing.")
+    return category
 
 
 def clean_condition(value: Optional[str]) -> Optional[str]:

@@ -7,6 +7,10 @@ the most common first, "Other" last - not alphabetically. Alphabetical put
 and in the sell wizard's vertical category list a seller would scan past
 "Business & Industrial" to find their car. Rows the seed doesn't know
 (added by hand, or by a test) follow, alphabetically.
+
+The tree (what the sell wizard's category step loads) leaves out
+NOT_POSTABLE_CATEGORIES: "Other" is a catch-all for old listings and store
+fallbacks, not something a seller should be able to choose.
 """
 from __future__ import annotations
 
@@ -15,9 +19,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.database import Category, CategoryFilter
-from .seed import CANONICAL_CATEGORIES, SUBCATEGORIES
+from .seed import CANONICAL_CATEGORIES, NOT_POSTABLE_CATEGORIES, SUBCATEGORIES
 
 _TOP_RANK = {name: i for i, name in enumerate(CANONICAL_CATEGORIES)}
+_NOT_POSTABLE = {name.lower() for name in NOT_POSTABLE_CATEGORIES}
 _SUB_RANK = {
     parent: {name: i for i, name in enumerate(names)}
     for parent, names in SUBCATEGORIES.items()
@@ -58,7 +63,12 @@ class CategoriesService:
         for c in rows:
             if c.parent_id is not None:
                 children.setdefault(c.parent_id, []).append(c)
-        tops = sorted((c for c in rows if c.parent_id is None), key=_top_order)
+        tops = sorted(
+            (c for c in rows
+             if c.parent_id is None
+             and c.name.strip().lower() not in _NOT_POSTABLE),
+            key=_top_order,
+        )
         return [
             {
                 **self._category_dict(top),

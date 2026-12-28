@@ -592,7 +592,6 @@ class _HomeScreenState extends State<HomeScreen>
     'Electronics',
     'Fashion',
     'Home & Furniture',
-    'Food and food stuffs',
     'Beauty & Personal Care',
     'Health & Medical',
     'Baby & Kids',

@@ -403,6 +403,15 @@ void main() {
       expect(find.text('Details'), findsOneWidget);
     });
 
+    testWidgets('Other is not offered when posting', (tester) async {
+      await open(tester);
+      expect(find.byKey(const Key('sell-category-Other')), findsNothing);
+      // Searching for it must not surface it either.
+      await tester.enterText(find.byKey(const Key('sell-category-search')), 'other');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sell-category-Other')), findsNothing);
+    });
+
     testWidgets('Next with nothing chosen asks for a category', (tester) async {
       await open(tester);
       await _tap(tester, find.text('NEXT'));
