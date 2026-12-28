@@ -7,12 +7,14 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'core/navigation/app_route_observer.dart';
 import 'core/network/data_saver.dart';
 import 'core/network/instrumented_client.dart';
 import 'core/state/marketplace_state.dart';
 import 'core/network/api_client.dart';
 import 'features/communications/presentation/announcement_detail_screen.dart';
+import 'features/communications/presentation/announcement_presentation.dart';
 import 'features/communications/presentation/announcements_screen.dart';
 import 'features/feedback/presentation/feedback_screen.dart';
 import 'features/communications/domain/models/announcement.dart';
@@ -719,6 +721,16 @@ class _BrokaAppState extends State<BrokaApp> with WidgetsBindingObserver {
         nav!.pushNamed('/announcement-detail',
             arguments: {'id': announcement.id});
       },
+      onDownload: (announcement) {
+        readChosen = true;
+        Navigator.of(dialogContext).pop();
+        unawaited(_downloadAppUpdate(dialogContext, announcement)
+            .then((opened) {
+          // A failed launch must not re-open the dialog on every poll:
+          // treat it like "Download later" for this session.
+          if (!opened) _priorityAnnouncements.defer(announcement.id);
+        }));
+      },
       onRemindLater: () {
         // Still unread, suppressed for this session only.
         _priorityAnnouncements.defer(primary.id);
@@ -733,6 +745,34 @@ class _BrokaAppState extends State<BrokaApp> with WidgetsBindingObserver {
     // Dismissed by tapping outside: same session-only deferral, still
     // unread, eligible again on the next cold launch.
     if (!readChosen) _priorityAnnouncements.defer(primary.id);
+  }
+
+  /// Opens the app update's direct download in the browser. The website's
+  /// endpoint serves the APK as an attachment, so the download starts
+  /// without a second tap. Downloading is acting on the notice, so the
+  /// announcement is acknowledged (and stops floating over Home) once the
+  /// browser has taken the link.
+  Future<bool> _downloadAppUpdate(
+      BuildContext context, Announcement announcement) async {
+    final uri = AnnouncementPresentation.actionUri(announcement);
+    if (uri == null) return false;
+    var opened = false;
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!mounted || !context.mounted) return opened;
+    if (!opened) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+        content: Text("Couldn't open the download link. Try again in a moment."),
+      ));
+      return false;
+    }
+    final announcements =
+        Provider.of<AnnouncementsState>(context, listen: false);
+    unawaited(announcements.markRead(announcement));
+    return true;
   }
 
   @override

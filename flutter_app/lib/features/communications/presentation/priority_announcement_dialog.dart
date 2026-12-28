@@ -1,9 +1,15 @@
-// The prominent in-app notice for an unread critical/high announcement.
+// The prominent in-app notice for an unread critical/high announcement or
+// an app update.
 //
 // One dialog, however many notices are waiting: the highest-priority one
 // in full, a count of the rest, and a way into the announcements centre.
 // Showing it never marks anything read - only opening the announcement
-// (Read announcement -> AnnouncementDetailScreen) acknowledges it.
+// (Read announcement -> AnnouncementDetailScreen) or starting the app
+// download acknowledges it.
+//
+// An app update floats over Home with Download and Download later instead
+// of Read announcement; the download goes straight to the website's APK
+// endpoint. Every other notice keeps Read announcement / Remind me later.
 //
 // On the app's visual system: card surface, severity-tinted badge with
 // icon + label (never colour alone), full local date and time, and
@@ -24,6 +30,7 @@ Future<void> showPriorityAnnouncementDialog(
   required void Function(Announcement announcement) onRead,
   required VoidCallback onRemindLater,
   required VoidCallback onViewAll,
+  void Function(Announcement announcement)? onDownload,
 }) {
   final critical = announcements.isNotEmpty &&
       announcements.first.severity == AnnouncementSeverity.critical;
@@ -35,6 +42,7 @@ Future<void> showPriorityAnnouncementDialog(
       onRead: onRead,
       onRemindLater: onRemindLater,
       onViewAll: onViewAll,
+      onDownload: onDownload,
     ),
   );
 }
@@ -46,6 +54,7 @@ class PriorityAnnouncementDialog extends StatelessWidget {
     required this.onRead,
     required this.onRemindLater,
     required this.onViewAll,
+    this.onDownload,
   });
 
   /// Eligible notices, highest priority first. Only the first is shown in
@@ -55,11 +64,32 @@ class PriorityAnnouncementDialog extends StatelessWidget {
   final VoidCallback onRemindLater;
   final VoidCallback onViewAll;
 
+  /// Starts the app download for a product update. When null (or the
+  /// notice is not an app update) the primary action falls back to onRead.
+  final void Function(Announcement announcement)? onDownload;
+
   @override
   Widget build(BuildContext context) {
     final primary = announcements.first;
     final critical = primary.severity == AnnouncementSeverity.critical;
-    final accent = critical ? BrokaColors.danger : BrokaColors.warning;
+    final high = primary.severity == AnnouncementSeverity.high;
+    // An app update is styled as an update unless it was sent as an
+    // urgent critical/high notice, which keeps its urgency.
+    final appUpdate =
+        !critical && !high && primary.type == AnnouncementType.productUpdate;
+    final accent = critical
+        ? BrokaColors.danger
+        : (appUpdate ? BrokaColors.gold : BrokaColors.warning);
+    final badgeLabel =
+        appUpdate ? 'APP UPDATE' : (critical ? 'CRITICAL' : 'HIGH PRIORITY');
+    final badgeIcon = appUpdate
+        ? Icons.system_update_rounded
+        : (critical ? Icons.crisis_alert_rounded : Icons.priority_high_rounded);
+    final badgeKey = appUpdate
+        ? 'priority-icon-update'
+        : (critical ? 'priority-icon-critical' : 'priority-icon-high');
+    final primaryLabel = appUpdate ? 'Download' : 'Read announcement';
+    final secondaryLabel = appUpdate ? 'Download later' : 'Remind me later';
     final others = announcements.length - 1;
     final media = MediaQuery.of(context);
     final expiry = AnnouncementPresentation.expiryLine(primary);
@@ -89,12 +119,8 @@ class PriorityAnnouncementDialog extends StatelessWidget {
                     border: Border.all(color: accent.withOpacity(0.5)),
                   ),
                   child: Icon(
-                    critical
-                        ? Icons.crisis_alert_rounded
-                        : Icons.priority_high_rounded,
-                    key: Key(critical
-                        ? 'priority-icon-critical'
-                        : 'priority-icon-high'),
+                    badgeIcon,
+                    key: Key(badgeKey),
                     color: accent,
                     size: 24,
                   ),
@@ -115,7 +141,7 @@ class PriorityAnnouncementDialog extends StatelessWidget {
                               Border.all(color: accent.withOpacity(0.55)),
                         ),
                         child: Text(
-                          critical ? 'CRITICAL' : 'HIGH PRIORITY',
+                          badgeLabel,
                           style: TextStyle(
                               color: accent,
                               fontSize: 11,
@@ -137,7 +163,7 @@ class PriorityAnnouncementDialog extends StatelessWidget {
                   onPressed: onRemindLater,
                   icon: const Icon(Icons.close_rounded, size: 20),
                   color: BrokaColors.textMid,
-                  tooltip: 'Remind me later',
+                  tooltip: secondaryLabel,
                   constraints:
                       const BoxConstraints(minWidth: 48, minHeight: 48),
                 ),
@@ -220,8 +246,12 @@ class PriorityAnnouncementDialog extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  key: const Key('priority-read-button'),
-                  onPressed: () => onRead(primary),
+                  key: Key(appUpdate
+                      ? 'priority-download-button'
+                      : 'priority-read-button'),
+                  onPressed: appUpdate && onDownload != null
+                      ? () => onDownload!(primary)
+                      : () => onRead(primary),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: accent,
                     foregroundColor: Colors.white,
@@ -230,9 +260,23 @@ class PriorityAnnouncementDialog extends StatelessWidget {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('Read announcement',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w800, fontSize: 15)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (appUpdate) ...[
+                        const Icon(Icons.download_rounded, size: 19),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Text(primaryLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 15)),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -248,7 +292,7 @@ class PriorityAnnouncementDialog extends StatelessWidget {
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Remind me later'),
+                    child: Text(secondaryLabel),
                   ),
                 ),
                 const SizedBox(width: 10),

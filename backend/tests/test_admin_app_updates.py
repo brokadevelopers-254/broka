@@ -2,7 +2,7 @@
 
 What these hold to:
   * one message, sent in-app, by SMS or both, with the download link optional
-    and defaulting to the site's /download; a link may only be an
+    and defaulting to the site's /download/android; a link may only be an
     https://broka.co.ke address, so the same text is safe on every phone;
   * in-app goes out as a `product_update` announcement (service_communications)
     and SMS through the administrator broadcast queue (admin_notifications) -
@@ -172,7 +172,7 @@ async def test_config_reports_channels_default_link_and_limits(client):
     assert response.status_code == 200, response.text
     body = response.json()
 
-    assert body["default_download_link"] == "https://broka.co.ke/download"
+    assert body["default_download_link"] == "https://broka.co.ke/download/android"
     assert body["sms"]["configured"] is True
     assert body["sms"]["max_length"] == broadcast_router.SMS_MESSAGE_MAX
     assert body["in_app"]["available"] is True
@@ -266,16 +266,16 @@ async def test_in_app_only_publishes_a_product_update_with_the_default_link(clie
 
     assert body["ok"] is True
     assert body["version"] == "2.3.1"
-    assert body["download_link"] == "https://broka.co.ke/download"
+    assert body["download_link"] == "https://broka.co.ke/download/android"
     assert body["channels"] == ["in_app"]
     assert body["sms"] is None
     in_app = body["in_app"]
     assert in_app["published"] is True
     assert in_app["title"] == "BROKA 2.3.1 is ready"
     assert in_app["body"] == (
-        "Faster calls and a new look.\n\nDownload: https://broka.co.ke/download"
+        "Faster calls and a new look.\n\nDownload: https://broka.co.ke/download/android"
     )
-    assert in_app["deep_link"] == "https://broka.co.ke/download"
+    assert in_app["deep_link"] == "https://broka.co.ke/download/android"
     assert in_app["audience"] == 3
     assert in_app["status"] in ("publishing", "published", "completed")
 
@@ -285,7 +285,7 @@ async def test_in_app_only_publishes_a_product_update_with_the_default_link(clie
         )).scalar_one()
         assert comm.communication_type == "product_update"
         assert comm.status in ("publishing", "published", "completed")
-        assert comm.deep_link == "https://broka.co.ke/download"
+        assert comm.deep_link == "https://broka.co.ke/download/android"
         assert comm.channels_json == '["in_app"]'
     # No SMS was queued for an in-app-only announcement.
     assert await _count(AdminNotificationBroadcast) == 0
@@ -296,7 +296,7 @@ async def test_in_app_only_publishes_a_product_update_with_the_default_link(clie
     item = history["items"][0]
     assert item["version"] == "2.3.1"
     assert item["channels"] == ["in_app"]
-    assert item["download_link"] == "https://broka.co.ke/download"
+    assert item["download_link"] == "https://broka.co.ke/download/android"
     assert item["status"] == "sending"
     assert item["created_by"] == {"name": "Admin"}
     assert item["in_app"]["communication_id"] == in_app["communication_id"]
@@ -323,14 +323,14 @@ async def test_sms_only_queues_an_announcement_with_the_link_and_the_lane_sends_
     assert sms["recipients"] == 3
     assert sms["broadcast_id"]
     assert sms["message"] == (
-        "BROKA 2.4 is out with faster chat.\nDownload: https://broka.co.ke/download"
+        "BROKA 2.4 is out with faster chat.\nDownload: https://broka.co.ke/download/android"
     )
     assert await _count(ServiceCommunication) == 0
     assert await _count(AppUpdateNotification) == 1
 
     await lane.run_broadcast_lane()
     assert len(texts) == 3
-    assert all(text.endswith("\nDownload: https://broka.co.ke/download") for _, text in texts)
+    assert all(text.endswith("\nDownload: https://broka.co.ke/download/android") for _, text in texts)
 
     history = await _history(client, admin)
     item = history["items"][0]
@@ -430,7 +430,7 @@ async def test_the_audience_must_not_be_empty(client):
 async def test_an_sms_too_long_for_the_link_is_refused_before_anything_is_sent(client):
     admin = await _user(admin=True)
     await _user()
-    link_line = "\nDownload: https://broka.co.ke/download"
+    link_line = "\nDownload: https://broka.co.ke/download/android"
     message = "x" * (broadcast_router.SMS_MESSAGE_MAX - len(link_line) + 1)
 
     response = await _notify(client, admin, {"message": message, "channels": ["in_app", "sms"]})
@@ -585,7 +585,7 @@ async def test_mass_sms_waits_for_a_second_admin_while_in_app_publishes(client, 
 
     await lane.run_broadcast_lane()
     assert len(texts) == 4
-    assert all("Download: https://broka.co.ke/download" in text for _, text in texts)
+    assert all("Download: https://broka.co.ke/download/android" in text for _, text in texts)
 
     item = (await _history(client, initiator))["items"][0]
     assert item["sms"]["broadcast_id"] is not None

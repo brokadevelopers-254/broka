@@ -24,17 +24,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Announcement _a({
   String id = 'comm-1',
+  AnnouncementType type = AnnouncementType.announcement,
   AnnouncementSeverity severity = AnnouncementSeverity.critical,
   String? publishedAt = '2026-10-28T10:00:00Z',
   String? expiresAt,
   String? readAt,
+  String? deepLink,
 }) =>
     Announcement(
       id: id,
       title: 'Title $id',
       body: 'Body $id',
-      type: AnnouncementType.announcement,
+      type: type,
       severity: severity,
+      deepLink: deepLink,
       publishedAt: publishedAt == null ? null : DateTime.parse(publishedAt),
       expiresAt: expiresAt == null ? null : DateTime.parse(expiresAt),
       readAt: readAt == null ? null : DateTime.parse(readAt),
@@ -103,6 +106,29 @@ void main() {
         _a(id: 'h', severity: AnnouncementSeverity.high),
       ];
       expect(PriorityAnnouncements.select(items).map((a) => a.id), ['h']);
+    });
+
+    test('an app update floats even at normal severity, after urgent notices',
+        () {
+      final items = [
+        _a(
+            id: 'update-new',
+            type: AnnouncementType.productUpdate,
+            severity: AnnouncementSeverity.normal,
+            publishedAt: '2026-10-28T12:00:00Z'),
+        _a(
+            id: 'high',
+            severity: AnnouncementSeverity.high,
+            publishedAt: '2026-10-27T10:00:00Z'),
+        _a(id: 'normal', severity: AnnouncementSeverity.normal),
+        _a(
+            id: 'update-old',
+            type: AnnouncementType.productUpdate,
+            severity: AnnouncementSeverity.normal,
+            publishedAt: '2026-10-26T10:00:00Z'),
+      ];
+      expect(PriorityAnnouncements.select(items).map((a) => a.id),
+          ['high', 'update-new', 'update-old']);
     });
 
     test('read and expired are excluded', () {
@@ -258,6 +284,7 @@ void main() {
       WidgetTester tester, {
       required List<Announcement> items,
       void Function(Announcement)? onRead,
+      void Function(Announcement)? onDownload,
       VoidCallback? onRemind,
       VoidCallback? onViewAll,
     }) async {
@@ -276,6 +303,12 @@ void main() {
                     Navigator.of(context).pop();
                     onRead?.call(a);
                   },
+                  onDownload: onDownload == null
+                      ? null
+                      : (a) {
+                          Navigator.of(context).pop();
+                          onDownload(a);
+                        },
                   onRemindLater: () {
                     Navigator.of(context).pop();
                     onRemind?.call();
@@ -344,6 +377,49 @@ void main() {
       expect(reminded, 1);
     });
 
+    testWidgets('an app update offers Download and Download later',
+        (tester) async {
+      Announcement? downloaded;
+      var later = 0;
+      await pumpDialog(tester,
+          items: [
+            _a(
+                id: 'u1',
+                type: AnnouncementType.productUpdate,
+                severity: AnnouncementSeverity.normal,
+                deepLink: 'https://broka.co.ke/download/android'),
+          ],
+          onDownload: (a) => downloaded = a,
+          onRemind: () => later++);
+
+      expect(find.byKey(const Key('priority-announcement-dialog')),
+          findsOneWidget);
+      expect(find.text('APP UPDATE'), findsOneWidget);
+      expect(find.byKey(const Key('priority-icon-update')), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Download later'), findsOneWidget);
+      expect(find.text('Read announcement'), findsNothing);
+      expect(find.text('Remind me later'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('priority-download-button')));
+      await tester.pumpAndSettle();
+      expect(downloaded?.id, 'u1');
+
+      await pumpDialog(tester,
+          items: [
+            _a(
+                id: 'u1',
+                type: AnnouncementType.productUpdate,
+                severity: AnnouncementSeverity.normal,
+                deepLink: 'https://broka.co.ke/download/android'),
+          ],
+          onDownload: (_) {},
+          onRemind: () => later++);
+      await tester.tap(find.text('Download later'));
+      await tester.pumpAndSettle();
+      expect(later, 1);
+    });
+
     testWidgets('fits a small Android screen without overflow', (tester) async {
       tester.view.physicalSize = const Size(640, 1136);
       tester.view.devicePixelRatio = 2;
@@ -356,6 +432,26 @@ void main() {
       expect(find.byKey(const Key('priority-announcement-dialog')),
           findsOneWidget);
       expect(find.byKey(const Key('priority-read-button')), findsOneWidget);
+    });
+
+    testWidgets('an app update fits a small Android screen without overflow',
+        (tester) async {
+      tester.view.physicalSize = const Size(640, 1136);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await pumpDialog(tester,
+          items: [
+            _a(
+                id: 'u1',
+                type: AnnouncementType.productUpdate,
+                severity: AnnouncementSeverity.normal,
+                deepLink: 'https://broka.co.ke/download/android'),
+          ],
+          onDownload: (_) {});
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('priority-download-button')),
+          findsOneWidget);
+      expect(find.text('Download later'), findsOneWidget);
     });
   });
 

@@ -1,8 +1,10 @@
-// The announcement action opens its destination. An https link - the app
-// update's download page - launches in the browser; a broka:// link stays
+// The announcement action opens its destination. An app-update link is a
+// Download button that goes straight to the website's direct APK endpoint
+// (the download page URL is rewritten to it), so the browser starts the
+// download; other https links open in the browser; a broka:// link stays
 // in the app. The old button gated the launch on canLaunchUrl, which
 // Android 11+ package visibility answered "no" for ordinary https links,
-// so tapping "Open in BROKA" did nothing.
+// so tapping it did nothing.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +19,7 @@ import 'support/fake_api.dart';
 
 void main() {
   final launched = <String>[];
+  var launchResult = true;
 
   setUpAll(() {
     installFakeApi();
@@ -27,7 +30,7 @@ void main() {
         if (call.method == 'launch') {
           final args = (call.arguments as Map?) ?? const {};
           launched.add('${args['url']}');
-          return true;
+          return launchResult;
         }
         return true;
       },
@@ -36,6 +39,7 @@ void main() {
 
   setUp(() async {
     launched.clear();
+    launchResult = true;
     clearFakeRequests();
     SharedPreferences.setMockInitialValues({
       'auth_token': 'test-token',
@@ -86,17 +90,57 @@ void main() {
     );
   }
 
-  testWidgets('an https link opens the download page in the browser',
+  testWidgets('an app update is a Download button that starts the APK download',
       (tester) async {
     await tester.pumpWidget(
         host(announcement(deepLink: 'https://broka.co.ke/download')));
     await tester.pump();
 
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.text('Open in BROKA'), findsNothing);
+    await tester.tap(find.text('Download'));
+    await tester.pump();
+
+    // The download page URL is rewritten to the direct APK endpoint.
+    expect(launched, ['https://broka.co.ke/download/android']);
+  });
+
+  testWidgets('a direct download link launches as-is', (tester) async {
+    await tester.pumpWidget(host(
+        announcement(deepLink: 'https://broka.co.ke/download/android')));
+    await tester.pump();
+
+    await tester.tap(find.text('Download'));
+    await tester.pump();
+
+    expect(launched, ['https://broka.co.ke/download/android']);
+  });
+
+  testWidgets('a non-download link keeps Open in BROKA', (tester) async {
+    await tester.pumpWidget(
+        host(announcement(deepLink: 'https://broka.co.ke/blog')));
+    await tester.pump();
+
+    expect(find.text('Download'), findsNothing);
     expect(find.text('Open in BROKA'), findsOneWidget);
     await tester.tap(find.text('Open in BROKA'));
     await tester.pump();
 
-    expect(launched, ['https://broka.co.ke/download']);
+    expect(launched, ['https://broka.co.ke/blog']);
+  });
+
+  testWidgets('a failed launch says so instead of staying silent',
+      (tester) async {
+    launchResult = false;
+    await tester.pumpWidget(host(
+        announcement(deepLink: 'https://broka.co.ke/download/android')));
+    await tester.pump();
+
+    await tester.tap(find.text('Download'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining("Couldn't open"), findsOneWidget);
   });
 
   testWidgets('a broka:// link stays in the app', (tester) async {

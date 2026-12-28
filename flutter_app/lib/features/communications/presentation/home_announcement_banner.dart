@@ -50,6 +50,7 @@ class HomeAnnouncementBanner extends StatelessWidget {
     final a = unread.first;
     final accent = AnnouncementPresentation.severityColor(a.severity);
     final typeLabel = AnnouncementPresentation.typeLabel(a.type);
+    final isUpdate = a.type == AnnouncementType.productUpdate;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: Column(
@@ -57,7 +58,8 @@ class HomeAnnouncementBanner extends StatelessWidget {
         children: [
           Semantics(
             button: true,
-            label: 'Announcement: ${a.title}. $typeLabel. Tap to read.',
+            label: 'Announcement: ${a.title}. $typeLabel. '
+                '${isUpdate ? 'Tap to view the update.' : 'Tap to read.'}',
             excludeSemantics: true,
             child: GestureDetector(
               key: bannerKey,
@@ -126,7 +128,7 @@ class HomeAnnouncementBanner extends StatelessWidget {
                         const SizedBox(height: 10),
                         Row(children: [
                           Text(
-                            'Read announcement',
+                            isUpdate ? 'View update' : 'Read announcement',
                             style: TextStyle(
                               color: accent,
                               fontSize: 12.5,
