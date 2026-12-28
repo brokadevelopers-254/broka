@@ -75,10 +75,10 @@ Counts: admin 107, optional 7, public 178, token 6, user 248.
 | POST | `/admin/alerts/{alert_id}/assign` | admin | `assign_alert` (backend/api/domains/admin/alerts_revenue.py:202) |
 | POST | `/admin/alerts/{alert_id}/resolve` | admin | `resolve_alert` (backend/api/domains/admin/alerts_revenue.py:191) |
 | GET | `/admin/analytics/timeseries` | admin | `admin_timeseries` (backend/api/domains/admin/alerts_revenue.py:377) |
-| GET | `/admin/app-updates` | public | `list_app_updates` (backend/api/domains/app_updates/router.py:679) |
-| GET | `/admin/app-updates/config` | public | `app_update_config` (backend/api/domains/app_updates/router.py:412) |
-| POST | `/admin/app-updates/notify` | public | `notify_app_update` (backend/api/domains/app_updates/router.py:450) |
-| POST | `/admin/app-updates/preview` | public | `app_update_preview` (backend/api/domains/app_updates/router.py:439) |
+| GET | `/admin/app-updates` | public | `list_app_updates` (backend/api/domains/app_updates/router.py:685) |
+| GET | `/admin/app-updates/config` | public | `app_update_config` (backend/api/domains/app_updates/router.py:418) |
+| POST | `/admin/app-updates/notify` | public | `notify_app_update` (backend/api/domains/app_updates/router.py:456) |
+| POST | `/admin/app-updates/preview` | public | `app_update_preview` (backend/api/domains/app_updates/router.py:445) |
 | POST | `/admin/assistant/ask` | public | `ask` (backend/api/domains/admin/assistant.py:28) |
 | GET | `/admin/audit-logs` | admin | `get_audit_logs` (backend/api/domains/admin/router.py:2050) |
 | POST | `/admin/auth/bootstrap` | public | `bootstrap_super_admin` (backend/api/domains/admin_governance/router.py:96) |
@@ -1649,7 +1649,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `presentation/announcements_state.dart` — The announcements centre's shared state: the feed, the server-backed unread count behind the badge, and read acknowledgement.
 - `presentation/home_announcement_banner.dart` — Unread announcements on Home.
 - `presentation/priority_announcement_coordinator.dart` — App-wide priority announcement coordination.
-- `presentation/priority_announcement_dialog.dart` — The prominent in-app notice for an unread critical/high announcement.
+- `presentation/priority_announcement_dialog.dart` — The prominent in-app notice for an unread critical/high announcement or an app update.
 
 ### `flutter_app/lib/features/discovery/`
 
