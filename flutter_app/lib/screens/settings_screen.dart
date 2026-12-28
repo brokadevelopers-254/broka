@@ -392,7 +392,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
         const SizedBox(height: 24),
         const Center(
-          child: Text('BROKA v2.5.2',
+          child: Text('BROKA v2.5.3',
               style: TextStyle(color: BrokaColors.textMid, fontSize: 11.5)),
         ),
       ];

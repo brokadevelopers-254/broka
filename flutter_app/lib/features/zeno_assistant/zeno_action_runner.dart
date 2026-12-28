@@ -184,8 +184,15 @@ class ZenoActionRunner {
         }
         // The inbox's arguments, by id: the negotiation room loads the
         // listing itself (NegotiateScreen._restoreFromListingId).
-        await pushNamed('/negotiate',
-            arguments: {'listingId': c.listingId, 'role': c.role, 'buyer_id': c.buyerId});
+        await pushNamed('/negotiate', arguments: {
+          'listingId': c.listingId,
+          'role': c.role,
+          'buyer_id': c.buyerId,
+          // Chosen as the deal to guide through escrow: the room opens its
+          // Zeno chat and continues the visual guide there, with the deal in
+          // front of it (NegotiateScreen._startEscrowGuide).
+          if (action.startEscrowGuide) 'startEscrowGuide': true,
+        });
         return true;
       case ZenoActionType.call:
       case ZenoActionType.guide:

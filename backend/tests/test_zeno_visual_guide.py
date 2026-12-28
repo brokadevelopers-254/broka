@@ -92,7 +92,13 @@ def _no_model(monkeypatch):
     monkeypatch.setattr(AIBrokerService, "_call_ai", boom)
 
 
-def _ctx(stage=None, tx=None, shown=None, deal=None, provider="kenya_escrow"):
+# The visual guide walks through a deal: since the deal gate, a turn in the
+# standalone screen needs one in hand (deal=None is the no-deal case the gate
+# tests exercise explicitly).
+_DEFAULT_DEAL = {"item_description": "Airtel 4G router", "role": "buyer"}
+
+
+def _ctx(stage=None, tx=None, shown=None, deal=_DEFAULT_DEAL, provider="kenya_escrow"):
     out = {"provider_id": provider, "visual_guide": True, "active": True}
     if stage is not None:
         out["stage"] = stage
@@ -343,14 +349,15 @@ class TestVisualGuideTurns:
             assert "doesn't show" in out["reply"] or "not shown" in out["reply"], out["reply"]
             assert out["action"] is None
 
-    async def test_stage_markers_in_history_keep_context_without_guide_context(self, client, monkeypatch):
+    async def test_stage_markers_in_history_keep_context_when_context_has_no_stage(self, client, monkeypatch):
         headers = await _auth(client)
         _no_model(monkeypatch)
         first = await _say(client, headers, "What exactly is Kenya Escrow?", ctx=_ctx())
         hist = [{"role": "user", "content": "What exactly is Kenya Escrow?"},
                 {"role": "assistant", "content": first["reply"]}]
-        # Follow-up without naming the provider and without guide_context still stays in visual guide.
-        second = await _say(client, headers, "Continue", history=hist)
+        # Follow-up without naming the provider and without a stage in guide_context
+        # still stays in the visual guide: the marker in history carries the stage.
+        second = await _say(client, headers, "Continue", history=hist, ctx=_ctx())
         assert "visual_guide" in second
         assert second["visual_guide"]["stage"] == "transaction_details"
 
@@ -785,7 +792,7 @@ class TestEnteringAndRestartingTheVisualGuide:
         history = [
             {"role": "assistant", "content": "Step 2 of 7 · Buying with Kenya Escrow\n\nOpen Kenya Escrow yourself."},
         ]
-        out = await _say(client, headers, "Take me through Kenya escrow again", history=history)
+        out = await _say(client, headers, "Take me through Kenya escrow again", history=history, ctx=_ctx())
         vg = out.get("visual_guide")
         assert vg is not None
         assert vg["stage"] == "provider_intro"

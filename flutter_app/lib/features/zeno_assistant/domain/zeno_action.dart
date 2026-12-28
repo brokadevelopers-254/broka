@@ -143,6 +143,8 @@ class ZenoAction {
     this.guide,
     this.slots = const {},
     this.fromListingId,
+    this.choicesTitle,
+    this.startEscrowGuide = false,
   });
 
   final ZenoActionType type;
@@ -178,6 +180,16 @@ class ZenoAction {
 
   final bool requiresConfirmation;
 
+  /// What the card asks while it lists [choices] - "Which deal should I guide
+  /// you through?" for the escrow visual guide's question. Null keeps the
+  /// card's own title ("Whose chat?" / "Who should I call?").
+  final String? choicesTitle;
+
+  /// OPEN_CHAT: the room this opens is a deal the escrow visual guide is
+  /// meant to walk through - the room continues the guide on arrival
+  /// (negotiate.py _room_visual_turn, with the deal in front of it).
+  final bool startEscrowGuide;
+
   /// GUIDE: the steps.
   final ZenoGuide? guide;
 
@@ -201,6 +213,7 @@ class ZenoAction {
         video: video,
         target: c,
         requiresConfirmation: type == ZenoActionType.call,
+        startEscrowGuide: startEscrowGuide,
       );
 
   static ZenoAction? fromJson(Object? json) {
@@ -254,6 +267,7 @@ class ZenoAction {
             if (ZenoContact.fromJson(c) case final contact?) contact,
         ];
         if (target == null && choices.isEmpty) return null;
+        final title = text('choices_title');
         return ZenoAction(
           type: type,
           contactText: text('contact'),
@@ -262,6 +276,8 @@ class ZenoAction {
           choices: target == null ? choices : const [],
           // A call always asks first, whatever the server said.
           requiresConfirmation: type == ZenoActionType.call || json['requires_confirmation'] == true,
+          choicesTitle: title == null ? null : (title.length > 120 ? title.substring(0, 120) : title),
+          startEscrowGuide: type == ZenoActionType.openChat && json['start_escrow_guide'] == true,
         );
     }
   }

@@ -826,6 +826,124 @@ void main() {
     expect(find.byKey(const ValueKey('vg-back')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('15. Standalone escrow guide with no deal asks which deal, then opens that room to continue',
+      (tester) async {
+    setFakeRoute((uri) {
+      if (uri.host == 'media.broka.co.ke') return null; // image overrides
+      if (uri.path == '/zeno/assistant/turn') {
+        return {
+          'reply': 'Is it your ongoing negotiation with Xavier concerning the Xpon router?',
+          'action': {
+            'type': 'OPEN_CHAT',
+            'choices': [
+              {
+                'listing_id': 'listing-7', 'listing_name': 'Xpon router', 'peer_id': 'seller-7',
+                'peer_name': 'Xavier Njoroge', 'role': 'buyer', 'buyer_id': 'buyer-1',
+              },
+            ],
+            'requires_confirmation': true,
+            'start_escrow_guide': true,
+            'choices_title': 'Which deal should I guide you through?',
+          },
+          'source': 'rules',
+        };
+      }
+      return null;
+    });
+
+    const config = ZenoEscrowGuideConfig(providerId: 'kenya_escrow');
+    final opened = <Map<String, Object?>>[];
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: const ZenoScreen(
+        initialQuery: 'Guide me through Kenya Escrow',
+        animateBackground: false,
+        visualGuide: config,
+      ),
+      onGenerateRoute: (s) {
+        if (s.name == '/negotiate') {
+          opened.add(Map<String, Object?>.from(s.arguments as Map));
+          return MaterialPageRoute(
+              settings: s, builder: (_) => const Scaffold(body: Text('negotiate room')));
+        }
+        return null;
+      },
+    ));
+    await pumpBounded(tester, 45);
+
+    // No deal was sent: no visual card, only the question and the deals.
+    expect(find.byType(ZenoVisualCard), findsNothing);
+    final ctx = _turnRequests().single['guide_context'] as Map;
+    expect(ctx['provider_id'], 'kenya_escrow');
+    expect(ctx.containsKey('deal'), isFalse);
+    expect(find.text('Which deal should I guide you through?'), findsOneWidget);
+    expect(find.text('Xavier Njoroge'), findsOneWidget);
+    expect(find.text('Xpon router'), findsOneWidget);
+
+    await tester.tap(find.text('Xavier Njoroge'));
+    await pumpBounded(tester, 25);
+    expect(opened, hasLength(1));
+    expect(opened.single['listingId'], 'listing-7');
+    expect(opened.single['role'], 'buyer');
+    expect(opened.single['buyer_id'], 'buyer-1');
+    expect(opened.single['startEscrowGuide'], isTrue,
+        reason: 'the chosen room continues the visual guide with the deal in front of it');
+  });
+
+  testWidgets('16. A deal chosen for escrow guidance opens its room and continues the guide there',
+      (tester) async {
+    final intro = _turnJson(
+      reply: 'Let us set up your Xpon router deal.',
+      stage: 'provider_intro',
+      assetId: 'ke_homepage',
+    );
+    setFakeRoute((uri) {
+      if (uri.host == 'media.broka.co.ke') return null; // image overrides
+      final p = uri.path;
+      if (p == '/negotiate/listing-1/history') return [];
+      if (p == '/negotiate/message') {
+        return {
+          'role': 'broker', 'content': intro['reply'], 'id': 'g1',
+          'suggestions': intro['suggestions'], 'visual_guide': intro['visual_guide'],
+        };
+      }
+      if (p.startsWith('/negotiate/deal-status')) return {'has_deal': false};
+      if (p == '/auth/user/seller-1') return {'id': 'seller-1', 'name': 'Xavier Bravin'};
+      return null;
+    });
+
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      onGenerateRoute: (_) => MaterialPageRoute(
+        settings: RouteSettings(arguments: {
+          'listing': Listing.fromJson({
+            ...fakeListingJson(1),
+            'listing_type': 'fixed',
+            'status': 'active',
+          }),
+          'role': 'buyer',
+          'startEscrowGuide': true,
+        }),
+        builder: (_) => const NegotiateScreen(animateBackground: false),
+      ),
+    ));
+    await pumpBounded(tester, 40);
+
+    final sent = fakeRequests.firstWhere((r) => r.uri.path == '/negotiate/message').json as Map;
+    expect(sent['intent'], 'escrow_guide', reason: 'the room continues the guide on arrival');
+    expect(sent['listing_id'], 'listing-1');
+    expect(sent['content'], zenoEscrowPrompt);
+    expect(find.byType(ZenoVisualCard), findsOneWidget);
+    expect(find.text('Kenya Escrow · Introduction'), findsOneWidget);
+    expect(imageCalls, contains(_urls['ke_homepage']));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 /// Wraps the fake backend HttpClient and serves real PNG bytes for R2 guide URLs.

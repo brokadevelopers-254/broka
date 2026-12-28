@@ -199,4 +199,54 @@ describe('ZenoGuide conversational AI integration', () => {
     expect(screen.getByPlaceholderText('Ask Zeno anything about escrow…')).toBeTruthy()
     expect(stub.to(GUEST)).toHaveLength(0)
   })
+
+  it('asks which deal to guide and offers each open order as a link to its own page', async () => {
+    const stub = stubFetch({
+      [SESSION]: signedInSession(),
+      [ASSISTANT]: json({
+        reply: 'Which deal should I guide you through?',
+        suggestions: [],
+        action: {
+          type: 'OPEN_ORDER',
+          target: '/store/orders',
+          requires_confirmation: false,
+          order_choices: [
+            {
+              order_id: 'ord_buyer',
+              reference: 'BR-1',
+              item: 'Samsung A15 phone',
+              store_name: 'Amina Phones',
+              role: 'buyer',
+              status_label: 'Paid',
+            },
+            {
+              order_id: 'ord_seller',
+              reference: 'BR-2',
+              item: 'Sofa set',
+              store_name: 'Xavier Furniture',
+              role: 'seller',
+              status_label: 'Awaiting release',
+            },
+          ],
+        },
+      }),
+    })
+
+    render(<ZenoGuide visualProviderId="kelele" prompt="Help me pay with escrow" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Let Zeno guide me, step by step' }))
+
+    await screen.findByText('Which deal should I guide you through?')
+    expect(stub.to(ASSISTANT)).toHaveLength(1)
+    // Choices render even when the reply carries no suggestions of its own.
+    const buyer = await screen.findByTestId('zeno-order-choice-ord_buyer')
+    expect(buyer.getAttribute('href')).toBe('/store/orders/ord_buyer')
+    expect(buyer.textContent).toContain('Samsung A15 phone')
+    expect(buyer.textContent).toContain('Amina Phones')
+    const seller = screen.getByTestId('zeno-order-choice-ord_seller')
+    expect(seller.getAttribute('href')).toBe('/store/seller/orders/ord_seller')
+    expect(seller.textContent).toContain('Sofa set')
+    // Nothing app-only is surfaced.
+    expect(screen.queryByText(/Calling/i)).toBeNull()
+    expect(stub.to(GUEST)).toHaveLength(0)
+  })
 })

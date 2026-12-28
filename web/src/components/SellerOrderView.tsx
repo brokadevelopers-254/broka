@@ -231,6 +231,22 @@ export function SellerOrderView({ orderId }: { orderId: string }) {
   const currency = order.currency
   const buyerName = order.buyer?.name ?? 'The buyer'
   const delivery = method === 'delivery'
+  // Public deal hints Zeno's guide may use on this order's own page (never the
+  // buyer's name, phone, note or address): the items and the total, as the
+  // buyer's OrderView sends them. The visual guide needs a deal to walk
+  // through; this page has one.
+  const sellerItemSummary = order.items
+    .filter((i) => !i.removed)
+    .map((i) => (i.quantity > 1 ? `${i.quantity} x ${i.name}` : i.name))
+    .join(', ')
+  const visualDeal = {
+    role: 'seller' as const,
+    ...(sellerItemSummary ? { itemDescription: sellerItemSummary } : {}),
+    ...(Number.isFinite(order.totals.display_total_minor) && order.totals.display_total_minor > 0
+      ? { agreedAmount: order.totals.display_total_minor / 100 }
+      : {}),
+    ...(order.currency ? { currency: order.currency } : {}),
+  }
 
   const openPanel = (next: Exclude<Panel, null>) => {
     setError(null)
@@ -773,6 +789,8 @@ export function SellerOrderView({ orderId }: { orderId: string }) {
                   : 'Zeno, show me how to get paid through escrow'
               }
               prompt={order.payment.provider?.name ? paidThrough(order.payment.provider.name) : GUIDE_OPENERS.selling}
+              visualProviderId={order.payment.provider?.id}
+              visualDeal={visualDeal}
             />
           )}
           <p data-testid="payment-summary">
