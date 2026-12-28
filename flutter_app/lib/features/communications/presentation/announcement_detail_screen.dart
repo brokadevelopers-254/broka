@@ -306,8 +306,7 @@ class _AnnouncementDetailScreenState
                                 height: 1.6)),
                         if (announcement.deepLink != null) ...[
                           const SizedBox(height: 20),
-                          _DeepLinkButton(
-                              deepLink: announcement.deepLink!),
+                          _DeepLinkButton(announcement: announcement),
                         ],
                         const SizedBox(height: 20),
                         _ReadState(
@@ -473,26 +472,31 @@ class _ReadState extends StatelessWidget {
 /// anything else opens in the browser - and nothing opens without the
 /// user's tap.
 class _DeepLinkButton extends StatelessWidget {
-  const _DeepLinkButton({required this.deepLink});
-  final String deepLink;
+  const _DeepLinkButton({required this.announcement});
+  final Announcement announcement;
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-        onPressed: () => _open(context),
-        icon: const Icon(Icons.open_in_new_rounded, size: 16),
-        label: const Text('Open in BROKA'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: BrokaColors.gold,
-          side: BorderSide(color: BrokaColors.gold.withOpacity(0.5)),
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12)),
-          padding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final download = AnnouncementPresentation.isDownload(announcement);
+    return OutlinedButton.icon(
+      onPressed: () => _open(context),
+      icon: Icon(
+          download ? Icons.download_rounded : Icons.open_in_new_rounded,
+          size: 16),
+      label: Text(download ? 'Download' : 'Open in BROKA'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: BrokaColors.gold,
+        side: BorderSide(color: BrokaColors.gold.withOpacity(0.5)),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12)),
+        padding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+    );
+  }
 
   Future<void> _open(BuildContext context) async {
-    final uri = Uri.tryParse(deepLink);
+    final uri = AnnouncementPresentation.actionUri(announcement);
     if (uri == null) return;
     if (uri.scheme == 'broka') {
       _openBrokaLink(context, uri);
@@ -502,7 +506,8 @@ class _DeepLinkButton extends StatelessWidget {
     // package visibility (the manifest only declared the settings intent),
     // so it answered "no" for ordinary https links and the button did
     // nothing. launchUrl reports its own failure; say so instead of
-    // leaving the tap silent.
+    // leaving the tap silent. The download endpoint serves the APK as an
+    // attachment, so the browser starts the download without a second tap.
     var opened = false;
     try {
       opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -511,7 +516,7 @@ class _DeepLinkButton extends StatelessWidget {
     }
     if (!opened && context.mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-        content: Text("Couldn't open $deepLink"),
+        content: Text("Couldn't open $uri"),
       ));
     }
   }

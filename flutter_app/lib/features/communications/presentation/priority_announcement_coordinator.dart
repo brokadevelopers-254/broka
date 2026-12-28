@@ -2,9 +2,10 @@
 //
 // The announcements centre only helps a user who opens it. This decides
 // which already-fetched announcements are important enough to interrupt
-// with (unread, unexpired, high or critical severity), in what order, and
-// whether this app session has already presented or deferred them - so
-// startup, sign-in, resume, the poller and an FCM push can all ask the
+// with (unread, unexpired, high or critical severity - or an app update,
+// which floats over Home with Download / Download later), in what order,
+// and whether this app session has already presented or deferred them -
+// so startup, sign-in, resume, the poller and an FCM push can all ask the
 // same question without stacking dialogs or repeating one on every poll.
 import 'dart:async';
 
@@ -12,21 +13,29 @@ import '../domain/models/announcement.dart';
 
 /// Pure selection and ordering for priority announcements.
 abstract final class PriorityAnnouncements {
-  static int _rank(AnnouncementSeverity severity) =>
-      severity == AnnouncementSeverity.critical ? 0 : 1;
+  /// Critical first, then high, then app updates: a life-safety or
+  /// service-wide notice outranks "a new build is ready".
+  static int _rank(Announcement a) {
+    if (a.severity == AnnouncementSeverity.critical) return 0;
+    if (a.severity == AnnouncementSeverity.high) return 1;
+    if (a.type == AnnouncementType.productUpdate) return 2;
+    return 3;
+  }
 
   static bool isPriority(Announcement a) =>
       a.severity == AnnouncementSeverity.critical ||
-      a.severity == AnnouncementSeverity.high;
+      a.severity == AnnouncementSeverity.high ||
+      a.type == AnnouncementType.productUpdate;
 
   static bool _isExpiredAt(Announcement a, DateTime now) {
     final expiry = a.expiresAt;
     return expiry != null && !expiry.isAfter(now.toUtc());
   }
 
-  /// Unread, unexpired, high/critical announcements: critical first, then
-  /// newest published first. The id breaks ties so the order never
-  /// depends on the feed's own ordering.
+  /// Unread, unexpired high/critical announcements and app updates:
+  /// critical first, then high, then app updates, newest published first
+  /// within a rank. The id breaks ties so the order never depends on the
+  /// feed's own ordering.
   static List<Announcement> select(
     Iterable<Announcement> items, {
     DateTime? now,
@@ -36,7 +45,7 @@ abstract final class PriorityAnnouncements {
         .where((a) => isPriority(a) && !a.isRead && !_isExpiredAt(a, at))
         .toList();
     eligible.sort((a, b) {
-      final bySeverity = _rank(a.severity).compareTo(_rank(b.severity));
+      final bySeverity = _rank(a).compareTo(_rank(b));
       if (bySeverity != 0) return bySeverity;
       final aTime = a.publishedAt;
       final bTime = b.publishedAt;

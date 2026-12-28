@@ -9,9 +9,11 @@
 
 One message announces a new BROKA Android build. The administrator writes the
 words once, chooses in-app, SMS or both, and decides whether the download
-link is included (default https://broka.co.ke/download, overridable with any
-https://broka.co.ke address). Nothing outside broka.co.ke may be used as the
-download link: the same text goes out by SMS to every phone.
+link is included (default https://broka.co.ke/download/android - the same
+endpoint the website's Download button uses, so a tap downloads the APK
+straight away - overridable with any https://broka.co.ke address). Nothing
+outside broka.co.ke may be used as the download link: the same text goes out
+by SMS to every phone.
 
 In-app goes out as a `product_update` announcement through
 service_communications (its own recipients, reads and push ledger); SMS goes
@@ -95,14 +97,18 @@ def _now() -> datetime:
 # ── The download link ────────────────────────────────────────────────────────
 
 def default_download_link() -> str:
-    """Where the website serves the app: https://broka.co.ke/download.
+    """The website's direct APK download: https://broka.co.ke/download/android.
+
+    This is the URL behind the website's Download button: it responds with
+    the APK as an attachment, so the browser starts downloading instead of
+    landing on the download page first.
 
     Derived from STORE_LINK_BASE (…/store) so staging and production each
     point at their own site instead of hard-coding broka.co.ke."""
     base = (settings.store_link_base or "https://broka.co.ke/store").rstrip("/")
     if base.endswith("/store"):
         base = base[: -len("/store")]
-    return f"{base}/download"
+    return f"{base}/download/android"
 
 
 def _clean_link(value: Optional[str]) -> Optional[str]:

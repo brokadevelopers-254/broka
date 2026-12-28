@@ -147,6 +147,39 @@ abstract final class AnnouncementPresentation {
     if (!expiry.isAfter(current.toUtc())) return false;
     return expiry.difference(current) < const Duration(days: 3);
   }
+
+  /// The website's direct APK download - the same URL its Download button
+  /// points at. It answers with the APK as an attachment, so the browser
+  /// starts downloading straight away instead of opening another page.
+  static const String directDownloadUrl =
+      'https://broka.co.ke/download/android';
+
+  static bool _isBrokaHost(Uri uri) =>
+      uri.scheme == 'https' &&
+      (uri.host == 'broka.co.ke' || uri.host == 'www.broka.co.ke');
+
+  /// The link an announcement's action should open. A link to the site's
+  /// download page is rewritten to the direct APK endpoint, so a tap does
+  /// what the website's Download button does (an app update published
+  /// before the default link changed keeps working too).
+  static Uri? actionUri(Announcement a) {
+    final raw = a.deepLink;
+    if (raw == null || raw.isEmpty) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return null;
+    if (_isBrokaHost(uri) &&
+        (uri.path == '/download' || uri.path == '/download/')) {
+      return Uri.parse(directDownloadUrl);
+    }
+    return uri;
+  }
+
+  /// True when the announcement's action is the app download, so the
+  /// button says Download rather than Open in BROKA.
+  static bool isDownload(Announcement a) {
+    final uri = actionUri(a);
+    return uri != null && _isBrokaHost(uri) && uri.path == '/download/android';
+  }
 }
 
 /// Severity/type pill: icon + label, never colour alone (colour-blind
