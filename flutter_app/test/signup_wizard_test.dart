@@ -1,15 +1,36 @@
 // Covers the signup wizard's step split: one question per screen, which of
 // them are optional, and the validation that gates each Continue.
 //
-// Everything here reaches step 3 by skipping phone verification, so no test
-// in this file makes a network call. The OTP round trips themselves are
-// covered by the backend suite.
+// Phone OTP is mandatory, so the wizard helper drives the OTP round trip
+// against a MockClient (no real SMS or network). The backend's own OTP
+// behaviour is covered by the Python suite.
+
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:broka/screens/auth_screen.dart';
+
+/// Answers the signup OTP round trip with a valid token.
+MockClient _otpClient() => MockClient((req) async {
+      final body = jsonEncode(<String, Object>{
+        if (req.url.path.endsWith('/auth/otp/request')) ...{
+          'ok': true,
+          'expires_in_seconds': 300,
+        } else ...{
+          'phone_verify_token': 'test-phone-verify-token',
+        },
+      });
+      return http.Response(
+        body,
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
 
 void main() {
   setUp(() {
@@ -53,8 +74,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  /// Create Account, pick an account type, enter a phone, then skip
-  /// verification — which lands on the name step without touching the network.
+  /// Create Account, pick an account type, enter a phone, then verify the OTP
+  /// — which lands on the name step.
   Future<void> toNameStep(
     WidgetTester tester, {
     String accountType = 'I want to buy',
@@ -77,8 +98,16 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, '0706462869');
     await tester.pump();
-    await tester.tap(find.text('Skip for now — verify later'));
-    await settle(tester);
+    expect(find.text('Skip for now — verify later'), findsNothing);
+    await http.runWithClient(() async {
+      await tester.tap(find.text('Send Code'));
+      await settle(tester);
+      expect(find.text('Skip for now — verify later'), findsNothing);
+      expect(find.text('Verify'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, '123456');
+      await settle(tester);
+    }, _otpClient);
+    expect(find.text('Your Name'), findsOneWidget);
   }
 
   /// Walks name -> preferred -> email (skipped) -> password.

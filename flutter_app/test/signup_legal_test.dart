@@ -32,6 +32,11 @@ http.Response _json(Object body, int status) => http.Response(
       headers: {'content-type': 'application/json'},
     );
 
+/// Answers the signup OTP round trip so the wizard can reach the legal step.
+MockClient _otpClient() => MockClient((req) async => req.url.path.endsWith('/auth/otp/request')
+      ? _json({'ok': true, 'expires_in_seconds': 300}, 200)
+      : _json({'phone_verify_token': 'test-phone-verify-token'}, 200));
+
 class _FakeSelfie extends StatelessWidget {
   const _FakeSelfie();
 
@@ -110,7 +115,7 @@ void main() {
     await settle(tester);
   }
 
-  /// Buyer wizard: account type -> phone (OTP skipped) -> name ->
+  /// Buyer wizard: account type -> phone (OTP verified) -> name ->
   /// preferred -> email (skipped) -> password -> selfie -> Confirm.
   Future<void> toConfirmStep(WidgetTester tester) async {
     await tapText(tester, 'Create Account');
@@ -119,7 +124,13 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, '0706462869');
     await tester.pump();
-    await tapText(tester, 'Skip for now — verify later');
+    expect(find.text('Skip for now — verify later'), findsNothing);
+    await http.runWithClient(() async {
+      await tapText(tester, 'Send Code');
+      await tester.enterText(find.byType(TextField).first, '123456');
+      await settle(tester);
+    }, _otpClient);
+    expect(find.text('Your Name'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, 'Xavier Mwangi');
     await tester.pump();
