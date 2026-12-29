@@ -595,18 +595,18 @@ Counts: admin 107, optional 7, public 178, token 6, user 248.
 | POST | `/verify/purchase` | user | `purchase_verification` (backend/api/routers/verify.py:156) |
 | GET | `/verify/status` | user | `check_status` (backend/api/routers/verify.py:564) |
 | GET | `/verify/tiers` | public | `list_tiers` (backend/api/routers/verify.py:150) |
-| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:344) |
-| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:405) |
-| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:378) |
-| POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:121) |
-| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:301) |
-| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:599) |
-| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:662) |
-| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:640) |
-| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:479) |
-| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:528) |
-| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:569) |
-| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:321) |
+| GET | `/zeno/assistant/conversation` | user | `get_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:349) |
+| DELETE | `/zeno/assistant/conversation` | user | `delete_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:410) |
+| POST | `/zeno/assistant/conversation/append` | user | `append_assistant_conversation` (backend/api/domains/zeno_assistant/router.py:383) |
+| POST | `/zeno/assistant/turn` | user | `assistant_turn` (backend/api/domains/zeno_assistant/router.py:125) |
+| POST | `/zeno/escrow-guide/turn` | public | `escrow_guide_turn` (backend/api/domains/zeno_assistant/router.py:306) |
+| POST | `/zeno/listing-draft/autolist` | user | `autolist_listing_draft` (backend/api/domains/zeno_assistant/router.py:604) |
+| POST | `/zeno/listing-draft/autolist/price` | user | `autolist_listing_draft_price` (backend/api/domains/zeno_assistant/router.py:667) |
+| POST | `/zeno/listing-draft/autolist/turn` | user | `autolist_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:645) |
+| POST | `/zeno/listing-draft/describe` | user | `describe_listing_draft` (backend/api/domains/zeno_assistant/router.py:484) |
+| POST | `/zeno/listing-draft/describe/turn` | user | `describe_listing_draft_turn` (backend/api/domains/zeno_assistant/router.py:533) |
+| POST | `/zeno/listing-draft/price/turn` | user | `price_listing_draft` (backend/api/domains/zeno_assistant/router.py:574) |
+| GET | `/zeno/sessions/today` | user | `zeno_sessions_today` (backend/api/domains/zeno_assistant/router.py:326) |
 
 ## Backend modules
 
@@ -1263,7 +1263,7 @@ of a change.
 - **trust** — domains: listings, reviews; core: config; database
 - **users** — nothing outside itself
 - **verification** — nothing outside itself
-- **zeno_assistant** — domains: ai_broker, buy_agent, categories, escrow_directory, listings, media, premium, reviews, trust; core: client_ip, config, image_processing, rate_limit, vision; database, security
+- **zeno_assistant** — domains: ai_broker, buy_agent, categories, escrow_directory, listings, media, premium, reviews, store_orders, trust; core: client_ip, config, image_processing, rate_limit, vision; database, security
 
 ## Background jobs
 
@@ -1308,7 +1308,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 
 ## Backend tests
 
-225 files in `backend/tests/`.
+226 files in `backend/tests/`.
 
 - `test_account_moderation.py` — Restriction, suspension and reinstatement, enforced by the backend.
 - `test_admin_additions.py` — Admin additions: SMS cost hook, timeseries, detail reads, users search.
@@ -1391,6 +1391,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `test_dispute_summary.py` — GET /disputes/v2/stats/summary is public, so its aggregate must never run per request - with Redis or without it.
 - `test_email_otp.py` — Email OTP: request, verify, and the handoff into /auth/register.
 - `test_escrow.py` — BROKA - Escrow & Deal Tests (v3.0) Tests deal finalization, delivery confirmation, audit log creation.
+- `test_escrow_deal_gate.py` — The escrow visual guide needs a deal (2026-12-28).
 - `test_escrow_directory.py` — The provider directory's rules (api/domains/escrow_directory/): which links are official, what counts as current, what an admin edit may an…
 - `test_escrow_directory_api.py` — The provider directory over HTTP: GET /escrow-providers..., the admin endpoints under /admin/escrow-providers, and what they do to Zeno and…
 - `test_escrow_fees.py` — The fee calculator (escrow_directory/fees.py): every published band, every boundary, every rounding rule, and every case where it must refu…
