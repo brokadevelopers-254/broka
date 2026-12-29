@@ -615,11 +615,10 @@ void main() {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-/// The first card in the rail, which leads with Trending since the
-/// popularity pass (2026-11-02). Width-sensitive assertions use this rather
-/// than a name further along the list, which a narrow viewport never builds -
-/// the rail is a lazy horizontal ListView.
-const _firstRailCard = 'Trending';
+/// The first card in the rail, which leads with Online Store. Width-sensitive
+/// assertions use this rather than a name further along the list, which a
+/// narrow viewport never builds - the rail is a lazy horizontal ListView.
+const _firstRailCard = 'Online Store';
 
 /// Scrolls Home's one scroll view by [dy] (negative scrolls down the feed)
 /// and lets the frame settle. Uses the ScrollPosition directly rather than a
