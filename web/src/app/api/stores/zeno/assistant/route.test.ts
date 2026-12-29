@@ -95,6 +95,7 @@ describe('POST /api/stores/zeno/assistant', () => {
       language: 'english',
       mode: 'text',
       screen_context: 'escrow_services',
+      channel: 'web',
     })
 
     const data = await res.json()

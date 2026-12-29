@@ -71,6 +71,22 @@ export interface GuideTurn {
   link: GuideLink | null
   /** Kenya Escrow visual guidance card state, when the backend's visual guide answered this turn. */
   visualGuide?: VisualGuide
+  /** Open orders to pick from when the visual guide needs a deal to guide
+   *  through and this visitor has not sent one (backend assistant_turn
+   *  channel "web": the OPEN_ORDER action). Each opens that order's page,
+   *  where its own Zeno guide has the deal in front of it. */
+  orderChoices?: OrderChoice[]
+}
+
+/** One open store order Zeno may guide the signed-in visitor through: what it
+ *  is for and where, never the buyer's address, phone or note. */
+export interface OrderChoice {
+  orderId: string
+  reference: string
+  item: string
+  storeName: string
+  role: 'buyer' | 'seller'
+  statusLabel: string
 }
 
 export interface VisualGuideControl {
@@ -147,6 +163,9 @@ export interface AssistantPayload {
   language: 'english'
   mode: 'text'
   screen_context: 'escrow_services'
+  /** The web storefront: when the visual guide has no deal to guide through
+   *  yet, the backend asks about this visitor's open store orders. */
+  channel: 'web'
   guide_context?: VisualGuideContext
 }
 
@@ -492,6 +511,7 @@ export function assistantRequest(body: Record<string, unknown>): AssistantPayloa
     language: 'english',
     mode: 'text',
     screen_context: 'escrow_services',
+    channel: 'web',
     ...(guideContext ? { guide_context: guideContext } : {}),
   }
 }
@@ -590,10 +610,49 @@ export function guideTurn(data: unknown): GuideTurn {
 }
 
 /** Shapes a POST /zeno/assistant/turn response for the webstore. Keeps reply,
- *  bounded suggestions, and a validated provider link; strips mobile actions
- *  and backend metadata. */
+ *  bounded suggestions, a validated provider link, the visual guide and the
+ *  open-order choices of the deal gate; strips mobile actions and backend
+ *  metadata. */
 export function assistantTurn(data: unknown): GuideTurn {
-  return guideTurn(data)
+  const base = guideTurn(data)
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
+  const action = d.action && typeof d.action === 'object' ? (d.action as Record<string, unknown>) : null
+  // Raw API shape (action.order_choices) or an already-shaped turn (orderChoices):
+  // ZenoGuide parses webFetch results too, so a second pass must be lossless.
+  const raw = action && action.type === 'OPEN_ORDER' ? action.order_choices : d.orderChoices
+  const orderChoices = parseOrderChoices(raw)
+  return orderChoices.length ? { ...base, orderChoices } : base
+}
+
+const ORDER_ID = /^[A-Za-z0-9_-]{1,64}$/
+
+function parseOrderChoices(raw: unknown): OrderChoice[] {
+  if (!Array.isArray(raw)) return []
+  const out: OrderChoice[] = []
+  for (const c of raw) {
+    if (out.length === 4) break
+    if (!c || typeof c !== 'object') continue
+    const d = c as Record<string, unknown>
+    const idRaw = d.order_id ?? d.orderId
+    const id = typeof idRaw === 'string' ? idRaw.trim() : ''
+    const role = d.role === 'seller' ? 'seller' : d.role === 'buyer' ? 'buyer' : null
+    if (!ORDER_ID.test(id) || !role) continue
+    out.push({
+      orderId: id,
+      reference: clean(d.reference, 24),
+      item: clean(d.item, 120),
+      storeName: clean(d.store_name ?? d.storeName, 80),
+      role,
+      statusLabel: clean(d.status_label ?? d.statusLabel, 60),
+    })
+  }
+  return out
+}
+
+/** What an order-choice chip says: what the order is for and where. */
+export function orderChoiceLabel(c: OrderChoice): string {
+  const parts = [c.item, c.storeName].filter(Boolean)
+  return parts.length ? parts.join(' · ') : c.reference || 'Your order'
 }
 
 const STEP = /^Step (\d+) of (\d+) [·-] (Buying|Selling) with (.+?)\s*$/

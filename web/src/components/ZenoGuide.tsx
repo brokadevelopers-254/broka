@@ -51,6 +51,7 @@ import {
   latestStep,
   matchProviderChoice,
   nextShownAssetIds,
+  orderChoiceLabel,
   PROVIDER_SELECTION_TEXT,
   replyBlocks,
   SEE_SERVICES,
@@ -59,6 +60,7 @@ import {
 } from '@/lib/zeno-guide'
 
 import { asset } from '@/lib/links'
+import { orderPath, sellerOrderPath } from '@/lib/orders'
 import { Icon } from './Icon'
 import { SignInPanel } from './SignInPanel'
 import { useProviderPrep } from './TransactionPrep'
@@ -626,7 +628,7 @@ export function ZenoGuide({
                     onSend={(msg) => void send(msg)}
                   />
                 )}
-                {m === newest && !pending && m.turn && (m.turn.link || m.turn.suggestions.length > 0) && (
+                {m === newest && !pending && m.turn && (m.turn.link || m.turn.suggestions.length > 0 || (m.turn.orderChoices?.length ?? 0) > 0) && (
                   <div className={styles.replies} data-testid="zeno-guide-replies">
                     {m.turn.link && (
                       <button
@@ -639,6 +641,19 @@ export function ZenoGuide({
                         {m.turn.link.label} <Icon name="arrow" size={15} />
                       </button>
                     )}
+                    {/* No deal in hand: the orders Zeno can walk through, each
+                        opening its own page where the guide has the deal. */}
+                    {(m.turn.orderChoices ?? []).map((c) => (
+                      <Link
+                        key={c.orderId}
+                        className={styles.chip}
+                        href={c.role === 'seller' ? sellerOrderPath(c.orderId) : orderPath(c.orderId)}
+                        onClick={close}
+                        data-testid={`zeno-order-choice-${c.orderId}`}
+                      >
+                        {orderChoiceLabel(c)} <Icon name="arrow" size={14} />
+                      </Link>
+                    ))}
                     {m.turn.suggestions.map((s) =>
                       s === SEE_SERVICES ? (
                         servicesHref ? (

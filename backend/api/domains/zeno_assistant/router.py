@@ -94,6 +94,10 @@ class AssistantTurnIn(BaseModel):
     # (zeno_assistant/visual_guides). Sanitised to a strict whitelist below so
     # a caller cannot paste arbitrary text or huge objects into a billed prompt.
     guide_context: Optional[dict] = None
+    # "web" from the website's storefront Zeno (web/src/lib/zeno-guide.ts
+    # assistantRequest): when the visual escrow guide needs a deal to guide
+    # through and none was sent, the website's deals are its store orders.
+    channel: Optional[Literal["web"]] = None
 
     @model_validator(mode="after")
     def _something_to_answer(self):
@@ -220,6 +224,7 @@ async def assistant_turn(
             image_base64=image,
             screen_context=body.screen_context,
             guide_context=body.guide_context,
+            channel=body.channel,
         )
         if isinstance(turn, dict) and turn.get("source") == "fallback":
             # No model answered ("Sorry, that wasn't successful"): the user

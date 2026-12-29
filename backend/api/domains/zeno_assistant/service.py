@@ -43,7 +43,8 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.database import User
+from api.database import Deal, DealStatus, User
+from api.models.store import Store
 from api.domains.ai_broker.service import AIBrokerService
 from api.domains.escrow_directory import catalogue
 from . import (contacts, conversation, escrow_walkthrough, fraud_guidance, guides, intents, knowledge,
@@ -312,27 +313,33 @@ async def escrow_guide_turn(db: AsyncSession, message: str, history: list[dict],
     records = await catalogue.refresh(lambda: directory.load_stored(db))
 
     if visual_guides.should_handle(message, history, guide_context):
-        manifest = visual_guides.manifest_for(
-            (guide_context or {}).get("provider_id") if isinstance(guide_context, dict) else None
-        ) or visual_guides.manifest_for("kenya_escrow")
-        if manifest is not None:
-            out = await visual_guides.run_turn(
-                manifest,
-                message=message,
-                history=history,
-                voice=False,
-                guide_context=guide_context,
-                model_service=None,
-            )
-            reply, blocked = _guard_visual_reply(manifest, out, message, records)
-            return {
-                "reply": reply,
-                "action": None,
-                "source": "rules",
-                "suggestions": out["suggestions"],
-                "visual_guide": out["visual_guide"],
-                **({"guarded": blocked} if blocked else {}),
-            }
+        if (visual_guides.has_deal(guide_context)
+                or visual_guides.is_general_escrow_question(message)
+                or visual_guides.is_intro_control(message, history, guide_context)):
+            manifest = visual_guides.manifest_for(
+                (guide_context or {}).get("provider_id") if isinstance(guide_context, dict) else None
+            ) or visual_guides.manifest_for("kenya_escrow")
+            if manifest is not None:
+                out = await visual_guides.run_turn(
+                    manifest,
+                    message=message,
+                    history=history,
+                    voice=False,
+                    guide_context=guide_context,
+                    model_service=None,
+                )
+                reply, blocked = _guard_visual_reply(manifest, out, message, records)
+                return {
+                    "reply": reply,
+                    "action": None,
+                    "source": "rules",
+                    "suggestions": out["suggestions"],
+                    "visual_guide": out["visual_guide"],
+                    **({"guarded": blocked} if blocked else {}),
+                }
+        # No deal in hand (the standalone Zeno screen): a guest has no deals
+        # to be asked about, and must be told where guidance happens.
+        return _guest_deal_gate()
 
     text = intents.normalise(message)
     walk = escrow_walkthrough.turn(text, history)
@@ -369,6 +376,327 @@ async def _resolve(db: AsyncSession, user_id: str, action: dict) -> tuple[dict, 
 # Screenshot-only figures (the demo amounts and homepage stat totals) are
 # allowed ONLY on that stage's visual-guide turn (manifest.stage_demo_amounts),
 # never on general chat - and guard_reply's phone/URL/promise checks still run.
+
+
+# ── The escrow visual guide needs a deal ───────────────────────────────────
+# The provider's visual guide walks through ONE deal: its item, its amount,
+# its side. In the deal's own room that deal is injected by the server
+# (negotiate.py _room_visual_turn); from Stage 1 preparation the screen sends
+# its deal context. From the standalone Zeno screen, with no deal in hand,
+# Zeno only explains what escrow is / how it works - anything that asks to be
+# guided through paying is asked which ongoing deal it means (app: the
+# negotiation room; web storefront: the order) and continues in that deal's
+# own Zeno room, where the visual guide has the deal in front of it.
+
+_TERMINAL_DEALS = (DealStatus.released, DealStatus.refunded, DealStatus.cancelled)
+_AFFIRMATIVE = re.compile(
+    r"^(?:yes|yeah|yep|sure|ok(?:ay)?|that one|the first(?: one)?|ndio|sawa|correct|right)\s*[.!]*$", re.I)
+_DEAL_QUESTION = re.compile(
+    r"^(?:Is it your ongoing negotiation |Which ongoing negotiation do you mean\?|Ni mazungumzo (?:yako|yapi)\b)", re.I)
+_ORDER_QUESTION = re.compile(r"^(?:Is it your order |Which order do you mean\? Is it your order )", re.I)
+
+
+def _first_of(name: str) -> str:
+    parts = (name or "").split()
+    return parts[0] if parts else ""
+
+
+def _deal_phrase(p: contacts.Partner, sw: bool = False) -> str:
+    first = _first_of(p.peer_name) or ("wewe" if sw else "them")
+    title = (p.listing_name or "").strip()
+    if sw:
+        return f"na {first}" + (f" kuhusu {title}" if title else "")
+    if not title:
+        return f"with {first}"
+    if title.lower().startswith(("the ", "a ", "an ")):
+        return f"with {first} concerning {title}"
+    return f"with {first} concerning the {title}"
+
+
+def _open_deal_turn(p: contacts.Partner, language: str) -> dict:
+    """One deal confirmed: open its Zeno room, where the visual guide runs
+    with that deal in front of it."""
+    sw = _sw(language)
+    first = _first_of(p.peer_name) or ("them" if not sw else "wewe")
+    title = (p.listing_name or "").strip()
+    if sw:
+        reply = (f"Nafungua mazungumzo yako na {first}" + (f" kuhusu {title}" if title else "")
+                 + ". Nitaendelea na mwongozo wa Kenya Escrow hapo.")
+    else:
+        reply = (f"Opening your chat with {first}" + (f" about {title}" if title else "")
+                 + ". I'll continue the Kenya Escrow guide there.")
+    return {
+        "reply": reply,
+        "action": {
+            "type": "OPEN_CHAT",
+            "target": p.to_target(),
+            "requires_confirmation": False,
+            "start_escrow_guide": True,
+        },
+        "source": "rules",
+    }
+
+
+def _deal_choices_turn(shown: list[contacts.Partner], language: str) -> dict:
+    """Ask which ongoing negotiation it is, listing the ones there are."""
+    sw = _sw(language)
+    phrases = [_deal_phrase(p, sw) for p in shown]
+    if len(phrases) == 1:
+        reply = (f"Ni mazungumzo yako {phrases[0]}?" if sw
+                 else f"Is it your ongoing negotiation {phrases[0]}?")
+    else:
+        joined = (", ".join(phrases[:-1]) + f", au {phrases[-1]}" if sw
+                  else ", ".join(phrases[:-1]) + f", or {phrases[-1]}")
+        reply = (f"Ni mazungumzo yapi? Ni yako {joined}?" if sw
+                 else f"Which ongoing negotiation do you mean? Is it your negotiation {joined}?")
+    return {
+        "reply": reply,
+        "action": {
+            "type": "OPEN_CHAT",
+            "choices": [p.to_target() for p in shown[:MAX_CHOICES]],
+            "requires_confirmation": True,
+            "start_escrow_guide": True,
+            "choices_title": "Mkataba upi nikuongoze?" if sw else "Which deal should I guide you through?",
+        },
+        "source": "rules",
+    }
+
+
+def _no_ongoing_deal(language: str) -> dict:
+    sw = _sw(language)
+    if sw:
+        return {
+            "reply": ("Huna mazungumzo yanayoendelea sasa, kwa hivyo sina mkataba wa kukuongoza kuulipia. "
+                      "Ukiongea na muuzaji au mnunuzi kuhusu bidhaa, gusa Escrow kwenye mazungumzo hayo "
+                      "nami nitakuongoza hatua kwa hatua. Naweza pia kukueleza escrow ni nini."),
+            "action": None,
+            "suggestions": ["Escrow ni nini?", "Escrow inafanyaje kazi?"],
+            "source": "rules",
+        }
+    return {
+        "reply": ("You don't have an ongoing negotiation right now, so there's no deal for me to walk "
+                  "through. When you're chatting with a buyer or seller about an item, tap Escrow in that "
+                  "chat and I'll guide you through paying safely there. I can also explain what escrow is "
+                  "and how it works."),
+        "action": None,
+        "suggestions": ["What is escrow?", "How does escrow work?"],
+        "source": "rules",
+    }
+
+
+def _asked_about_deal(history: list[dict], partners: list[contacts.Partner]) -> list[contacts.Partner]:
+    """The negotiation(s) Zeno's last question was about, when the user
+    answers it with a plain "yes"."""
+    last = ""
+    for h in reversed((history or [])[-8:]):
+        if h.get("role") != "user":
+            last = str(h.get("content") or "")
+            break
+    text = last.strip()
+    if not text or not _DEAL_QUESTION.match(text):
+        return []
+    low = text.lower()
+    found = []
+    for p in partners:
+        first = _first_of(p.peer_name).lower()
+        title = (p.listing_name or "").strip().lower()
+        if first and first in low and (not title or title in low):
+            found.append(p)
+    return found
+
+
+async def _ongoing_partners(db: AsyncSession, user_id: str) -> list[contacts.Partner]:
+    """The user's negotiation threads, newest first, minus any whose deal is
+    already finished (released, refunded, cancelled) - not something to
+    guide anyone through."""
+    partners = await contacts.conversation_partners(db, user_id)
+    if not partners:
+        return []
+    top = partners[:12]
+    rows = (await db.execute(
+        select(Deal.listing_id, Deal.buyer_id, Deal.status).where(
+            Deal.listing_id.in_({p.listing_id for p in top}),
+            Deal.buyer_id.in_({p.buyer_id for p in top}),
+        )
+    )).all()
+    finished = {(lid, bid) for lid, bid, st in rows if st in _TERMINAL_DEALS}
+    return [p for p in partners if (p.listing_id, p.buyer_id) not in finished]
+
+
+def _order_choice(o: dict, role: str) -> dict:
+    """One open store order, as the web storefront's Zeno can show it: what
+    it is for and where, never the buyer's address, phone or note."""
+    item = (o.get("first_item") or "").strip()
+    count = int(o.get("item_count") or 0)
+    if item and count > 1:
+        item = f"{item} +{count - 1} more"
+    return {
+        "order_id": o.get("id") or "",
+        "reference": o.get("reference") or "",
+        "item": item,
+        "store_name": ((o.get("store") or {}).get("name") or "").strip(),
+        "role": role,
+        "status_label": o.get("status_label") or "",
+        "_at": o.get("updated_at") or "",
+    }
+
+
+def _public_order(c: dict) -> dict:
+    return {k: v for k, v in c.items() if not k.startswith("_")}
+
+
+def _order_phrase(c: dict) -> str:
+    item, store = c["item"], c["store_name"]
+    if item and store:
+        return f"for {item} from {store}"
+    if item:
+        return f"for {item}"
+    if c["reference"]:
+        return c["reference"]
+    return "on BROKA"
+
+
+async def _open_store_orders(db: AsyncSession, user_id: str) -> list[dict]:
+    """The signed-in storefront visitor's open orders, as buyer and as store
+    owner, most recently changed first. A store-order read that fails leaves
+    the gate with the orders it could read - never a failed turn."""
+    from api.domains.store_orders import service as orders
+    rows: list[tuple[str, dict]] = []
+    try:
+        buyer = await orders.list_for_buyer(db, user_id, scope="open", limit=MAX_CHOICES)
+        for o in buyer.get("items", []):
+            c = _order_choice(o, "buyer")
+            rows.append((c["_at"], c))
+    except Exception:
+        logger.warning("[zeno_assistant] open buyer orders unavailable", exc_info=True)
+    try:
+        stores = (await db.execute(
+            select(Store).where(Store.owner_id == user_id, Store.deleted_at.is_(None))
+        )).scalars().all()
+        for store in stores:
+            res = await orders.list_for_store(db, store, group="open", limit=MAX_CHOICES)
+            for o in res.get("items", []):
+                c = _order_choice(o, "seller")
+                rows.append((c["_at"], c))
+    except Exception:
+        logger.warning("[zeno_assistant] open seller orders unavailable", exc_info=True)
+    rows.sort(key=lambda r: r[0], reverse=True)
+    return [c for _, c in rows[:MAX_CHOICES]]
+
+
+def _order_named(c: dict, said: str) -> bool:
+    if not said:
+        return False
+    if c["reference"] and c["reference"].lower() in said:
+        return True
+    item = c["item"].split(" +")[0].strip().lower()
+    if item and item in said:
+        return True
+    store = c["store_name"].strip().lower()
+    return bool(store and store in said)
+
+
+def _orders_asked_about(history: list[dict], orders: list[dict]) -> list[dict]:
+    last = ""
+    for h in reversed((history or [])[-8:]):
+        if h.get("role") != "user":
+            last = str(h.get("content") or "")
+            break
+    text = last.strip()
+    if not text or not _ORDER_QUESTION.match(text):
+        return []
+    low = text.lower()
+    found = []
+    for c in orders:
+        item = c["item"].split(" +")[0].strip().lower()
+        store = c["store_name"].strip().lower()
+        if item and item in low and (not store or store in low):
+            found.append(c)
+    return found
+
+
+def _open_order_turn(c: dict) -> dict:
+    return {
+        "reply": f"Opening your order {_order_phrase(c)}. I'll continue the Kenya Escrow guide there.",
+        "action": {
+            "type": "OPEN_ORDER",
+            "requires_confirmation": False,
+            "order_choices": [_public_order(c)],
+        },
+        "source": "rules",
+    }
+
+
+def _order_choices_turn(shown: list[dict]) -> dict:
+    phrases = [_order_phrase(c) for c in shown]
+    if len(phrases) == 1:
+        reply = f"Is it your order {phrases[0]}?"
+    else:
+        joined = ", ".join(f"your order {p}" for p in phrases[:-1]) + f", or your order {phrases[-1]}"
+        reply = f"Which order do you mean? Is it {joined}?"
+    return {
+        "reply": reply,
+        "action": {
+            "type": "OPEN_ORDER",
+            "requires_confirmation": True,
+            "order_choices": [_public_order(c) for c in shown[:MAX_CHOICES]],
+        },
+        "source": "rules",
+    }
+
+
+def _no_open_order() -> dict:
+    return {
+        "reply": ("I couldn't find an open order on your account. Step-by-step escrow guidance is for a "
+                  "specific order - open the order you want help with, or start one from a store, and ask "
+                  "me there. I can explain what escrow is and how it works right here."),
+        "action": None,
+        "suggestions": ["What is escrow?", "How does escrow work?"],
+        "source": "rules",
+    }
+
+
+def _guest_deal_gate() -> dict:
+    """The public (no account) route has no deals to ask about: say where
+    guidance happens instead of starting it with no deal in hand."""
+    return {
+        "reply": ("I walk through Kenya Escrow step by step for one specific deal, so I can't start without "
+                  "knowing which one. Open the order you want help with and ask me there - or sign in to "
+                  "pick the order here. I can explain what escrow is and how it works right now, though."),
+        "action": None,
+        "suggestions": ["What is escrow?", "How does escrow work?"],
+        "source": "rules",
+    }
+
+
+async def _escrow_deal_gate(
+    db: AsyncSession, user_id: str, message: str, history: list[dict], language: str,
+    *, channel: Optional[str] = None,
+) -> dict:
+    """The standalone Zeno screen with no deal in hand asked to be guided
+    through paying with escrow: ask which ongoing deal it is and open that
+    deal's own Zeno room. The app's deals are its negotiations; the web
+    storefront's are its orders."""
+    if channel == "web":
+        orders = await _open_store_orders(db, user_id)
+        if not orders:
+            return _no_open_order()
+        picked = [c for c in orders if _order_named(c, (message or "").lower())]
+        if not picked and _AFFIRMATIVE.match((message or "").strip()):
+            picked = _orders_asked_about(history, orders)
+        if len(picked) == 1:
+            return _open_order_turn(picked[0])
+        return _order_choices_turn((picked or orders)[:MAX_CHOICES])
+
+    partners = await _ongoing_partners(db, user_id)
+    if not partners:
+        return _no_ongoing_deal(language)
+    picked = contacts.resolve(partners, message)
+    if not picked and _AFFIRMATIVE.match((message or "").strip()):
+        picked = _asked_about_deal(history, partners)
+    if len(picked) == 1:
+        return _open_deal_turn(picked[0], language)
+    return _deal_choices_turn((picked or partners)[:MAX_CHOICES], language)
 
 
 async def _visual_guide_turn(
@@ -432,6 +760,7 @@ async def assistant_turn(
     image_base64: Optional[str] = None,
     screen_context: Optional[str] = None,
     guide_context: Optional[dict] = None,
+    channel: Optional[str] = None,
 ) -> dict:
     # [screen_context]: the screen in front, when it is one Zeno knows
     # (conversation.SCREENS). Only the model hears of it; the walkthrough,
@@ -451,8 +780,19 @@ async def assistant_turn(
     # and the command fast path, so "Continue", "Back" and "I'm buying an Airtel
     # router..." stay inside the visual guide rather than triggering legacy steps
     # or a SEARCH/NAVIGATE command. Only engages for providers with a manifest.
+    #
+    # The visual guide walks through ONE deal, so it only runs here with a deal
+    # in hand (the screen's deal context, or Stage 1 preparation): with none,
+    # only a general "what is escrow / how it works" question or a control on
+    # the introduction is answered; anything else is asked which ongoing deal
+    # it means, and continues in that deal's own Zeno room (_escrow_deal_gate).
     if image_base64 is None and visual_guides.should_handle(message, history, guide_context):
-        return await _visual_guide_turn(db, user_id, message, history, language, voice, guide_context, records)
+        if (visual_guides.has_deal(guide_context)
+                or visual_guides.is_general_escrow_question(message)
+                or visual_guides.is_intro_control(message, history, guide_context)):
+            return await _visual_guide_turn(db, user_id, message, history, language, voice,
+                                            guide_context, records)
+        return await _escrow_deal_gate(db, user_id, message, history, language, channel=channel)
 
     if not image_base64:
         walk = escrow_walkthrough.turn(intents.normalise(message), history)

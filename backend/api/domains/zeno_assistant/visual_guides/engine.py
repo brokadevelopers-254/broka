@@ -420,6 +420,75 @@ def should_handle(message: str, history: list[dict], guide_context: Any) -> bool
     return True
 
 
+# ── Deal gate for the standalone Zeno screen ───────────────────────────────
+# The visual guide walks a person through paying for ONE deal (its item, its
+# amount, its role). In the deal's own room that deal is known and injected by
+# the server (negotiate.py _room_visual_turn); from Stage 1 preparation the
+# screen sends its deal context. In the standalone Zeno screen, with no deal
+# in hand, only the explanation of what escrow is / how it works may be shown
+# there: anything that wants to be taken through paying is asked which
+# ongoing deal it is about first (service.py _escrow_deal_gate), then
+# continues in that deal's own Zeno room.
+
+# A question that only asks what escrow is, or how it works - answered without
+# a deal. Anything else ("Guide me through Kenya Escrow", "Help me pay with
+# escrow", "Continue") is a request to be guided through a deal.
+_GENERAL_ESCROW_QUESTION = re.compile(
+    r"^(?:"
+    r"(?:what|what's|whats|what is|what are|what exactly is|what does|what do|"
+    r"tell me about|explain|teach me about)\b[^.?!]{0,60}\b(?:escrow|kenya escrow)\b"
+    r"|how (?:does|do|can|is|will)\b[^.?!]{0,50}\b(?:escrow|kenya escrow)\b"
+    r"|how (?:does|do|can) (?:it|this|that) work\b"
+    r"|what(?:'s| is) (?:it|this|that)\b"
+    r"|(?:is|are)\b[^.?!]{0,25}\b(?:escrow|kenya escrow)\b[^.?!]{0,25}"
+    r"\b(?:safe|legit|real|trustworthy|regulated|a scam)\b"
+    r"|why (?:use|do i need|would i use)\b[^.?!]{0,25}\b(?:escrow|kenya escrow)\b"
+    r"|escrow(?: ni nini)?|kenya escrow|escrow payments?|escrow services?"
+    r"|eleza escrow|escrow inafanyaje kazi"
+    r")[\s?.!]*$",
+    re.I,
+)
+
+# Controls on the introduction screen (and plain "back"/"repeat"/"restart"
+# there): they only explain or re-show what escrow is, so they stay available
+# without a deal while the guide is still on the introduction. "Continue" is
+# deliberately absent: it moves on to the deal's own details.
+_INTRO_CONTROL = re.compile(
+    r"^(?:i can see this screen|i can see it|my screen looks different|i'?m stuck|i am stuck|"
+    r"repeat(?: this step)?|show (?:me )?(?:this|that) (?:step|screen|image|picture) again|"
+    r"show (?:it|this) again|start over|start again|restart|from the (?:start|beginning)|"
+    r"back|go back|previous(?: step| stage)?|last step|rudi|rudia)\s*[.!?]*$",
+    re.I,
+)
+
+
+def has_deal(guide_context: Any) -> bool:
+    """True when the screen sent a deal context (Stage 1 preparation, or a
+    deal's own room). The guide may then walk through that deal."""
+    return bool(clean_guide_context(guide_context).get("deal"))
+
+
+def is_general_escrow_question(message: str) -> bool:
+    """True when the user only asks what escrow is or how it works."""
+    return bool(_GENERAL_ESCROW_QUESTION.match((message or "").strip()))
+
+
+def _current_stage(guide_context: Any, history: list[dict]) -> Optional[str]:
+    ctx = clean_guide_context(guide_context)
+    if ctx.get("stage"):
+        return ctx["stage"]
+    hs = _history_state(history)
+    return hs.get("stage") if hs else None
+
+
+def is_intro_control(message: str, history: list[dict], guide_context: Any) -> bool:
+    """True for a control that stays on the introduction (what escrow is)
+    while no deal is known yet."""
+    if not _INTRO_CONTROL.match((message or "").strip()):
+        return False
+    return _current_stage(guide_context, history) in (None, "provider_intro")
+
+
 def _parse_mode(message: str) -> str:
     t = re.sub(r"\s+", " ", (message or "").strip().lower()).rstrip("!?.").strip()
     if _RESTART_PHRASES.search(t):

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type EscrowProvider, UNDOCUMENTED_SETUP } from './escrow-providers'
-import { ASSISTANT_PATH, assistantRequest, assistantTurn, CANNOT_CONFIRM, type GuideLink, guideRequest, guideTurn, latestStep, resolveGuideLink, stepOf } from './zeno-guide'
+import { ASSISTANT_PATH, assistantRequest, assistantTurn, CANNOT_CONFIRM, type GuideLink, guideRequest, guideTurn, latestStep, orderChoiceLabel, resolveGuideLink, stepOf } from './zeno-guide'
 
 const provider = (id: string, name: string, domain: string, url = `https://${domain}/`): EscrowProvider => ({
   id,
@@ -210,6 +210,7 @@ describe('conversational assistant request and response shaping', () => {
     expect(payload!.language).toBe('english')
     expect(payload!.mode).toBe('text')
     expect(payload!.screen_context).toBe('escrow_services')
+    expect(payload!.channel).toBe('web')
     expect(payload).not.toHaveProperty('user_id')
     expect(payload).not.toHaveProperty('listing_id')
     expect(assistantRequest({ message: '   ' })).toBeNull()
@@ -250,5 +251,91 @@ describe('conversational assistant request and response shaping', () => {
       provider: 'Kenya Escrow',
     })
     expect(latestStep(['Hello, how can I help?'])).toBeNull()
+  })
+})
+
+describe('the deal gate: open orders to pick from', () => {
+  const rawChoice = (over: Record<string, unknown> = {}) => ({
+    order_id: 'ord_123',
+    reference: 'BR-1234',
+    item: 'Samsung A15 phone',
+    store_name: 'Amina Phones',
+    role: 'buyer',
+    status_label: 'Paid',
+    ...over,
+  })
+
+  it('reads the OPEN_ORDER action\u2019s public order choices and drops the action', () => {
+    const turn = assistantTurn({
+      reply: 'Which order should I guide you through?',
+      suggestions: [],
+      action: {
+        type: 'OPEN_ORDER',
+        target: '/store/orders',
+        requires_confirmation: false,
+        order_choices: [
+          rawChoice(),
+          rawChoice({ order_id: 'ord_456', item: 'Sofa set', store_name: 'Xavier Furniture', role: 'seller', status_label: 'Awaiting release' }),
+        ],
+      },
+      model_calls: 2,
+    })
+    expect(turn.orderChoices).toEqual([
+      { orderId: 'ord_123', reference: 'BR-1234', item: 'Samsung A15 phone', storeName: 'Amina Phones', role: 'buyer', statusLabel: 'Paid' },
+      { orderId: 'ord_456', reference: 'BR-1234', item: 'Sofa set', storeName: 'Xavier Furniture', role: 'seller', statusLabel: 'Awaiting release' },
+    ])
+    expect(turn).not.toHaveProperty('action')
+    expect(turn).not.toHaveProperty('model_calls')
+    // A second pass over an already-shaped turn is lossless.
+    expect(assistantTurn(turn).orderChoices).toEqual(turn.orderChoices)
+  })
+
+  it('never carries order choices from any action other than OPEN_ORDER', () => {
+    for (const type of ['CALL', 'OPEN_CHAT', 'OPEN_STORE_ORDERS', 'OPEN_GUIDE']) {
+      const turn = assistantTurn({
+        reply: 'Hi',
+        action: { type, order_choices: [rawChoice()] },
+      })
+      expect(turn.orderChoices, type).toBeUndefined()
+    }
+    expect(assistantTurn({ reply: 'Hi', action: { type: 'OPEN_ORDER' } }).orderChoices).toBeUndefined()
+  })
+
+  it('drops malformed choices, refuses more than four, and clips every field', () => {
+    const turn = assistantTurn({
+      reply: 'Pick one',
+      action: {
+        type: 'OPEN_ORDER',
+        order_choices: [
+          rawChoice({ order_id: '../etc/passwd' }),
+          rawChoice({ order_id: '' }),
+          rawChoice({ order_id: 42 }),
+          rawChoice({ order_id: 'a'.repeat(65) }),
+          rawChoice({ role: 'admin' }),
+          rawChoice({ role: undefined }),
+          null,
+          'ord_789',
+          rawChoice({ order_id: 'ord_1', item: 'x'.repeat(500), store_name: '  ', reference: 'r'.repeat(100) }),
+          rawChoice({ order_id: 'ord_2' }),
+          rawChoice({ order_id: 'ord_3' }),
+          rawChoice({ order_id: 'ord_4' }),
+          rawChoice({ order_id: 'ord_5' }),
+        ],
+      },
+    })
+    expect(turn.orderChoices).toHaveLength(4)
+    expect(turn.orderChoices!.map((c) => c.orderId)).toEqual(['ord_1', 'ord_2', 'ord_3', 'ord_4'])
+    const first = turn.orderChoices![0]!
+    expect(first.item).toHaveLength(120)
+    expect(first.storeName).toBe('')
+    expect(first.reference).toHaveLength(24)
+  })
+
+  it('labels a choice by what the order is for and where, with honest fallbacks', () => {
+    const choice = { orderId: 'o', reference: '', item: 'Samsung A15 phone', storeName: 'Amina Phones', role: 'buyer' as const, statusLabel: '' }
+    expect(orderChoiceLabel(choice)).toBe('Samsung A15 phone · Amina Phones')
+    expect(orderChoiceLabel({ ...choice, storeName: '' })).toBe('Samsung A15 phone')
+    expect(orderChoiceLabel({ ...choice, item: '', storeName: '' })).toBe('Your order')
+    expect(orderChoiceLabel({ ...choice, item: '', storeName: '', reference: 'BR-1234' })).toBe('BR-1234')
   })
 })

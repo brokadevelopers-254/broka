@@ -542,7 +542,7 @@ class _Choices extends StatelessWidget {
       padding: EdgeInsets.all(large ? 14 : 10),
       decoration: _glass(BrokaColors.neonPurple, large: large),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Text(call ? 'Who should I call?' : 'Whose chat?',
+        Text(action.choicesTitle ?? (call ? 'Who should I call?' : 'Whose chat?'),
             style: TextStyle(color: BrokaColors.textMid, fontSize: large ? 13 : 11.5, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         for (final (i, c) in action.choices.indexed)

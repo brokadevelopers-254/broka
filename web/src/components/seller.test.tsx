@@ -237,6 +237,55 @@ describe('a store answering an order on the website', () => {
     openStoreOrder(order())
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/store/orders/o1'))
   })
+
+  it("sends the deal, not the buyer's details, when Zeno guides the store through escrow", async () => {
+    const escrowPaid = toStore({
+      payment: {
+        ...order().payment,
+        arrangement: 'independent_escrow',
+        arrangement_label: 'Paid through escrow',
+        provider: {
+          id: 'kenyaescrow',
+          name: 'Kenya Escrow',
+          url: 'https://kenyaescrow.com/',
+          domain: 'kenyaescrow.com',
+          independent: true,
+          notice: 'BROKA does not hold the money.',
+        },
+      },
+    })
+    const stub = stubFetch({
+      '/api/stores/session': json(SIGNED_IN),
+      '/api/stores/orders/o1': json(escrowPaid),
+      '/api/stores/seller/conversations': json(threads),
+      '/api/stores/zeno/assistant': json({
+        reply: 'Step 1 of 7 · Selling with Kenya Escrow\n\nAgree on the item and price first.',
+        suggestions: [],
+      }),
+    })
+    render(<SellerOrderView orderId="o1" />)
+    const guideButton = await screen.findByRole('button', { name: 'Zeno, show me how to get paid through Kenya Escrow' })
+    fireEvent.click(guideButton)
+    const open = screen.queryByRole('button', { name: 'Let Zeno guide me, step by step' })
+    if (open) fireEvent.click(open)
+    await waitFor(() => expect(stub.to('/api/stores/zeno/assistant')).toHaveLength(1))
+    const body = stub.to('/api/stores/zeno/assistant')[0]!.body as {
+      guide_context?: { provider_id?: string; visual_guide?: boolean; deal?: Record<string, unknown> }
+    }
+    expect(body.guide_context?.provider_id).toBe('kenya_escrow')
+    expect(body.guide_context?.visual_guide).toBe(true)
+    expect(body.guide_context?.deal).toEqual({
+      item_description: '2 x Samsung A15',
+      currency: 'KES',
+      role: 'seller',
+      agreed_amount: 30_000,
+    })
+    // The buyer's name, phone and delivery address never leave the page.
+    const sent = JSON.stringify(body)
+    expect(sent).not.toContain('Amina')
+    expect(sent).not.toContain('+254712345678')
+    expect(sent).not.toContain('Kilimani')
+  })
 })
 
 const thread = [

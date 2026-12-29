@@ -1861,6 +1861,26 @@ void main() {
       expect(a.requiresConfirmation, isTrue);
       expect(a.runsByItself, isFalse);
     });
+
+    test('the escrow deal card asks its own question and remembers to continue the guide', () {
+      final a = ZenoAction.fromJson({
+        'type': 'OPEN_CHAT',
+        'choices': [jane],
+        'requires_confirmation': true,
+        'start_escrow_guide': true,
+        'choices_title': 'Which deal should I guide you through?',
+      })!;
+      expect(a.choicesTitle, 'Which deal should I guide you through?');
+      expect(a.startEscrowGuide, isTrue);
+      expect(a.runsByItself, isFalse, reason: 'it waits for the user to pick a deal');
+      final picked = a.choose(ZenoContact.fromJson(jane)!);
+      expect(picked.target!.listingId, 'listing-9');
+      expect(picked.startEscrowGuide, isTrue, reason: 'the chosen deal opens its room continuing the guide');
+      // Without the server's own title the card keeps its usual one.
+      final plain = ZenoAction.fromJson({'type': 'OPEN_CHAT', 'choices': [jane]})!;
+      expect(plain.choicesTitle, isNull);
+      expect(plain.startEscrowGuide, isFalse);
+    });
   });
 }
 

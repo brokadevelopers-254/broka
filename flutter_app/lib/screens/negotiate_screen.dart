@@ -101,6 +101,9 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
   /// never executed automatically. See api/core/negotiation_actions.py.
   Map<String, dynamic>? _pendingAction;
   bool _initialized = false;
+  /// Opened as the deal chosen for escrow guidance: continue the guide once
+  /// the room is ready (NegotiateScreen._finishInit).
+  bool _startEscrowGuideOnOpen = false;
   List<Message> _messages = [];
 
   /// Zeno's replies that have just arrived and are still being written out,
@@ -190,6 +193,10 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
         _role    = (args['role'] as String?) ?? 'buyer';
         _buyerId = args['buyer_id'] as String?;
         if (_role == 'buyer') _buyerId = ApiService.currentUserId;
+        // Chosen as the deal to guide through escrow from the standalone Zeno
+        // screen (ZenoAction.startEscrowGuide): once this room is ready, its
+        // Zeno chat continues the visual guide with the deal in front of it.
+        _startEscrowGuideOnOpen = args['startEscrowGuide'] == true;
         if (_listing == null && args['listingId'] is String) {
           _restoreFromListingId(args['listingId'] as String);
           return;
@@ -231,7 +238,16 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
   void _finishInit() {
     _initTts();
     _initVoice();
-    _loadHistory();
+    if (_startEscrowGuideOnOpen) {
+      // Opened from the standalone Zeno screen's "which deal?" card: read the
+      // thread (no greeting), then continue the escrow guide in this room.
+      _startEscrowGuideOnOpen = false;
+      unawaited(_loadHistory(skipGreeting: true).whenComplete(() {
+        if (mounted) _startEscrowGuide();
+      }));
+    } else {
+      _loadHistory();
+    }
     _loadCounterparty();
     unawaited(_loadReviewable());
     // The Inbox opens this thread here next time (ChatScreenMemory).
@@ -488,13 +504,13 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
   List<Message> _mergeZenoThreads(List<Message> server, List<Message> local) =>
       mergeZenoThreads(server, local);
 
-  Future<void> _loadHistory() async {
+  Future<void> _loadHistory({bool skipGreeting = false}) async {
     if (_listing == null) {
       // Listing-less room (store advice): free-chat turns live on the phone,
       // so switching Direct -> Zeno -> Direct does not wipe the conversation.
-      if (!_isStoreThread) { _addGreeting(); return; }
+      if (!_isStoreThread) { if (!skipGreeting) _addGreeting(); return; }
       await _loadCachedMessages();
-      if (_messages.isEmpty) _addGreeting();
+      if (_messages.isEmpty && !skipGreeting) _addGreeting();
       return;
     }
     await _loadCachedMessages();
@@ -531,7 +547,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
         } else {
           // Both the correctly-scoped server thread and the local cache are
           // empty: this is a genuinely new conversation.
-          _addGreeting();
+          if (!skipGreeting) _addGreeting();
           return;
         }
         _sawZeno();
@@ -540,7 +556,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     } catch (_) {
       // A server error keeps the local conversation too - it says nothing
       // about whether the transcript exists.
-      if (_messages.isEmpty && mounted) _addGreeting();
+      if (_messages.isEmpty && mounted && !skipGreeting) _addGreeting();
     }
   }
 
