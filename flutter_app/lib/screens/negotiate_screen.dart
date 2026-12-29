@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 // BROKA - Negotiation Room  (v5 — full dispute state machine)
 // Persistent chat history stored per listing_id.
 // Zeno (role=='broker' on the wire) knows both buyer and seller by name.
 // TTS reads broker responses aloud.
 // Action buttons are driven entirely by the deal's DB state —
 // never by parsing AI text — so the correct choices are always shown.
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import '../services/broka_tts.dart';
 import '../services/zeno_voice_controller.dart';
 import '../widgets/keep_latest_in_view.dart';
@@ -20,6 +24,8 @@ import '../services/call_dock.dart';
 import '../services/chat_screen_memory.dart';
 import '../services/global_poller_service.dart';
 import '../services/photo_capture.dart';
+import '../services/chat_documents.dart';
+import '../widgets/chat_sheets.dart';
 import '../models/models.dart';
 import '../services/last_screen_tracker.dart';
 import '../services/local_chat_store.dart';
@@ -80,6 +86,36 @@ List<Message> mergeZenoThreads(List<Message> server, List<Message> local) {
     out.add(m);
   }
   return out;
+}
+
+/// Shrink a picked photo for sending: longest side 1600px, JPEG quality 85
+/// (PNG when the source has transparency) - the same rules the direct chat
+/// applies (negotiation_screen.dart _fitPhotoForUpload), so a photo from
+/// either room reaches the shop in one size.
+({Uint8List bytes, String fileName, String mimeType}) _fitStorePhoto(Uint8List raw) {
+  try {
+    final decoded = img.decodeImage(raw);
+    if (decoded == null) {
+      return (bytes: raw, fileName: 'image.jpg', mimeType: 'image/jpeg');
+    }
+    img.Image out = decoded;
+    const maxDim = 1600;
+    final w = decoded.width, h = decoded.height;
+    if ((w > maxDim || h > maxDim) && w > 0 && h > 0) {
+      final scale = maxDim / (w >= h ? w : h);
+      out = img.copyResize(decoded, width: (w * scale).round());
+    }
+    final isPng = raw.length >= 8 &&
+        raw[0] == 0x89 && raw[1] == 0x50 && raw[2] == 0x4E && raw[3] == 0x47 &&
+        raw[4] == 0x0D && raw[5] == 0x0A && raw[6] == 0x1A && raw[7] == 0x0A;
+    if (isPng) {
+      return (bytes: Uint8List.fromList(img.encodePng(out)), fileName: 'image.png', mimeType: 'image/png');
+    }
+    return (bytes: Uint8List.fromList(img.encodeJpg(out, quality: 85)),
+        fileName: 'image.jpg', mimeType: 'image/jpeg');
+  } catch (_) {
+    return (bytes: raw, fileName: 'image.jpg', mimeType: 'image/jpeg');
+  }
 }
 
 class NegotiateScreen extends StatefulWidget {
@@ -1996,7 +2032,12 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
   /// walks them through it. Gone once money is held through BROKA (payments
   /// on, deal funded).
   Widget? _escrowPill() {
-    if (!paymentsShown || _listing == null || _hasFundedDeal) return null;
+    if (!paymentsShown || _hasFundedDeal) return null;
+    // Store threads have no listing, but they are still a deal with the
+    // shop: the pill rides beside the room switch exactly as it does in a
+    // listing's chat (2026-12-29), and Zeno walks the buyer or seller
+    // through paying the shop.
+    if (_listing == null && !_isStoreThread) return null;
     final seller = _role == 'seller';
     final title = seller ? 'Get paid with escrow' : 'Pay with escrow';
     return EscrowPill(
@@ -2012,7 +2053,7 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
   /// knows nothing of the deal (backend negotiate.py, _escrow_guide_turn).
   /// Asked again later, it picks up at the step it was on.
   void _startEscrowGuide() {
-    if (_typing || _listing == null) return;
+    if (_typing || (_listing == null && !_isStoreThread)) return;
     unawaited(_send(
       _role == 'seller' ? 'How do I get paid through escrow?' : zenoEscrowPrompt,
       null,
@@ -2342,6 +2383,346 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
     );
   }
 
+  // ── Photos and documents (store threads) ───────────────────────────────────
+  //
+  // A store conversation's media belongs to the conversation with the shop:
+  // /media/upload with store_id puts the photo or document in the store
+  // thread, where the shop answers - the same place the direct chat's
+  // Photos and Document send it. Zeno's room keeps its transcript on the
+  // phone (free chat has no server thread), so what is shared from here is
+  // confirmed with a snackbar and shows in the direct chat.
+
+  static const _maxStorePhotos = 10;
+
+  String get _storeLabel => _storeName.isNotEmpty ? _storeName : 'the store';
+
+  void _storeMediaSnack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(text),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  Future<void> _pickStorePhotos() async {
+    final source = await PhotoCapture.askSource(context);
+    if (source == null || !mounted) return;
+    List<File> picked;
+    if (source == PhotoSource.camera) {
+      final shot = await PhotoCapture.takePhoto(context,
+          hint: 'Show it clearly, in good light - the shop sees exactly this.');
+      picked = shot == null ? const [] : [shot];
+    } else {
+      picked = await PhotoCapture.pickManyFromGallery(context, limit: _maxStorePhotos);
+    }
+    if (picked.isEmpty || !mounted) return;
+    await _previewAndSendStorePhotos(picked);
+  }
+
+  Future<void> _takeStorePhoto() async {
+    final shot = await PhotoCapture.takePhoto(context,
+        hint: 'Show it clearly, in good light - the shop sees exactly this.');
+    if (shot == null || !mounted) return;
+    await _previewAndSendStorePhotos([shot]);
+  }
+
+  Future<void> _previewAndSendStorePhotos(List<File> initial) async {
+    final captionCtrl = TextEditingController();
+    final photos = List<File>.of(initial.take(_maxStorePhotos));
+    final send = await showChatSheet<bool>(
+      context,
+      tall: true,
+      builder: (sheet) => ChatPhotosPreviewSheet(
+        photos: photos,
+        captionController: captionCtrl,
+        recipient: _storeLabel,
+        maxPhotos: _maxStorePhotos,
+        pickMore: (ctx, room) => PhotoCapture.pickManyFromGallery(ctx, limit: room),
+      ),
+    );
+    final caption = captionCtrl.text.trim();
+    if (send != true || !mounted || photos.isEmpty) return;
+    var sent = 0;
+    for (var i = 0; i < photos.length; i++) {
+      if (!mounted) return;
+      final ok = await _uploadStoreMedia(
+        file: photos[i],
+        contentType: 'image',
+        caption: i == 0 && caption.isNotEmpty ? caption : null,
+      );
+      if (ok) sent++;
+    }
+    if (sent > 0) {
+      _storeMediaSnack(sent == 1
+          ? 'Photo sent to $_storeLabel'
+          : '$sent photos sent to $_storeLabel');
+    }
+  }
+
+  Future<void> _pickStoreDocuments() async {
+    final picked = await ChatDocuments.pick();
+    if (!mounted) return;
+    if (picked == null) {
+      _storeMediaSnack("Documents can't be attached on this phone yet.");
+      return;
+    }
+    if (picked.isEmpty) return;
+    final ok = <PickedDocument>[];
+    final refused = <String>[];
+    for (final d in picked.take(ChatDocuments.maxPerSend)) {
+      if (d.tooLarge) {
+        refused.add('${d.name} is over ${ChatDocuments.maxBytes ~/ (1024 * 1024)} MB.');
+      } else if (d.unreadable || d.path == null) {
+        refused.add("${d.name} couldn't be read.");
+      } else if (!ChatDocuments.accepts(d.name)) {
+        refused.add("${d.name} can't be sent - only PDF, Word, Excel, "
+            'PowerPoint, text and CSV files.');
+      } else {
+        ok.add(d);
+      }
+    }
+    if (picked.length > ChatDocuments.maxPerSend) {
+      refused.add('Only ${ChatDocuments.maxPerSend} go in one send.');
+    }
+    if (refused.isNotEmpty) _storeMediaSnack(refused.join('\n'));
+    if (ok.isEmpty || !mounted) return;
+    final caption = await _showStoreDocumentsPreview(ok);
+    if (caption == null || !mounted || ok.isEmpty) return;
+    var sent = 0;
+    for (var i = 0; i < ok.length; i++) {
+      if (!mounted) return;
+      final doc = ok[i];
+      final path = doc.path;
+      if (path == null) continue;
+      final done = await _uploadStoreMedia(
+        file: File(path),
+        contentType: 'file',
+        fileName: doc.name,
+        mimeType: doc.mime ?? ChatDocuments.mimeFor(doc.name),
+        caption: i == 0 && caption.isNotEmpty ? caption : null,
+      );
+      if (done) sent++;
+    }
+    if (sent > 0) {
+      _storeMediaSnack(sent == 1
+          ? 'Document sent to $_storeLabel'
+          : '$sent documents sent to $_storeLabel');
+    }
+  }
+
+  /// The documents about to go to the shop, with one caption. Null when
+  /// closed without sending; the caption ('' for none) when Send was tapped.
+  Future<String?> _showStoreDocumentsPreview(List<PickedDocument> docs) async {
+    final captionCtrl = TextEditingController();
+    final send = await showChatSheet<bool>(
+      context,
+      tall: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(sheet).viewInsets.bottom),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const ChatSheetHandle(),
+              ChatSheetHeader(
+                title: docs.length == 1 ? 'Send a document' : '${docs.length} documents',
+                subtitle: 'To $_storeLabel',
+                onClose: () => Navigator.pop(sheet, false),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(sheet).size.height * 0.4),
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                  children: [
+                    for (final d in docs)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: BrokaColors.bgCard,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: BrokaColors.border),
+                          ),
+                          child: Row(children: [
+                            const Icon(Icons.description_outlined,
+                                color: BrokaColors.neonPurple, size: 22),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(d.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          color: BrokaColors.textHigh,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700)),
+                                  if (d.size != null)
+                                    Text('${(d.size! / 1024).round()} KB',
+                                        style: const TextStyle(
+                                            color: BrokaColors.textMid, fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                          ]),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              ChatCaptionBar(
+                controller: captionCtrl,
+                hint: 'Add a caption (optional)',
+                sendKey: const Key('negotiate-documents-send'),
+                count: docs.length,
+                sendLabel: docs.length == 1 ? 'Send document' : 'Send ${docs.length} documents',
+                onSend: () => Navigator.pop(sheet, true),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (send != true) return null;
+    return captionCtrl.text.trim();
+  }
+
+  /// The composer's "+" on a store thread: a photo from the camera, photos
+  /// from the gallery, or a document - the direct chat's own choices.
+  Future<void> _showStoreAttachSheet() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: BrokaColors.bgMid,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                  color: BrokaColors.border, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text('Share with $_storeLabel',
+                style: const TextStyle(
+                    color: BrokaColors.textHigh, fontWeight: FontWeight.w800, fontSize: 16)),
+          ),
+          _storeAttachOption(sheet, 'camera', Icons.photo_camera_rounded, 'Take a photo',
+              'Use the camera to capture it now', BrokaColors.gold),
+          _storeAttachOption(sheet, 'photos', Icons.photo_library_rounded, 'Choose photos',
+              'Up to $_maxStorePhotos from this phone', BrokaColors.neonBlue),
+          _storeAttachOption(sheet, 'document', Icons.description_rounded, 'Send a document',
+              'PDF, Word, Excel, PowerPoint, text or CSV', BrokaColors.neonPurple),
+          const SizedBox(height: 12),
+        ]),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'camera':
+        await _takeStorePhoto();
+      case 'photos':
+        await _pickStorePhotos();
+      case 'document':
+        await _pickStoreDocuments();
+    }
+  }
+
+  Widget _storeAttachOption(BuildContext sheet, String option, IconData icon,
+      String title, String subtitle, Color color) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      child: Material(
+        color: BrokaColors.bgCard,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.pop(sheet, option),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: color.withOpacity(0.35)),
+            ),
+            child: Row(children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: color, size: 24),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                            color: BrokaColors.textHigh,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15)),
+                    const SizedBox(height: 2),
+                    Text(subtitle,
+                        style: const TextStyle(color: BrokaColors.textMid, fontSize: 12)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: BrokaColors.textLow),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Uploads one photo or document into the store's conversation
+  /// (/media/upload with store_id). True when the shop received it.
+  Future<bool> _uploadStoreMedia({
+    required File file,
+    required String contentType,
+    String? fileName,
+    String? mimeType,
+    String? caption,
+  }) async {
+    final storeId = _storeId;
+    if (storeId == null || storeId.isEmpty) return false;
+    try {
+      var bytes = await file.readAsBytes();
+      var name = fileName;
+      var mime = mimeType;
+      if (contentType == 'image') {
+        final fitted = await compute(_fitStorePhoto, bytes);
+        bytes = fitted.bytes;
+        name = fitted.fileName;
+        mime = fitted.mimeType;
+      }
+      await ApiService.uploadMedia(
+        storeId: storeId,
+        senderRole: _role,
+        senderId: ApiService.currentUserId ?? '',
+        contentType: contentType,
+        fileBytes: bytes,
+        fileName: name ?? 'document',
+        mimeType: mime ?? 'application/octet-stream',
+        buyerId: _role == 'seller' ? _buyerId : null,
+        caption: caption,
+      );
+      return true;
+    } catch (e) {
+      _storeMediaSnack('Could not send: ${userFacingError(e)}');
+      return false;
+    }
+  }
+
   /// The chat composer card (chat_parts.dart, 2026-11-09), as in the
   /// direct chat: the message on top, and under it the offer and the photo
   /// as labelled chips, the microphone and the send button on the right.
@@ -2371,25 +2752,53 @@ class _NegotiateScreenState extends State<NegotiateScreen> {
           contentPadding: EdgeInsets.fromLTRB(2, 10, 2, 6),
         ),
       ),
-      leading: [
-        ChatComposerChip(
-          icon: Icons.sell_outlined,
-          label: 'Offer',
-          tooltip: 'Make an offer',
-          color: BrokaColors.gold,
-          onTap: _showOfferDialog,
-        ),
-        // Zeno can look at a picture here too; only in a deal's room -
-        // the listing-less free chat has nowhere to send one.
-        if (_listing != null)
-          ChatComposerChip(
-            icon: Icons.add_photo_alternate_outlined,
-            label: 'Photo',
-            tooltip: 'Show Zeno a photo',
-            onTap: _showZenoPhoto,
-          ),
-      ],
+      leading: _isStoreThread
+          // Store conversations: the same Photos and Document shortcuts the
+          // direct chat carries (2026-12-29). They send to the shop - the
+          // upload lands in the store thread, where the shop answers.
+          ? [
+              ChatComposerChip(
+                key: const Key('negotiate-photos'),
+                icon: Icons.photo_library_outlined,
+                label: 'Photos',
+                tooltip: 'Send photos to $_storeLabel',
+                onTap: _pickStorePhotos,
+              ),
+              ChatComposerChip(
+                key: const Key('negotiate-document'),
+                icon: Icons.description_outlined,
+                label: 'Document',
+                tooltip: 'Send a document to $_storeLabel',
+                color: BrokaColors.neonPurple,
+                onTap: _pickStoreDocuments,
+              ),
+            ]
+          : [
+              ChatComposerChip(
+                icon: Icons.sell_outlined,
+                label: 'Offer',
+                tooltip: 'Make an offer',
+                color: BrokaColors.gold,
+                onTap: _showOfferDialog,
+              ),
+              // Zeno can look at a picture here too; only in a deal's room -
+              // the listing-less free chat has nowhere to send one.
+              if (_listing != null)
+                ChatComposerChip(
+                  icon: Icons.add_photo_alternate_outlined,
+                  label: 'Photo',
+                  tooltip: 'Show Zeno a photo',
+                  onTap: _showZenoPhoto,
+                ),
+            ],
       trailing: [
+        if (_isStoreThread)
+          ChatComposerIconButton(
+            key: const Key('negotiate-attach'),
+            icon: Icons.add_rounded,
+            tooltip: 'Attach',
+            onTap: _showStoreAttachSheet,
+          ),
         if (!_hasDraft)
           AnimatedBuilder(
             animation: _voice,

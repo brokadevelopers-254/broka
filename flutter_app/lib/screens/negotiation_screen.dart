@@ -3609,7 +3609,7 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     });
   }
 
-  Future<void> _openZenoAi() async {
+  Future<void> _openZenoAi({bool escrowGuide = false}) async {
     if (_isStoreThread) {
       // Store-general thread: Zeno's room opens without a listing and keeps
       // the store's identity so its switch bar brings the buyer back to THIS
@@ -3621,6 +3621,9 @@ class _NegotiationScreenState extends State<NegotiationScreen>
         if (_storeOwnerId != null) 'seller_id': _storeOwnerId,
         'role': _role,
         'buyer_id': _buyerId,
+        // The escrow sheet's "Ask Zeno": Zeno opens the room and starts
+        // the escrow walkthrough for this shop.
+        if (escrowGuide) 'startEscrowGuide': true,
       });
       return;
     }
@@ -3631,7 +3634,12 @@ class _NegotiationScreenState extends State<NegotiationScreen>
     // an empty history, "Buyer" in the header, and every call refused with
     // 400 because /calls/initiate had no callee_id to ring.
     Navigator.pushReplacementNamed(context, '/negotiate',
-        arguments: {'listing': _listing, 'role': _role, 'buyer_id': _buyerId});
+        arguments: {
+          'listing': _listing,
+          'role': _role,
+          'buyer_id': _buyerId,
+          if (escrowGuide) 'startEscrowGuide': true,
+        });
   }
 
   @override
@@ -3722,7 +3730,7 @@ class _NegotiationScreenState extends State<NegotiationScreen>
             zenoActive: false,
             unread: _zenoUnreadCount,
             onSwitch: _openZenoAi,
-            trailing: _isStoreThread ? null : _escrowPill(),
+            trailing: _escrowPill(),
           ),
           Expanded(child: _loading
               ? const Center(child: CircularProgressIndicator(color: BrokaColors.gold))
@@ -3901,7 +3909,24 @@ class _NegotiationScreenState extends State<NegotiationScreen>
   /// are hidden (payments_shown.dart).
   Widget? _escrowPill() {
     final listing = _listing;
-    if (!paymentsShown || _isStoreThread || listing == null) return null;
+    if (!paymentsShown) return null;
+    // A store conversation is a deal with the shop too: the same pill as a
+    // listing's chat (2026-12-29), its sheet opening the escrow services or
+    // Zeno's walkthrough for this shop.
+    if (_isStoreThread) {
+      final seller = _role == 'seller';
+      final title = seller ? 'Get paid with escrow' : 'Pay with escrow';
+      return EscrowPill(
+        key: const Key('escrow-pill'),
+        tooltip: title,
+        onTap: () => showEscrowSheet(
+          context,
+          title: title,
+          onZeno: () => _openZenoAi(escrowGuide: true),
+        ),
+      );
+    }
+    if (listing == null) return null;
     if (_role == 'buyer' && listing.listingType != 'auction') {
       return EscrowPill(
         key: const Key('escrow-pill'),
