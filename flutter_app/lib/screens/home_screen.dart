@@ -57,7 +57,6 @@ import '../features/discovery/domain/destination_visual.dart';
 import '../features/categories/presentation/category_navigation.dart';
 import '../features/categories/presentation/widgets/category_art_card.dart';
 import '../features/stores/presentation/storefront_launcher.dart';
-import '../features/trending/presentation/trending_screen.dart';
 import '../features/auctions/domain/auctions_enabled.dart';
 import '../features/safe_payment/payments_shown.dart';
 import '../features/safe_payment/safe_payment.dart' show openEscrowServices;
@@ -70,7 +69,6 @@ import '../features/buy_agent/domain/models/buy_agent_request.dart';
 import '../features/buy_agent/presentation/widgets/agent_motion.dart';
 import 'ai_assistant_screen.dart';
 import 'listing_search_screen.dart';
-import '../features/traders/presentation/trader_list_screen.dart';
 import '../features/stores/presentation/store_list_screen.dart';
 import '../features/listings/domain/models/listing.dart' show BrokaListing;
 import '../features/listings/data/repositories/listings_repository.dart';
@@ -522,7 +520,12 @@ class _HomeScreenState extends State<HomeScreen>
     result.fold(
       onSuccess: (data) {
         setState(() {
-          _topCategories = _orderByLikelyPopularity(data);
+          // "Other" is the backend's catch-all bucket for uncategorised
+          // listings. It is not a shopping destination, so it is kept out of
+          // the rail and the "See all" directory.
+          _topCategories = _orderByLikelyPopularity(data)
+              .where((c) => c.name.trim().toLowerCase() != 'other')
+              .toList(growable: false);
           _categoriesLoaded = true;
         });
         // The rail has to be laid out before it knows how far it scrolls.
@@ -608,7 +611,6 @@ class _HomeScreenState extends State<HomeScreen>
     'Business & Industrial',
     'Pets & Animals',
     'Services',
-    'Other',
   ];
 
   /// Re-cuts the backend's taxonomy order into [_popularCategoryOrder].
@@ -624,9 +626,9 @@ class _HomeScreenState extends State<HomeScreen>
     final backendPosition = <String, int>{
       for (var i = 0; i < categories.length; i++) categories[i].id: i,
     };
-    // Unknown names tie with "Other", the last-ranked entry; the backend
-    // position below breaks the tie, and "Other" is last there too.
-    final unranked = _popularCategoryOrder.length - 1;
+    // Unknown names sort after every ranked category; the backend position
+    // below breaks the tie so they keep a stable order.
+    final unranked = _popularCategoryOrder.length;
     final ordered = [...categories];
     ordered.sort((a, b) {
       final ra = rank[a.name.toLowerCase().trim()] ?? unranked;
@@ -653,22 +655,13 @@ class _HomeScreenState extends State<HomeScreen>
       return SizedBox(height: cardHeight + railPadding + _railHeadingHeight(textScale.toDouble()));
     }
     final items = <_RailItem>[
-      // Popularity pass (2026-11-02): the row opens with the two things a
-      // buyer is most likely to tap, then the categories in
-      // _popularCategoryOrder, and Traders closes it - instead of the
-      // backend's seed order leading with Automobiles, Property and Land.
-      // The fixed destinations come from the same registry the screens they
-      // open read their own title, icon and gradient from - so the card and
-      // its destination cannot drift apart (they had: a pink 🔥 pill opened a
-      // plain white-on-black AppBar with no trace of either).
-      _RailItem(
-        emoji: DestinationVisuals.trending.emoji,
-        label: DestinationVisuals.trending.label,
-        colors: DestinationVisuals.trending.gradient,
-        assetPath: DestinationVisuals.trending.assetPath,
-        isDestination: true,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TrendingScreen())),
-      ),
+      // The row opens with Online Store, then the categories in
+      // _popularCategoryOrder - instead of the backend's seed order leading
+      // with Automobiles, Property and Land. Trending and Traders are no
+      // longer shown on Home. The fixed destination comes from the same
+      // registry the screen it opens reads its own title, icon and gradient
+      // from, so the card and its destination cannot drift apart.
+      //
       // Store feature, Phase 4 (spec §12/§21): same row, same card -
       // explicitly NOT a new Home section or grid.
       _RailItem(
@@ -702,16 +695,6 @@ class _HomeScreenState extends State<HomeScreen>
           isDestination: true,
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AuctionHouseScreen())),
         ),
-      // Home-redesign brief §6: tapping Traders navigates to a dedicated
-      // screen rather than filtering/replacing Home's own product grid.
-      _RailItem(
-        emoji: DestinationVisuals.traders.emoji,
-        label: DestinationVisuals.traders.label,
-        colors: DestinationVisuals.traders.gradient,
-        assetPath: DestinationVisuals.traders.assetPath,
-        isDestination: true,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TraderListScreen())),
-      ),
     ];
     // Right-edge fade is a ShaderMask over the ListView's own viewport
     // (BlendMode.dstIn fading source alpha near the right edge) rather

@@ -262,7 +262,7 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('Home leads with Trending, Stores, then likely-popular categories',
+    testWidgets('Home leads with Online Store, then likely-popular categories',
         (tester) async {
       tester.view.physicalSize = const Size(390 * 3.0, 844 * 3.0);
       tester.view.devicePixelRatio = 3.0;
@@ -273,15 +273,14 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
       await _settle(tester);
 
-      // 2026-11-02: the rail used to lead with Automobiles, Property and Land
-      // (the backend's seed order) and put Trending and Online Store at the far
-      // end. It now opens with the two shortcuts, then Electronics - the
-      // category a buyer is most likely to browse.
+      // The rail opens with Online Store, then Electronics - the category a
+      // buyer is most likely to browse. Trending, Traders and Other are no
+      // longer shown on Home.
       final rail = find.byKey(const Key('home-category-rail'));
       final cards = find.descendant(of: rail, matching: find.byType(CategoryArtCard));
       expect(
           tester.widgetList<CategoryArtCard>(cards).take(3).map((c) => c.label).toList(),
-          ['Trending', 'Online Store', 'Electronics']);
+          ['Online Store', 'Electronics', 'Fashion']);
 
       // "See all" uses the same order, so it does not drop back to the seed
       // order the rail just stopped leading with.
@@ -302,28 +301,16 @@ void main() {
       expect(((image.image as ResizeImage).imageProvider as AssetImage).assetName,
           'assets/category_art/electronics.webp');
 
-      // Trending and Online Store lead the row since the popularity pass
-      // (2026-11-02) and Traders closes it; each carries the photo supplied
-      // for it (2026-10-28: image 3 for Trending, 1 for Traders, 2 for
-      // Stores), and each card must show its own picture, not a gradient.
-      final rail = find.descendant(
-          of: find.byKey(const Key('home-category-rail')), matching: find.byType(Scrollable));
-      // Left to right, the order they now sit in: scrollUntilVisible only
-      // moves the rail forward, so checking Stores after Traders (the old
-      // order, when both were at the far end) would scroll past it.
-      for (final (label, asset) in const [
-        ('Trending', 'assets/category_art/trending.webp'),
-        ('Online Store', 'assets/category_art/stores.webp'),
-        ('Traders', 'assets/category_art/traders.webp'),
-      ]) {
-        await tester.scrollUntilVisible(find.byKey(Key('home-rail-card-$label')), 300,
-            scrollable: rail);
-        final card = find.byKey(Key('home-rail-card-$label'));
-        expect(tester.widget<CategoryArtCard>(card).assetPath, asset, reason: label);
-        final pic = tester.widget<Image>(find.descendant(of: card, matching: find.byType(Image)));
-        expect(((pic.image as ResizeImage).imageProvider as AssetImage).assetName, asset,
-            reason: label);
-      }
+      // Online Store leads the row and carries its supplied photo
+      // (2026-10-28, image 2 for Stores); the card must show that picture,
+      // not a gradient.
+      const label = 'Online Store';
+      const asset = 'assets/category_art/stores.webp';
+      final card = find.byKey(const Key('home-rail-card-$label'));
+      expect(tester.widget<CategoryArtCard>(card).assetPath, asset, reason: label);
+      final pic = tester.widget<Image>(find.descendant(of: card, matching: find.byType(Image)));
+      expect(((pic.image as ResizeImage).imageProvider as AssetImage).assetName, asset,
+          reason: label);
     });
   });
 }
