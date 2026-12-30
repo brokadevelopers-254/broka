@@ -428,23 +428,23 @@ class TestThePolicyGivenToTheModel:
 
     def test_it_carries_the_live_catalogue_and_says_what_is_unreviewed(self):
         text = self.policy()
-        for name, domain in (("Kenya Escrow", "kenyaescrow.com"), ("Kelele", "kelele.co.ke"),
+        for name, domain in (("Kenya Escrow", "kenyaescrow.com"),
                              ("AminiTrust", "aminitrust.com"), ("TumaLock", "tumalock.com")):
             assert f"- {name} - official site https://{domain}/" in text
-        assert text.count("Broka has NOT finished reviewing it") == 4
+        assert text.count("Broka has NOT finished reviewing it") == 3
 
     def test_a_retired_provider_is_named_only_as_one_to_avoid_and_never_as_an_address(self):
         text = self.policy()
         for name, domain in (("eConfirm", "econfirm.co.ke"), ("Lipasafe", "lipasafe.co.ke"),
-                             ("Shikilia", "shikilia.co.ke")):
+                             ("Shikilia", "shikilia.co.ke"), ("Kelele", "kelele.co.ke")):
             assert f"{name} ({domain}) is NOT on Broka's list: never recommend it" in text
             assert f"- {name} - official site" not in text
             assert f"https://{domain}" not in text
 
     def test_unknown_fees_are_stated_as_unknown_not_left_to_be_filled_in(self):
         text = self.policy()
-        # Kelele and TumaLock publish fees only in words: stated as under review, with no figure given.
-        assert text.count("Fee: Pricing under review – confirm before paying") == 2
+        # TumaLock publishes its fee only in words: stated as under review, with no figure given.
+        assert text.count("Fee: Pricing under review – confirm before paying") == 1
         assert "Fee: Platform commission 2.5% (published)." in text          # AminiTrust: what it publishes
         assert "Check live quotation in Lipasafe" not in text and "Fee not publicly specified" not in text
         assert "NEVER invent or estimate a fee, a phone number, a paybill or till number" in text
@@ -477,10 +477,10 @@ class TestThePolicyGivenToTheModel:
 
     def test_a_provider_that_becomes_suspended_leaves_the_list(self):
         records = seed.records()
-        next(r for r in records if r["id"] == "kelele")["status"] = "suspended"
+        next(r for r in records if r["id"] == "aminitrust")["status"] = "suspended"
         text = self.policy(records)
-        assert "- Kelele - official site" not in text
-        assert "Kelele (kelele.co.ke) is NOT on Broka's list" in text
+        assert "- AminiTrust - official site" not in text
+        assert "AminiTrust (aminitrust.com) is NOT on Broka's list" in text
 
     def test_a_provider_that_becomes_rejected_leaves_the_list_the_same_way(self):
         records = seed.records()
@@ -498,7 +498,7 @@ class TestThePolicyGivenToTheModel:
         records = seed.records()
         ke = next(r for r in records if r["id"] == "kenyaescrow")
         ke["status"] = "approved"
-        assert self.policy(records).count("Broka has NOT finished reviewing it") == 3
+        assert self.policy(records).count("Broka has NOT finished reviewing it") == 2
         assert "kenyaescrow.com/ - reviewed by Broka" in self.policy(records)
 
     def test_the_static_version_names_no_provider_and_so_cannot_go_stale(self):

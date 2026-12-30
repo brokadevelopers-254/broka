@@ -55,7 +55,7 @@ response (tested).
 
 Every listed provider carries a **`transaction_setup`** object, in
 `GET /escrow-providers`, `/compare`, `/{id}` and the older
-`GET /pricing/safe-payment` (all four read it through one function,
+`GET /pricing/safe-payment` (all read it through one function,
 `projection.setup_view`, so they cannot disagree):
 
 ```
@@ -131,16 +131,16 @@ every way in goes through "Prepare your deal" first (below), whose "Continue to
 provider" re-checks the address at the moment it opens.
 
 The allowlist holds **eight** domains, in this order: `kenyaescrow.com`,
-`kelele.co.ke`, `aminitrust.com`, `tumalock.com` (the four listed providers) and
-`escrowkenya.com`, `econfirm.co.ke`, `lipasafe.co.ke`, `shikilia.co.ke`
-(recognised, never listed). The last four stay so that their records still
-validate, including the admin call that rejects them; a test keeps every seeded
-domain inside the default list, and the default, `.env.example` and `render.yaml`
-identical.
+`kelele.co.ke`, `aminitrust.com`, `tumalock.com` (the three listed providers and
+the retired Kelele) and `escrowkenya.com`, `econfirm.co.ke`, `lipasafe.co.ke`,
+`shikilia.co.ke` (recognised, never listed). The five unlisted ones stay so that
+their records still validate, including the admin call that rejects them; a test
+keeps every seeded domain inside the default list, and the default, `.env.example`
+and `render.yaml` identical.
 
 ## The providers BROKA lists (2026-12)
 
-Four, all **`under_review`**: nothing here is verified, approved or dated, and
+Three, all **`under_review`**: nothing here is verified, approved or dated, and
 no operational test has been run by BROKA. What follows was read from each
 provider's own pages on 2026-12-09 (and corroborated, for the domains of
 AminiTrust and TumaLock, by their app-store listings, which link back to them).
@@ -150,7 +150,6 @@ filled in.
 | ID | Domain | Opens | Needs of the other party (name / phone / email) | Accounts |
 |---|---|---|---|---|
 | `kenyaescrow` | `kenyaescrow.com` | `https://kenyaescrow.com/` | not needed / **required** / not needed | none (buyer or seller) |
-| `kelele` | `kelele.co.ke` | `https://kelele.co.ke/escrow.html` | optional / optional / optional | seller: none; buyer: not documented |
 | `aminitrust` | `aminitrust.com` | `https://aminitrust.com/` | **not documented** / optional / optional | both need an account |
 | `tumalock` | `tumalock.com` | `https://www.tumalock.com/` | **required** / **required** / **required** | both register (SMS-verified Kenyan mobile) |
 
@@ -162,13 +161,6 @@ What each record deliberately does *not* claim:
   only: it does not cover release, refund or disputes. It has no terms or
   privacy page at the usual addresses (they return 404), and its operator is
   not identified.
-* **Kelele** - a working escrow form is not proof of settlement. Its funding
-  step tells the buyer to pay a Paybill and then *type* the M-Pesa reference;
-  the page posts it to `/api/escrow.php`, which answered a plain GET with 404
-  when read (not investigated: it may be a routing detail). The Paybill number
-  is recorded nowhere in BROKA. Its pages say "Licensed" and "Funds held in
-  trust" without naming a licence or a trustee; BROKA does not repeat either.
-  Do a real small escrow end to end before any review is marked verified.
 * **AminiTrust** - the seller needing an account is stated outright; the buyer
   needing one is read from its FAQ, terms and app screens. Confirm by starting
   a deal as a new buyer. Whether M-Pesa's own charges are extra is not stated.
@@ -178,17 +170,17 @@ What each record deliberately does *not* claim:
   and an unlock have been done in a mobile browser. Its terms say funds are
   held in a "secure trust bank account" without naming the bank.
 * None has a contact address recorded, a logo, or a confirmed legal entity
-  (Kelele: "Kelele Entertainment" per its footer; AminiTrust: "Amini Vertex
-  Limited"; TumaLock: "Tumalock Escrow Limited" per its Play listing; Kenya
-  Escrow: unknown). Check each against the business registry.
+  (AminiTrust: "Amini Vertex Limited"; TumaLock: "Tumalock Escrow Limited" per
+  its Play listing; Kenya Escrow: unknown). Check each against the business
+  registry.
 
 `escrowkenya.com` stays **suspended**. It is a different website from
 `kenyaescrow.com`; the public notice says so and nothing more.
 
 ## Retiring a provider
 
-eConfirm, Lipasafe and Shikilia are **retired from the public directory**. They
-are `rejected`, not deleted: scam reports store a provider id as plain text, and
+eConfirm, Lipasafe, Shikilia and Kelele are **retired from the public directory**.
+They are `rejected`, not deleted: scam reports store a provider id as plain text, and
 a store order snapshots the provider's id, name, address and domain when it is
 placed, so history that names one must keep making sense (an order that names a
 retired provider still opens its own saved copy of the address, through "Prepare
@@ -201,13 +193,13 @@ them in public, and nothing here accuses them of anything (the internal note
 says no safety incident is recorded).
 
 **The seed does not override what an administrator saved.** A stored row wins
-over the seed, so if eConfirm, Lipasafe or Shikilia was ever saved in the
+over the seed, so if eConfirm, Lipasafe, Shikilia or Kelele was ever saved in the
 production database (edited, reviewed or approved) it keeps its stored status
 and **stays listed until the rejection is recorded**. The sandbox this was built
 in cannot read the production database, so this has not been checked. Do this
 before or at release, with an administrator holding `MANAGE_ESCROW_PROVIDERS`:
 
-1. `GET /admin/escrow-providers` - find `econfirm`, `lipasafe`, `shikilia`. Note
+1. `GET /admin/escrow-providers` - find `econfirm`, `lipasafe`, `shikilia`, `kelele`. Note
    `status`, `stored` and `version` for each. (`stored: false`, or `status:
    rejected`, means the seed's `rejected` already applies: nothing to do.)
 2. `GET /admin/escrow-providers/{id}` - read the record and its revisions; keep
@@ -217,7 +209,7 @@ before or at release, with an administrator holding `MANAGE_ESCROW_PROVIDERS`:
    Allowed from `under_review`, `suspended` and `draft`. An **`approved`** provider
    cannot go straight to `rejected`: move it to `under_review` first (same call,
    `"status": "under_review"`), then reject it. Do not set a `public_notice`.
-4. Check, as an anonymous caller, that none of the three appears in
+4. Check, as an anonymous caller, that none of the four appears in
    `GET /escrow-providers`, `GET /escrow-providers/compare?amount=5000` or
    `GET /pricing/safe-payment`, and that Zeno's escrow walkthrough no longer
    offers them.
@@ -228,11 +220,11 @@ A retired provider can come back only through review: `rejected` ->
 ## Changing `ESCROW_PROVIDER_DOMAINS` where it is deployed
 
 Setting this variable **replaces** the built-in default. A deployment that set it
-to the old five domains keeps them: its reads still list the four providers (the
-seed does not check the list on read), but **its admin calls for Kelele,
-AminiTrust and TumaLock are refused** until the variable is updated, because
-their domains are not in it (checked: the three records fail validation against
-the old list). The value is, in this order:
+to the old five domains keeps them: its reads still list the three providers (the
+seed does not check the list on read), but **its admin calls for AminiTrust and
+TumaLock are refused** until the variable is updated, because their domains are
+not in it (checked: the records fail validation against the old list). The value
+is, in this order:
 
 ```
 kenyaescrow.com,kelele.co.ke,aminitrust.com,tumalock.com,escrowkenya.com,econfirm.co.ke,lipasafe.co.ke,shikilia.co.ke
@@ -285,12 +277,6 @@ Example: KSh 5,000 -> 270 + 46 = 316; buyer pays 5,316 (6.32%).
 KSh 1,234 -> 66.636 rounds to 67, + 46 = 113.
 At 240,000 the total is 246,625: under the KSh 250,000 M-Pesa limit its page quotes.
 
-**Kelele**: its terms say 2.5% of the transaction value, at least KSh 200 and at
-most KSh 5,000, paid by the buyer on top. The calculator has no minimum or
-maximum, and a band table would need an upper bound the terms do not give, so its
-pricing is `under_review`, the formula is in its public note only, and **no
-estimate or total is shown**.
-
 **AminiTrust**: 2.5% of the deal value, paid by the buyer by default (the sides can
 agree to split it or have the seller pay), first escrow free, per its pricing
 page. It does not say whether M-Pesa's own charges are extra, so the calculator
@@ -301,7 +287,7 @@ shows the 2.5% line (KSh 125 on 5,000) and **withholds the total**.
 may be asked to deposit in a dispute. No formula, so **no estimate**;
 `additional_fees_may_apply` is `true`.
 
-Nothing is ranked: with these four, no two providers have verified, comparable
+Nothing is ranked: with these three, no two providers have verified, comparable
 pricing, so the comparison says there is not enough to say which is cheapest.
 
 ### When the calculator will say one provider is cheapest
@@ -312,8 +298,8 @@ that no other fees apply, pricing verified and not out of date, and the provider
 `approved`. Otherwise it says there is not enough comparable, verified pricing and
 gives each provider's reason. An unknown fee is not "cheaper" or "dearer": it is
 not in the ranking. As shipped, nobody is verified, so **no ranking is ever made
-until an administrator has verified at least two providers** (and Kelele,
-AminiTrust and TumaLock also need a total the calculator can compute).
+until an administrator has verified at least two providers** (and AminiTrust
+and TumaLock also need a total the calculator can compute).
 
 ## Transaction preparation: the step before a provider's site opens
 
@@ -442,7 +428,7 @@ Nothing was switched on.
 | `IN_APP_PAYMENTS_ENABLED` | `false` (unchanged) | BROKA taking payments - stays off |
 | `ESCROW_GUIDANCE_ENABLED` | `false` (unchanged) | Zeno proposing escrow / the `escrow_services` destination |
 | `PAYMENTS_SHOWN` (app build flag) | `false` (unchanged) | whether the app shows any payment screen, including the comparison |
-| `ESCROW_PROVIDER_DOMAINS` | the eight domains (four listed, four recognised) | which websites a provider record may link to |
+| `ESCROW_PROVIDER_DOMAINS` | the eight domains (three listed, five recognised) | which websites a provider record may link to |
 | `ESCROW_PRICING_MAX_AGE_DAYS` / `ESCROW_RECORD_MAX_AGE_DAYS` | 30 / 90 | when information is shown as outdated |
 
 The new screens are reachable only from screens `payments_shown.dart` already
@@ -454,25 +440,24 @@ API: with no list it says so rather than showing a stale one.
 **Not verified. Everything below needs a person with access to the providers' own pages, the production database or the deployed environments.**
 
 1. **No provider has been verified or approved, and no verification date exists.**
-   The four listed providers' facts were read from their own public pages on
+   The three listed providers' facts were read from their own public pages on
    2026-12-09 by the person who built this, not by an administrator. Every one is
    `under_review`; none can be approved until the checks above are recorded. Kenya
    Escrow's STK test (the product owner's) is owner evidence only. Nobody at BROKA has
-   tested a full escrow on Kelele, AminiTrust or TumaLock; Kelele's funding step and
-   TumaLock's use without its app are specifically unverified (see "The providers
-   BROKA lists").
+   tested a full escrow on AminiTrust or TumaLock; TumaLock's use without its app is
+   specifically unverified (see "The providers BROKA lists").
 2. **The retirement is not confirmed in production.** The seed marks eConfirm,
-   Lipasafe and Shikilia `rejected`, and the tests prove they leave the list, the
-   comparison, `GET /pricing/safe-payment` and Zeno. But a stored row wins over the
-   seed, and production's stored rows could not be read from the build sandbox. Run
-   the steps in "Retiring a provider" and check the public endpoints afterwards.
+   Lipasafe, Shikilia and Kelele `rejected`, and the tests prove they leave the list,
+   the comparison, `GET /pricing/safe-payment` and Zeno. But a stored row wins over
+   the seed, and production's stored rows could not be read from the build sandbox.
+   Run the steps in "Retiring a provider" and check the public endpoints afterwards.
 3. **`ESCROW_PROVIDER_DOMAINS` is updated in the repository, not where it runs.** Render
    and Railway were not reachable from the build sandbox. Until it is set there
    (see "Changing `ESCROW_PROVIDER_DOMAINS` where it is deployed"), admin calls for
-   Kelele, AminiTrust and TumaLock are refused.
-4. **Legal entities** are unconfirmed for all four (see "The providers BROKA
-   lists"). Kenya Escrow's operator is not identified at all, and its site has no
-   terms or privacy page at the usual addresses.
+   AminiTrust and TumaLock are refused.
+4. **Legal entities** are unconfirmed for all three listed providers (see "The
+   providers BROKA lists"). Kenya Escrow's operator is not identified at all, and
+   its site has no terms or privacy page at the usual addresses.
 5. **Kenya Escrow's bands do not all meet.** At the first amount of each band, take that
    band's own formula minus the previous band's formula there (KSh, unrounded). The
    bands from 1,001 to 50,000 meet (differences of -0.01 to 0.00). Six boundaries do not:
@@ -483,11 +468,9 @@ API: with no list it says so rather than showing a stale one.
    against its official pricing information.
 6. **Whether any provider charges more** (dispute or holding fees). TumaLock's terms
    mention a conflict fee of KSh 100 to 1,000 (recorded: `additional_fees_may_apply` is
-   true). Kenya Escrow, Kelele and AminiTrust have not confirmed `false`, so no provider
+   true). Kenya Escrow and AminiTrust have not confirmed `false`, so no provider
    is ever ranked. Earlier BROKA research mentioned a dispute fee at Kenya Escrow.
-7. **Kelele's funding flow and its `/api/escrow.php` 404** (see "The providers BROKA
-   lists") are unresolved. Do a real small escrow before marking anything verified.
-8. **AminiTrust**: whether a new buyer needs an account, what KYC it asks and when,
+7. **AminiTrust**: whether a new buyer needs an account, what KYC it asks and when,
    and whether M-Pesa's own charges are extra are not documented.
 9. **TumaLock**: whether a whole transaction can be done in a mobile browser without
    its app, and who holds its "secure trust bank account", are unknown.

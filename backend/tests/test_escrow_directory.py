@@ -94,16 +94,15 @@ class TestSeed:
             assert r["identity"]["legal_entity_confirmed"] is False, r["id"]   # no identity is verified
             assert schema.approval_blockers(r), r["id"]       # none can be approved as shipped
 
-    def test_the_four_listed_providers_and_their_official_domains(self):
+    def test_the_three_listed_providers_and_their_official_domains(self):
         listed = catalogue.listed(seed.records())
-        assert [r["id"] for r in listed] == ["kenyaescrow", "kelele", "aminitrust", "tumalock"]
+        assert [r["id"] for r in listed] == ["kenyaescrow", "aminitrust", "tumalock"]
         assert {r["status"] for r in listed} == {"under_review"}
         assert {r["id"]: r["identity"]["canonical_domain"] for r in listed} == {
-            "kenyaescrow": "kenyaescrow.com", "kelele": "kelele.co.ke",
+            "kenyaescrow": "kenyaescrow.com",
             "aminitrust": "aminitrust.com", "tumalock": "tumalock.com"}
         urls = {r["id"]: r["identity"]["website_url"] for r in listed}
         assert urls["kenyaescrow"] == "https://kenyaescrow.com/"           # the owner's exact URL
-        assert urls["kelele"] == "https://kelele.co.ke/escrow.html"
         assert urls["aminitrust"] == "https://aminitrust.com/"
         assert urls["tumalock"] == "https://www.tumalock.com/"             # its apex redirects to www
 
@@ -195,7 +194,7 @@ class TestTheSelectedProviders:
         assert ke["pricing"]["disclosure"] == "published_tiered" and ke["pricing"]["absorbs_mpesa_fees"] is True
 
     def test_the_stable_ids_are_the_ones_the_app_and_site_ask_for(self):
-        assert [r["id"] for r in catalogue.listed(seed.records())] == ["kenyaescrow", "kelele", "aminitrust", "tumalock"]
+        assert [r["id"] for r in catalogue.listed(seed.records())] == ["kenyaescrow", "aminitrust", "tumalock"]
 
     def test_kelele_publishes_a_fee_this_calculator_cannot_express_so_none_is_estimated(self):
         kl = rec("kelele")
@@ -470,7 +469,7 @@ class TestTransactionSetup:
 
 
 class TestRetiredProviders:
-    RETIRED = ("econfirm", "lipasafe", "shikilia")
+    RETIRED = ("econfirm", "lipasafe", "shikilia", "kelele")
 
     def test_they_are_rejected_not_deleted_and_keep_their_ids_and_domains(self):
         for pid in self.RETIRED:
@@ -488,7 +487,7 @@ class TestRetiredProviders:
         }
         for name, payload in payloads.items():
             text = json.dumps(payload).lower()
-            for needle in ("econfirm", "e-confirm", "lipasafe", "shikilia"):
+            for needle in ("econfirm", "e-confirm", "lipasafe", "shikilia", "kelele"):
                 assert needle not in text, (name, needle)
 
     def test_a_rejected_provider_has_no_public_notice_so_it_is_not_even_named(self):
@@ -941,17 +940,17 @@ class TestCompareAndRank:
         assert out["ranking"]["claim_allowed"] is False and out["ranking"]["ranked"] == []
         assert "Not enough comparable" in out["ranking"]["headline"]
         reasons = {n["id"]: n["reason"] for n in out["ranking"]["not_ranked"]}
-        assert set(reasons) == {"kenyaescrow", "kelele", "aminitrust", "tumalock"}
+        assert set(reasons) == {"kenyaescrow", "aminitrust", "tumalock"}
         assert all(reasons.values())
 
     def test_an_undisclosed_fee_is_never_ranked_above_or_below_a_published_one(self):
         records = self.reviewed_pair()
         out = catalogue.compare_providers(records, TODAY, amount=5000, sort="lowest_fee")
         ranked = [r["id"] for r in out["ranking"]["ranked"]]
-        assert "kelele" not in ranked and "tumalock" not in ranked      # fees published only as words
+        assert "tumalock" not in ranked                 # fee published only as words
         assert set(ranked) == {"aminitrust", "kenyaescrow"}
         not_ranked = {n["id"] for n in out["ranking"]["not_ranked"]}
-        assert {"kelele", "tumalock"} <= not_ranked
+        assert "tumalock" in not_ranked
 
     def test_with_two_comparable_estimates_the_cheaper_is_named_and_ranked_first(self):
         out = catalogue.compare_providers(self.reviewed_pair(), TODAY, amount=5000, sort="lowest_fee")
@@ -1007,17 +1006,17 @@ class TestCompareAndRank:
     def test_the_amount_filters_out_providers_that_will_not_take_it(self):
         out = catalogue.compare_providers(seed.records(), TODAY, amount=300000)
         assert {e["id"] for e in out["excluded"]} == {"kenyaescrow"}
-        assert [r["id"] for r in out["results"]] == ["aminitrust", "kelele", "tumalock"]   # no limits published
+        assert [r["id"] for r in out["results"]] == ["aminitrust", "tumalock"]   # no limits published
         assert "KSh 240,000" in out["excluded"][0]["reason"]
 
     def test_order_by_highest_limit_lists_unknown_limits_after_the_known_ones(self):
         out = catalogue.compare_providers(seed.records(), TODAY, sort="highest_limit")
-        assert [r["id"] for r in out["results"]] == ["kenyaescrow", "aminitrust", "kelele", "tumalock"]
-        assert [r["conditions"]["max_amount"] for r in out["results"]] == [240000, None, None, None]
+        assert [r["id"] for r in out["results"]] == ["kenyaescrow", "aminitrust", "tumalock"]
+        assert [r["conditions"]["max_amount"] for r in out["results"]] == [240000, None, None]
 
     def test_lowest_fee_ordering_does_not_imply_a_ranking_when_none_is_allowed(self):
         out = catalogue.compare_providers(seed.records(), TODAY, amount=5000, sort="lowest_fee")
-        assert [r["id"] for r in out["results"]] == ["aminitrust", "kelele", "kenyaescrow", "tumalock"]  # alphabetical
+        assert [r["id"] for r in out["results"]] == ["aminitrust", "kenyaescrow", "tumalock"]  # alphabetical
         assert out["ranking"]["claim_allowed"] is False
 
     def test_no_amount_means_no_estimates_and_no_ranking(self):
@@ -1033,7 +1032,6 @@ class TestFilters:
     def test_no_account_matches_only_a_documented_no(self):
         kept, why = self.run(no_account=True)
         assert kept == ["kenyaescrow"]
-        assert "not documented" in why["kelele"]            # Kelele does not say whether a buyer needs one
         assert why["aminitrust"] == "needs an account" and why["tumalock"] == "needs an account"
 
     def test_kyc_filters_say_unknown_is_not_a_yes(self):
@@ -1044,7 +1042,7 @@ class TestFilters:
             assert all("not documented" in reason for reason in why.values())
 
     def test_mpesa_support_matches_every_mpesa_method(self):
-        assert self.run(payment_method="mpesa")[0] == ["kenyaescrow", "kelele", "aminitrust", "tumalock"]
+        assert self.run(payment_method="mpesa")[0] == ["kenyaescrow", "aminitrust", "tumalock"]
         assert self.run(payment_method="bank_transfer")[0] == []
 
     def test_a_category_nobody_documented_matches_nobody(self):
@@ -1056,7 +1054,7 @@ class TestFilters:
         assert compare.filter_providers(records, {"category": "vehicles"})[0] == []
 
     def test_dispute_and_refund_filters_need_the_fact_to_be_written_down(self):
-        assert self.run(documented_disputes=True)[0] == ["kenyaescrow", "kelele", "aminitrust", "tumalock"]
+        assert self.run(documented_disputes=True)[0] == ["kenyaescrow", "aminitrust", "tumalock"]
         assert self.run(documented_refunds=True)[0] == ["aminitrust"]      # the only one that states a refund rule
 
     def test_filters_combine(self):

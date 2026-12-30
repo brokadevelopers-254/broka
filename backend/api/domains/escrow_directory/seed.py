@@ -5,7 +5,7 @@ each provider's own public pages (2026-11), written the way it should be
 shown: attributed ("its terms say..."), never as BROKA's own claim. Three
 rules held while writing it:
 
-  1. NOTHING IS APPROVED. All four listed providers start `under_review`,
+  1. NOTHING IS APPROVED. All three listed providers start `under_review`,
      with every review "pending" and no verification date. A date here
      would claim someone had checked a page; nobody has. The first date a
      provider gets is the day an administrator verifies it
@@ -21,25 +21,25 @@ rules held while writing it:
 `escrowkenya.com` is here only as SUSPENDED, so it is recognised, never
 recommended, and never confused with kenyaescrow.com.
 
-THE LISTED PROVIDERS (2026-12). Kenya Escrow, Kelele, AminiTrust and TumaLock.
-Kelele, AminiTrust and TumaLock were read from their own public pages
+THE LISTED PROVIDERS (2026-12). Kenya Escrow, AminiTrust and TumaLock.
+AminiTrust and TumaLock were read from their own public pages
 (terms, privacy, FAQ, pricing); every statement about them is worded as
 theirs ("Its terms say...") and every fact those pages do not give is left
 blank. Reading a page is not verifying a provider: nothing here has been
-tested with a real transaction, and the three domains are the ones those
+tested with a real transaction, and the two domains are the ones those
 pages and the providers' own app-store listings point to, not ones guessed.
 
-RETIRED, NOT DELETED. eConfirm, Lipasafe and Shikilia were taken off the
-public directory by the product owner. Their records stay, as `rejected`
-(not `suspended`: no safety incident is recorded, they are simply no longer
-suitable for the directory), because their ids are already stored elsewhere
-(a scam report keeps the provider_id it was filed against) and an id that
-no longer resolves would turn history into a dangling reference.
+RETIRED, NOT DELETED. eConfirm, Lipasafe, Shikilia and Kelele were taken
+off the public directory by the product owner. Their records stay, as
+`rejected` (not `suspended`: no safety incident is recorded, they are simply
+no longer suitable for the directory), because their ids are already stored
+elsewhere (a scam report keeps the provider_id it was filed against) and an
+id that no longer resolves would turn history into a dangling reference.
 
   * A `rejected` record is not listed anywhere: not in GET /escrow-providers,
     its comparison, GET /pricing/safe-payment, or Zeno's choices.
   * THIS FILE DOES NOT OVERRIDE A STORED ROW (rule 3, and catalogue.merge).
-    If an administrator ever saved one of these three, that row - `under_review`
+    If an administrator ever saved one of these four, that row - `under_review`
     - still wins and the provider stays listed until someone records the
     rejection through POST /admin/escrow-providers/{id}/status. Changing the
     seed is therefore not the whole retirement; ESCROW_PROVIDERS.md says
@@ -55,8 +55,8 @@ import copy
 # ESCROW_PROVIDER_DOMAINS setting replaces it (config.py); a test keeps the
 # two in step.
 #
-# The first four are the listed providers. The rest are recognised and never
-# listed: escrowkenya.com (suspended) and the three providers retired from the
+# The first three are the listed providers. The rest are recognised and never
+# listed: escrowkenya.com (suspended) and the four providers retired from the
 # directory, which stay so their records - and the admin call that rejects
 # them - still validate.
 DEFAULT_PROVIDER_DOMAINS = (
@@ -504,7 +504,7 @@ def _kelele() -> dict:
     return {
         "id": "kelele",
         "display_name": "Kelele",
-        "status": "under_review",
+        "status": "rejected",
         "tagline": "Escrow service on the Kelele platform",
         "identity": {
             "legal_entity_name": "Kelele Entertainment",
@@ -573,7 +573,7 @@ def _kelele() -> dict:
             [{"label": "Escrow page", "url": "https://kelele.co.ke/escrow.html"},
              {"label": "Terms of service", "url": "https://kelele.co.ke/terms.html"},
              {"label": "Privacy policy", "url": "https://kelele.co.ke/privacy.html"}],
-            "Research input only; nothing verified. Read from its public pages on 2026-12-09.\n"
+            _RETIRED_NOTE + "Research input only; nothing verified. Read from its public pages on 2026-12-09.\n"
             "- A working-looking escrow form is NOT proof of settlement. Its funding screen has the buyer "
             "send money to a Paybill and then TYPE the M-Pesa reference; the page's script posts that "
             "reference to /api/escrow.php. Nothing on the page shows the reference being checked with "
@@ -892,6 +892,6 @@ def records() -> list[dict]:
     """A fresh copy of every seed record. Callers may modify the result.
 
     Order: the listed providers (in the order the product owner named them),
-    then the three retired ones, then the suspended one."""
-    return copy.deepcopy([_kenya_escrow(), _kelele(), _aminitrust(), _tumalock(),
+    then the four retired ones, then the suspended one."""
+    return copy.deepcopy([_kenya_escrow(), _aminitrust(), _tumalock(), _kelele(),
                           _econfirm(), _lipasafe(), _shikilia(), _escrowkenya()])

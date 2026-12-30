@@ -348,15 +348,15 @@ class TestArrangementAndClock:
 
         # Switch escrow provider mid-clock: deadline is NOT reset.
         c2 = await client.post(f"/orders/{oid}/payment-arrangement",
-                               json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "kelele"},
+                               json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "aminitrust"},
                                headers=_auth(buyer_token))
         assert c2.status_code == 200, c2.text
-        assert c2.json()["payment"]["provider"]["id"] == "kelele"
+        assert c2.json()["payment"]["provider"]["id"] == "aminitrust"
         assert c2.json()["payment"]["deadline"]["deadline_at"] == first_deadline
 
         # Re-select escrow same provider: still unchanged.
         c3 = await client.post(f"/orders/{oid}/payment-arrangement",
-                               json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "kelele"},
+                               json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "aminitrust"},
                                headers=_auth(buyer_token))
         assert c3.json()["payment"]["deadline"]["deadline_at"] == first_deadline
 
@@ -1038,7 +1038,7 @@ class TestIdempotencyFingerprintAndConcurrency:
         key2 = uuid.uuid4().hex
         ra = await _submit(client, buyer_token, store_id, lid, key=key2, payment_provider_id="kenyaescrow")
         assert ra.status_code == 201
-        rb = await _submit(client, buyer_token, store_id, lid, key=key2, payment_provider_id="kelele")
+        rb = await _submit(client, buyer_token, store_id, lid, key=key2, payment_provider_id="aminitrust")
         assert rb.status_code == 409 and rb.json()["detail"]["code"] == "IDEMPOTENCY_KEY_REUSED"
 
         # Direct with stray provider then direct without -> same normalized fingerprint replays.
@@ -1114,7 +1114,7 @@ def _op_request(client, op: str, oid: str, buyer_token: str, seller_token: str):
                            headers=_auth(buyer_token))
     if op == "switch_provider":
         return client.post(f"/orders/{oid}/payment-arrangement",
-                           json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "kelele"},
+                           json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "aminitrust"},
                            headers=_auth(buyer_token))
     if op == "report_initiation":
         return client.post(f"/orders/{oid}/payment-reports",
@@ -1247,11 +1247,11 @@ class TestResolutionBoundaryPreserved:
         o2 = (await _accepted(client, seller_token, b2, store_id, lid, quantity=3))["id"]
         await _set_past_final_resolution(o2, in_past=False)
         r2 = await client.post(f"/orders/{o2}/payment-arrangement",
-                               json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "kelele"},
+                               json={"arrangement": lc.INDEPENDENT_ESCROW, "provider_id": "aminitrust"},
                                headers=_auth(b2))
         assert r2.status_code == 200, r2.text
         assert r2.json()["status"] == "confirmed"
-        assert r2.json()["payment"]["provider"]["id"] == "kelele"
+        assert r2.json()["payment"]["provider"]["id"] == "aminitrust"
         assert (await _order_row(o2)).status == lc.CONFIRMED
 
         # 3. Report escrow initiation during grace -> allowed, timer stops

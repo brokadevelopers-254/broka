@@ -379,8 +379,8 @@ class TestVisualGuideTurns:
     async def test_other_providers_never_get_kenya_escrow_visuals(self, client, monkeypatch):
         headers = await _auth(client)
         _no_model(monkeypatch)
-        out = await _say(client, headers, "Walk me through paying with Kelele",
-                         ctx=_ctx(provider="kelele"))
+        out = await _say(client, headers, "Walk me through paying with AminiTrust",
+                         ctx=_ctx(provider="aminitrust"))
         assert "visual_guide" not in out
         assert EXPECTED_URLS["ke_homepage"] not in out["reply"]
 
@@ -748,16 +748,16 @@ class TestGuestPublicVisualGuideIntegration:
 
     @pytest.mark.asyncio
     async def test_guest_other_provider_never_gets_kenya_escrow_illustrations_even_mid_session(self, client):
-        # Start in Kenya Escrow's visual guide, then switch to Kelele.
+        # Start in Kenya Escrow's visual guide, then switch to AminiTrust.
         ke = await self._post(client, "Guide me through Kenya Escrow", ctx=_ctx())
         assert ke["visual_guide"]["provider_id"] == "kenya_escrow"
         switch = await self._post(
-            client, "Walk me through paying with Kelele",
-            ctx={"provider_id": "kelele", "visual_guide": False, "active": False},
+            client, "Walk me through paying with AminiTrust",
+            ctx={"provider_id": "aminitrust", "visual_guide": False, "active": False},
             history=[{"role": "assistant", "content": ke["reply"]}],
         )
         assert "visual_guide" not in switch
-        assert switch["reply"].startswith("Step 1 of 7 · Buying with Kelele")
+        assert switch["reply"].startswith("Step 1 of 7 · Buying with AminiTrust")
         assert "media.broka.co.ke/img/escrow_guides" not in json.dumps(switch)
 
         direct = await self._post(client, "Walk me through paying with TumaLock")
