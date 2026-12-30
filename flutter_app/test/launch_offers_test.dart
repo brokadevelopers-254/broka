@@ -303,7 +303,7 @@ void main() {
       expect(find.textContaining('store plan'), findsOneWidget);
     });
 
-    testWidgets('offer state line speaks for available, claimed and ended offers', (tester) async {
+    testWidgets('offer state line hides claimed and exhausted offers', (tester) async {
       await tester.pumpWidget(_host(const OfferStateLine(
         offer: LaunchOffer(limit: 10, claimed: 9, remaining: 1, freeDays: 60),
         kind: LaunchOfferKind.store,
@@ -315,7 +315,7 @@ void main() {
         offer: LaunchOffer(limit: 10, claimed: 10, remaining: 0, freeDays: 60),
         kind: LaunchOfferKind.store,
       )));
-      expect(find.textContaining('have been claimed'), findsOneWidget);
+      expect(find.byKey(const Key('offer-state-line')), findsNothing);
 
       // A claimed offer disappears instead of lingering as a confirmation.
       await tester.pumpWidget(_host(const OfferStateLine(

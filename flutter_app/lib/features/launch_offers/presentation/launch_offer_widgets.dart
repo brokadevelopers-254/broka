@@ -19,9 +19,8 @@ enum LaunchOfferKind { listing, store }
 /// pinned header. Compact on purpose - two tappable rows with live counts
 /// and a claimed-so-far bar each - but impossible to scroll past without
 /// seeing. Shown only while at least one offer still has slots; a seller
-/// who already claimed both never sees it. Guests never see it either:
-/// the counts come from the authed launch-offers endpoint, and a static
-/// "first 50 free" with no live count could promise an exhausted offer.
+/// who already claimed both never sees it. Visitors see live public counts;
+/// tapping an action still requires sign-in before a slot can be claimed.
 class LaunchOfferHomeHero extends StatelessWidget {
   const LaunchOfferHomeHero({
     super.key,
@@ -515,11 +514,8 @@ class ListingTimeLeftRow extends StatelessWidget {
 
 /// The offer's state in one line, for the exact spots where money is
 /// asked: the Menu's store card, the store Review step, the store billing
-/// screen. Unlike the banner, this also speaks when the offer is GONE —
-/// a seller facing a paywall deserves to read "all 10 free stores were
-/// claimed" instead of silently wondering where the free offer went.
-/// Renders nothing only when the offer is not configured at all, or
-/// when [offer] has not loaded.
+/// screen. Like all promotion surfaces, it disappears when the offer is
+/// exhausted or claimed. The regular billing quote still explains the price.
 class OfferStateLine extends StatelessWidget {
   const OfferStateLine({
     super.key,
@@ -541,9 +537,7 @@ class OfferStateLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = offer;
-    if (o == null || o.limit <= 0) return const SizedBox.shrink();
-    // A claimed offer disappears instead of lingering as a confirmation.
-    if (o.alreadyClaimed == true) return const SizedBox.shrink();
+    if (o == null || !o.shouldShow) return const SizedBox.shrink();
     final (icon, color, text) = switch (o) {
       LaunchOffer(hasSlots: true) when existingStore => (
           Icons.info_outline_rounded,
