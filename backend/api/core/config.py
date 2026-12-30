@@ -694,8 +694,8 @@ class Settings:
     # a domain only after checking the provider's own site and terms; a
     # look-alike domain on this list is how a buyer is sent to a fake escrow
     # site (links.py). Plain lower-case domains, no "www.", comma-separated.
-    # The four listed providers first, then the domains of records that are
-    # recognised and never listed (escrowkenya.com suspended; econfirm,
+    # The three listed providers first, then the domains of records that are
+    # recognised and never listed (escrowkenya.com suspended; kelele, econfirm,
     # lipasafe and shikilia retired as `rejected`): every record, and the
     # admin call that changes its status, is validated against this list.
     # A deployment that sets ESCROW_PROVIDER_DOMAINS replaces this default, so

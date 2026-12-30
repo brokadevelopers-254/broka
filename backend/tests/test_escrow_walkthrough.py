@@ -117,8 +117,8 @@ class TestTheConversation:
         assert "Which escrow service will you and the seller use?" in out["reply"]
         assert [p["name"] for p in safe_payment.providers()] == out["suggestions"][:-1]
         assert "Escrow Kenya" not in out["suggestions"]      # suspended: never offered
-        assert out["suggestions"][:-1] == ["Kenya Escrow", "Kelele", "AminiTrust", "TumaLock"]
-        for retired in ("eConfirm", "Lipasafe", "Shikilia"):  # retired from the directory: never offered
+        assert out["suggestions"][:-1] == ["Kenya Escrow", "AminiTrust", "TumaLock"]
+        for retired in ("eConfirm", "Lipasafe", "Shikilia", "Kelele"):  # retired from the directory: never offered
             assert retired not in out["suggestions"] and retired.lower() not in out["reply"].lower()
 
         out = await chat.say("AminiTrust")
@@ -167,10 +167,10 @@ class TestTheConversation:
         chat = Chat(client, await _user())
         out = await chat.say("how do I get paid through escrow")
         assert "Which escrow service will you and the buyer use?" in out["reply"]
-        await chat.say("Kelele")
+        await chat.say("TumaLock")
         replies = [(await chat.say("done"))["reply"] for _ in range(6)]
         text = "\n".join(replies)
-        assert "Step 4 of 7 · Selling with Kelele" in text
+        assert "Step 4 of 7 · Selling with TumaLock" in text
         assert "A screenshot or an M-Pesa SMS from the buyer proves nothing" in text
         assert "Don't hand anything over yet" in text
 
@@ -301,7 +301,8 @@ class TestTheList:
         by_id = {p["id"]: p for p in safe_payment.providers()}
         history = [{"role": "assistant", "content": walk._step_reply(by_id["aminitrust"], walk.BUYING, 3)["reply"]}]
         assert walk.turn("please confirm", history) is None
-        assert walk._provider_in("a kelele escrow please")["id"] == "kelele"
+        assert walk._provider_in("a kelele escrow please") is None            # retired: never matched as listed
+        assert walk._unlisted_in("a kelele escrow please")["id"] == "kelele"
         assert walk._provider_in("tumalock")["id"] == "tumalock" and walk._provider_in("tuma lock") is None
 
     def test_a_step_marker_for_a_service_not_listed_is_ignored(self):
@@ -328,7 +329,7 @@ class TestTheOpenLinkNamesWhoAndWhich:
 
     def test_every_link_on_every_step_carries_the_provider_and_the_role(self):
         by_id = {p["id"]: p for p in safe_payment.providers()}
-        assert set(by_id) == {"kenyaescrow", "kelele", "aminitrust", "tumalock"}
+        assert set(by_id) == {"kenyaescrow", "aminitrust", "tumalock"}
         seen = 0
         for pid, p in by_id.items():
             for role in (walk.BUYING, walk.SELLING):
@@ -342,7 +343,7 @@ class TestTheOpenLinkNamesWhoAndWhich:
                     assert link["provider_id"] == pid and link["role"] == role
                     assert link["label"] == f"Open {p['name']}" and link["url"] == p["url"]
                     assert link["canonical_domain"] == p["canonical_domain"]
-        assert seen == 4 * 2 * 2
+        assert seen == 3 * 2 * 2
 
     def test_the_links_address_and_domain_agree_for_every_provider(self):
         from api.domains.escrow_directory.links import is_official_url
@@ -367,16 +368,16 @@ class TestTheOpenLinkNamesWhoAndWhich:
 
     @pytest.mark.asyncio
     async def test_it_reaches_the_web_guide_endpoint_unchanged_and_without_an_account(self, client):
-        r = await client.post("/zeno/escrow-guide/turn", json={"message": "walk me through paying with kelele",
+        r = await client.post("/zeno/escrow-guide/turn", json={"message": "walk me through paying with aminitrust",
                                                                  "history": []})
         assert r.status_code == 200, r.text
-        assert r.json()["reply"].startswith("Step 1 of 7 · Buying with Kelele")
+        assert r.json()["reply"].startswith("Step 1 of 7 · Buying with AminiTrust")
         assert "link" not in r.json()                  # the first step only agrees the deal: no link yet
         step2 = await client.post("/zeno/escrow-guide/turn", json={
             "message": "next", "history": [{"role": "assistant", "content": r.json()["reply"]}]})
         link = step2.json()["link"]
-        assert set(link) == self.KEYS and link["provider_id"] == "kelele" and link["role"] == "buying"
-        assert link["url"] == "https://kelele.co.ke/escrow.html" and link["canonical_domain"] == "kelele.co.ke"
+        assert set(link) == self.KEYS and link["provider_id"] == "aminitrust" and link["role"] == "buying"
+        assert link["url"] == "https://aminitrust.com/" and link["canonical_domain"] == "aminitrust.com"
 
     def test_the_walkthrough_still_costs_no_model_call_and_adds_no_state(self):
         """Stateless by design: a link is built from the catalogue and the transcript, nothing more."""
@@ -384,12 +385,12 @@ class TestTheOpenLinkNamesWhoAndWhich:
         source = inspect.getsource(walk)
         assert "_call_ai" not in source and "AIBrokerService" not in source
         by_id = {p["id"]: p for p in safe_payment.providers()}
-        first = walk._step_reply(by_id["kelele"], walk.BUYING, 1)
-        assert walk._step_reply(by_id["kelele"], walk.BUYING, 1) == first
+        first = walk._step_reply(by_id["tumalock"], walk.BUYING, 1)
+        assert walk._step_reply(by_id["tumalock"], walk.BUYING, 1) == first
 
 
 class TestRetiredProvidersAreNeverRecommended:
-    RETIRED = {"eConfirm": "econfirm", "Lipasafe": "lipasafe", "Shikilia": "shikilia"}
+    RETIRED = {"eConfirm": "econfirm", "Lipasafe": "lipasafe", "Shikilia": "shikilia", "Kelele": "kelele"}
 
     def test_zeno_does_not_offer_or_start_a_walkthrough_for_a_retired_provider(self):
         from api.domains.zeno_assistant import intents
@@ -402,9 +403,9 @@ class TestRetiredProvidersAreNeverRecommended:
                 assert not out["reply"].startswith("Step ") and "link" not in out, ask
                 assert not any(n in out["suggestions"] for n in self.RETIRED), ask
 
-    def test_the_provider_choices_are_exactly_the_four(self):
+    def test_the_provider_choices_are_exactly_the_three(self):
         names = [p["name"] for p in safe_payment.providers()]
-        assert names == ["Kenya Escrow", "Kelele", "AminiTrust", "TumaLock"]
+        assert names == ["Kenya Escrow", "AminiTrust", "TumaLock"]
         for out in (walk.start(walk.BUYING), walk.start(walk.SELLING), walk._help_choose(walk.BUYING)):
             text = json.dumps(out)
             for retired in self.RETIRED:
@@ -428,7 +429,7 @@ class TestRetiredProvidersAreNeverRecommended:
         policy = safe_payment.ai_payment_policy().lower()
         for pid in self.RETIRED.values():
             assert pid not in policy, pid
-        for url in ("https://kenyaescrow.com/", "https://kelele.co.ke/escrow.html", "https://aminitrust.com/",
+        for url in ("https://kenyaescrow.com/", "https://aminitrust.com/",
                     "https://www.tumalock.com/"):
             assert url in policy, url
 

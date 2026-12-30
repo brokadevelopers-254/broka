@@ -104,14 +104,14 @@ async def _status_change(client, headers: dict, provider_id: str, payload: dict)
 
 class TestPublicCatalogue:
     @pytest.mark.asyncio
-    async def test_it_needs_no_sign_in_and_lists_the_four_providers_with_their_official_sites(self, client):
+    async def test_it_needs_no_sign_in_and_lists_the_three_providers_with_their_official_sites(self, client):
         r = await client.get("/escrow-providers")
         assert r.status_code == 200
         body = r.json()
         got = {p["id"]: p["website_url"] for p in body["providers"]}
-        assert got == {"kenyaescrow": "https://kenyaescrow.com/", "kelele": "https://kelele.co.ke/escrow.html",
+        assert got == {"kenyaescrow": "https://kenyaescrow.com/",
                        "aminitrust": "https://aminitrust.com/", "tumalock": "https://www.tumalock.com/"}
-        assert [p["id"] for p in body["providers"]] == ["kenyaescrow", "kelele", "aminitrust", "tumalock"]
+        assert [p["id"] for p in body["providers"]] == ["kenyaescrow", "aminitrust", "tumalock"]
         assert r.headers["cache-control"] == "public, max-age=60"
 
     @pytest.mark.asyncio
@@ -132,7 +132,7 @@ class TestPublicCatalogue:
     async def test_every_provider_says_how_current_it_is_and_nothing_starts_out_verified(self, client):
         providers = (await client.get("/escrow-providers")).json()["providers"]
         # Without this an empty list would pass the loop below having checked nothing.
-        assert [p["id"] for p in providers] == ["kenyaescrow", "kelele", "aminitrust", "tumalock"]
+        assert [p["id"] for p in providers] == ["kenyaescrow", "aminitrust", "tumalock"]
         for p in providers:
             assert p["status"] == "under_review" and p["recommendable"] is False
             assert p["freshness"]["pricing"]["state"] == "unverified"
@@ -172,11 +172,11 @@ class TestCompareOverHttp:
         # AminiTrust's 2.5% is published; whether M-Pesa's charges are extra is not, so no total.
         assert by["aminitrust"]["commission"] == 125 and by["aminitrust"]["total_buyer_payment"] is None
         assert by["aminitrust"]["status"] == "partial"
-        # Kelele and TumaLock publish fees in words the calculator cannot apply: nothing is invented.
-        assert by["kelele"]["status"] == "unavailable" and by["tumalock"]["status"] == "unavailable"
-        assert by["kelele"]["total_buyer_payment"] is None and by["tumalock"]["total_buyer_payment"] is None
+        # TumaLock publishes its fee in words the calculator cannot apply: nothing is invented.
+        assert by["tumalock"]["status"] == "unavailable"
+        assert by["tumalock"]["total_buyer_payment"] is None
         assert out["ranking"]["claim_allowed"] is False
-        assert set(by) == {"kenyaescrow", "kelele", "aminitrust", "tumalock"}
+        assert set(by) == {"kenyaescrow", "aminitrust", "tumalock"}
 
     @pytest.mark.asyncio
     async def test_bad_input_is_a_clean_422_not_a_500(self, client):
@@ -188,7 +188,7 @@ class TestCompareOverHttp:
     async def test_filters_exclude_with_a_reason(self, client):
         out = (await client.get("/escrow-providers/compare?no_account=true")).json()
         assert [r["id"] for r in out["results"]] == ["kenyaescrow"]
-        assert {e["id"] for e in out["excluded"]} == {"kelele", "aminitrust", "tumalock"}
+        assert {e["id"] for e in out["excluded"]} == {"aminitrust", "tumalock"}
 
     @pytest.mark.asyncio
     async def test_an_amount_outside_a_providers_limits_excludes_it(self, client):
@@ -308,7 +308,7 @@ class TestNothingHereMovesMoney:
     @pytest.mark.asyncio
     async def test_the_legacy_payload_serves_the_catalogue_not_a_baked_in_list(self, client):
         body = (await client.get("/pricing/safe-payment")).json()
-        assert [p["id"] for p in body["providers"]] == ["kenyaescrow", "kelele", "aminitrust", "tumalock"]
+        assert [p["id"] for p in body["providers"]] == ["kenyaescrow", "aminitrust", "tumalock"]
         assert all(p["verified"] is False for p in body["providers"])
         assert body["disclaimer"].startswith("Broka does not operate these escrow services")
 
@@ -389,12 +389,12 @@ class TestAdminWorkflow:
             assert r.status_code == 422, pid
         urls = {p["id"]: p["website_url"] for p in (await client.get("/escrow-providers")).json()["providers"]}
         assert urls["tumalock"] == "https://www.tumalock.com/" and urls["aminitrust"] == "https://aminitrust.com/"
-        assert urls["kelele"] == "https://kelele.co.ke/escrow.html"
+        assert "kelele" not in urls                                   # retired from the directory
 
     @pytest.mark.asyncio
     async def test_a_provider_cannot_be_approved_without_every_check(self, client):
         admin = await _user(admin=True)
-        r = await client.post("/admin/escrow-providers/kelele/status", headers=await _auth(admin),
+        r = await client.post("/admin/escrow-providers/aminitrust/status", headers=await _auth(admin),
                               json={"status": "approved", "reason": "launch day, looks fine to me"})
         assert r.status_code == 422 and "cannot be approved yet" in json.dumps(r.json())
 
@@ -500,7 +500,7 @@ async def _drop_row(provider_id: str):
     catalogue.reset()
 
 
-RETIRED_IDS = ("econfirm", "lipasafe", "shikilia")
+RETIRED_IDS = ("econfirm", "lipasafe", "shikilia", "kelele")
 
 
 async def _wipe_directory():
@@ -535,7 +535,7 @@ class TestRetiringProviders:
         for path in ("/escrow-providers", "/escrow-providers/compare?amount=5000&sort=lowest_fee",
                      "/pricing/safe-payment"):
             text = (await client.get(path)).text.lower()
-            for needle in ("econfirm", "e-confirm", "lipasafe", "shikilia"):
+            for needle in ("econfirm", "e-confirm", "lipasafe", "shikilia", "kelele"):
                 assert needle not in text, (path, needle)
         for pid in RETIRED_IDS:
             assert (await client.get(f"/escrow-providers/{pid}")).status_code == 404, pid
@@ -677,7 +677,7 @@ class TestSetupRequirementsOverHttp:
         legacy = {p["id"]: p["transaction_setup"] for p in (await client.get("/pricing/safe-payment")).json()["providers"]}
         compare = {p["id"]: p["transaction_setup"] for p in
                    (await client.get("/escrow-providers/compare?amount=5000")).json()["results"]}
-        assert set(directory) == {"kenyaescrow", "kelele", "aminitrust", "tumalock"}
+        assert set(directory) == {"kenyaescrow", "aminitrust", "tumalock"}
         assert directory == legacy == compare
         for pid in directory:
             one = (await client.get(f"/escrow-providers/{pid}")).json()["provider"]["transaction_setup"]
@@ -698,27 +698,27 @@ class TestSetupRequirementsOverHttp:
     async def test_an_admin_edit_of_the_setup_is_validated_and_voids_the_terms_review(self, client):
         admin = await _user(admin=True)
         h = await _auth(admin)
-        bad = await client.patch("/admin/escrow-providers/kelele", headers=h, json={
+        bad = await client.patch("/admin/escrow-providers/aminitrust", headers=h, json={
             "patch": {"transaction_setup": {"counterparty_fields": {"phone": "maybe"}}},
             "reason": "trying an invalid value"})
         assert bad.status_code == 422 and "counterparty_fields.phone" in json.dumps(bad.json())
-        unknown = await client.patch("/admin/escrow-providers/kelele", headers=h, json={
+        unknown = await client.patch("/admin/escrow-providers/aminitrust", headers=h, json={
             "patch": {"transaction_setup": {"card_number": "required"}}, "reason": "trying an unknown field"})
         assert unknown.status_code == 422
         try:
-            ok = await client.patch("/admin/escrow-providers/kelele", headers=h, json={
-                "patch": {"transaction_setup": {"account_registration": {"buyer": True}}},
-                "reason": "the buyer account was confirmed on its site"})
+            ok = await client.patch("/admin/escrow-providers/aminitrust", headers=h, json={
+                "patch": {"transaction_setup": {"account_registration": {"buyer": False}}},
+                "reason": "the buyer account rule was corrected from its site"})
             assert ok.status_code == 200, ok.text
-            assert ok.json()["record"]["transaction_setup"]["account_registration"]["buyer"] is True
+            assert ok.json()["record"]["transaction_setup"]["account_registration"]["buyer"] is False
             assert "terms review" in ok.json()["cleared"]
             catalogue.reset()
-            shown = (await client.get("/escrow-providers/kelele")).json()["provider"]["transaction_setup"]
-            assert shown["account_registration"] == {"buyer": True, "seller": False}
+            shown = (await client.get("/escrow-providers/aminitrust")).json()["provider"]["transaction_setup"]
+            assert shown["account_registration"] == {"buyer": False, "seller": True}
             assert shown["verified_by_broka"] is False
             assert "pricing review" not in ok.json()["cleared"]        # not a fee change: no source needed
         finally:
-            await _drop_row("kelele")
+            await _drop_row("aminitrust")
 
     @pytest.mark.asyncio
     async def test_an_old_stored_row_without_the_section_is_served_and_can_then_be_edited(self, client):
@@ -734,7 +734,7 @@ class TestSetupRequirementsOverHttp:
         catalogue.reset()
         try:
             providers = {p["id"]: p for p in (await client.get("/escrow-providers")).json()["providers"]}
-            assert set(providers) == {"kenyaescrow", "kelele", "aminitrust", "tumalock"}
+            assert set(providers) == {"kenyaescrow", "aminitrust", "tumalock"}
             # The reviewer's pricing check is kept...
             assert providers["kenyaescrow"]["freshness"]["pricing"]["state"] == "current" or \
                 providers["kenyaescrow"]["trust"]["pricing_review"] == "verified"

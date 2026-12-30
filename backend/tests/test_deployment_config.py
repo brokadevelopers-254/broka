@@ -347,7 +347,8 @@ class TestEscrowProviderDomains:
     These pin the three places this repository holds the list. The live Render and Railway values are
     outside the repository: ESCROW_PROVIDERS.md says how to check them."""
 
-    LISTED = ("kenyaescrow.com", "kelele.co.ke", "aminitrust.com", "tumalock.com")
+    LISTED = ("kenyaescrow.com", "aminitrust.com", "tumalock.com")
+    RETIRED = ("kelele.co.ke", "econfirm.co.ke", "lipasafe.co.ke", "shikilia.co.ke")
 
     @staticmethod
     def _render() -> tuple[str, ...]:
@@ -378,9 +379,10 @@ class TestEscrowProviderDomains:
         assert self._render() == default
         assert self._env_example() == default
 
-    def test_it_accepts_the_four_listed_providers_domains_and_keeps_escrow_kenya_recognised(self):
+    def test_it_accepts_the_three_listed_providers_domains_and_keeps_retired_ones_recognised(self):
         for where in (self._render(), self._env_example()):
             assert set(self.LISTED) <= set(where)
+            assert set(self.RETIRED) <= set(where)               # recognised, never listed
             assert "escrowkenya.com" in where                    # suspended, so recognised and never listed
             assert where.index("kenyaescrow.com") < where.index("escrowkenya.com")
 

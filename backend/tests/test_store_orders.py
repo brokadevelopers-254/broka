@@ -969,7 +969,7 @@ class TestPaymentRecords:
         address and domain it snapshotted when it was chosen."""
         from api.models.store_order import StoreOrderPayment
         seller_token, buyer_token, oid = await self._confirmed(client)
-        for retired in ("lipasafe", "econfirm", "shikilia"):
+        for retired in ("lipasafe", "econfirm", "shikilia", "kelele"):
             refused = await _post(client, buyer_token, f"/orders/{oid}/payment-arrangement",
                                   {"arrangement": "independent_escrow", "provider_id": retired})
             assert refused.status_code == 400, retired
@@ -977,7 +977,7 @@ class TestPaymentRecords:
         # An order that chose Lipasafe BEFORE it was retired: the snapshot in its own row.
         seller2, buyer2, oid2 = await self._confirmed(client)
         chose = await _post(client, buyer2, f"/orders/{oid2}/payment-arrangement",
-                            {"arrangement": "independent_escrow", "provider_id": "kelele"})
+                            {"arrangement": "independent_escrow", "provider_id": "aminitrust"})
         assert chose.status_code == 200, chose.text
         async with db_module.AsyncSessionLocal() as db:
             row = (await db.execute(select(StoreOrderPayment).where(StoreOrderPayment.order_id == oid2))).scalar_one()
