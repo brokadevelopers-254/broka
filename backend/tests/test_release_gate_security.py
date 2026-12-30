@@ -416,7 +416,9 @@ async def test_gate_b_mfa_enrollment_challenge_and_anti_replay(client):
 
     wrong = await client.post("/admin/auth/mfa/verify", headers=h2, json={"code": "000000"})
     assert wrong.status_code == 400
-    code = generate_totp(secret, at_time=datetime.utcnow() + timedelta(seconds=31))
+    # +30, not +31: +30 always lands on the next 30s step. +31 lands TWO steps
+    # ahead in the last second of a window, outside verify's +/-1 tolerance.
+    code = generate_totp(secret, at_time=datetime.utcnow() + timedelta(seconds=30))
     ok = await client.post("/admin/auth/mfa/verify", headers=h2, json={"code": code})
     assert ok.status_code == 200, ok.text
     assert (await client.get("/admin/summary", headers=h2)).status_code == 200

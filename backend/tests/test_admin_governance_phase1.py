@@ -378,7 +378,9 @@ async def test_mfa_enrollment_challenge_anti_replay_recovery_and_lockout(client)
     assert wrong.status_code == 400
     # Enrollment consumed the current 30s time-step (anti-replay), so use the
     # next step for this session's challenge.
-    now_code = generate_totp(secret, at_time=datetime.utcnow() + timedelta(seconds=31))
+    # +30, not +31: +30 always lands on the next 30s step. +31 lands TWO steps
+    # ahead in the last second of a window, outside verify's +/-1 tolerance.
+    now_code = generate_totp(secret, at_time=datetime.utcnow() + timedelta(seconds=30))
     ok = await client.post("/admin/auth/mfa/verify", headers=h2, json={"code": now_code})
     assert ok.status_code == 200, ok.text
     assert (await client.get("/admin/summary", headers=h2)).status_code == 200
