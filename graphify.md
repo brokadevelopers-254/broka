@@ -56,7 +56,7 @@ Where things usually are:
 546 endpoints served by `backend/main.py`. **Auth** is read from each
 handler's dependencies: `public` (none), `optional` (a token is used if sent),
 `user` (sign-in required), `admin`, `token` (WebSocket, checks its own token).
-Counts: admin 107, optional 7, public 178, token 6, user 248.
+Counts: admin 107, optional 8, public 178, token 6, user 247.
 
 | Method | Path | Auth | Handler |
 |---|---|---|---|
@@ -503,19 +503,19 @@ Counts: admin 107, optional 7, public 178, token 6, user 248.
 | GET | `/premium/me` | user | `my_premium` (backend/api/domains/premium/router.py:29) |
 | GET | `/premium/payments/{payment_id}` | user | `premium_payment_status` (backend/api/domains/premium/router.py:72) |
 | POST | `/premium/subscribe` | user | `subscribe` (backend/api/domains/premium/router.py:54) |
-| GET | `/pricing/categories` | public | `pricing_categories` (backend/api/domains/pricing/router.py:223) |
-| GET | `/pricing/launch-offers` | user | `launch_offers` (backend/api/domains/pricing/router.py:75) |
-| POST | `/pricing/listing-fee/callback` | public | `listing_fee_callback` (backend/api/domains/pricing/router.py:180) |
-| POST | `/pricing/listing-fee/callback/{secret}` | public | `listing_fee_callback_secured` (backend/api/domains/pricing/router.py:190) |
-| GET | `/pricing/listing-fee/listings/{listing_id}/quote` | user | `listing_quote` (backend/api/domains/pricing/router.py:88) |
-| GET | `/pricing/listing-fee/mine` | user | `my_listings_needing_payment` (backend/api/domains/pricing/router.py:161) |
-| POST | `/pricing/listing-fee/pay` | user | `pay_listing_fee` (backend/api/domains/pricing/router.py:109) |
-| GET | `/pricing/listing-fee/payments/{payment_id}` | user | `listing_fee_payment_status` (backend/api/domains/pricing/router.py:131) |
+| GET | `/pricing/categories` | public | `pricing_categories` (backend/api/domains/pricing/router.py:229) |
+| GET | `/pricing/launch-offers` | optional | `launch_offers` (backend/api/domains/pricing/router.py:75) |
+| POST | `/pricing/listing-fee/callback` | public | `listing_fee_callback` (backend/api/domains/pricing/router.py:186) |
+| POST | `/pricing/listing-fee/callback/{secret}` | public | `listing_fee_callback_secured` (backend/api/domains/pricing/router.py:196) |
+| GET | `/pricing/listing-fee/listings/{listing_id}/quote` | user | `listing_quote` (backend/api/domains/pricing/router.py:94) |
+| GET | `/pricing/listing-fee/mine` | user | `my_listings_needing_payment` (backend/api/domains/pricing/router.py:167) |
+| POST | `/pricing/listing-fee/pay` | user | `pay_listing_fee` (backend/api/domains/pricing/router.py:115) |
+| GET | `/pricing/listing-fee/payments/{payment_id}` | user | `listing_fee_payment_status` (backend/api/domains/pricing/router.py:137) |
 | GET | `/pricing/listing-fee/quote` | user | `listing_fee_quote` (backend/api/domains/pricing/router.py:39) |
-| POST | `/pricing/listing-fee/renew-free` | user | `renew_listing_free` (backend/api/domains/pricing/router.py:144) |
-| GET | `/pricing/plans` | public | `pricing_plans` (backend/api/domains/pricing/router.py:197) |
-| GET | `/pricing/safe-payment` | public | `safe_payment_info` (backend/api/domains/pricing/router.py:229) |
-| GET | `/pricing/store-plan` | public | `store_plan` (backend/api/domains/pricing/router.py:203) |
+| POST | `/pricing/listing-fee/renew-free` | user | `renew_listing_free` (backend/api/domains/pricing/router.py:150) |
+| GET | `/pricing/plans` | public | `pricing_plans` (backend/api/domains/pricing/router.py:203) |
+| GET | `/pricing/safe-payment` | public | `safe_payment_info` (backend/api/domains/pricing/router.py:235) |
+| GET | `/pricing/store-plan` | public | `store_plan` (backend/api/domains/pricing/router.py:209) |
 | GET | `/ready` | public | `ready` (backend/main.py:704) |
 | POST | `/reviews/` | user | `submit_review` (backend/api/domains/reviews/router.py:62) |
 | GET | `/reviews/my-deals` | user | `my_reviewable_deals` (backend/api/domains/reviews/router.py:96) |
@@ -2083,6 +2083,7 @@ Read by `backend/api/core/config.py`; documented in `.env.example` and
 - `inbox_screen_test.dart` — The Inbox on Home's visual system (2026-09-26): the constellation, the collapsing header the Menu next to it uses, and cards like Home's in…
 - `incoming_call_alert_reliability_test.dart` — Every incoming-call push this phone handles is accounted for (2026-11-15).
 - `incoming_call_notification_test.dart` — The incoming-call notification's Accept and Decline.
+- `launch_offers_home_test.dart` — Home exposes live offers to visitors and removes them as quotas change.
 - `launch_offers_test.dart` — Launch offers + time left: parsing and the widgets that sell/warn.
 - `listing_fee_test.dart` — The listing fee in the app (PRICING.md): the quote as the server sends it, the Listing fee screen, and Go live handing an unpaid listing to…
 - `listing_publish_test.dart` — Publishing a listing from the sell wizard (LISTING_POSTING_REVIEW.md).
