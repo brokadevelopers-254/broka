@@ -158,9 +158,6 @@ class _HomeScreenState extends State<HomeScreen>
   /// A listing changed while Home was covered: refresh on return.
   bool _feedDirty = false;
 
-  /// A listing or store changed: launch-offer counts may have moved.
-  bool _offersDirty = false;
-
   /// A background refresh failed: the feed shown is the saved one, past
   /// its freshness time. Drives the StaleDataBanner over the feed.
   bool _feedStale = false;
@@ -174,17 +171,19 @@ class _HomeScreenState extends State<HomeScreen>
 
   BuyAgentRequest? _activeBuyAgentRequest;
 
-  // The launch offer, first thing under the header. Signed-in only: the
-  // counts come from the authed launch-offers endpoint, and a static
-  // "first 50 free" with no live count could promise an exhausted offer.
-  // Loaded on open and on pull-to-refresh, next to the feed - never
-  // blocking it (a failure just hides the hero).
+  // Live launch offers are the first thing under the header, including for
+  // visitors. Never advertise static quotas that may already be exhausted.
   LaunchOffers? _launchOffers;
+  Timer? _offersTimer;
+  bool _loadingOffers = false;
 
   Future<void> _loadLaunchOffers({bool force = false}) async {
-    if (ApiService.currentUserId == null) return;
+    if (_loadingOffers) return;
+    _loadingOffers = true;
+    final viewer = ApiService.currentUserId;
     final result = await launchOffersRepository.offers(forceRefresh: force);
-    if (!mounted) return;
+    _loadingOffers = false;
+    if (!mounted || viewer != ApiService.currentUserId) return;
     result.fold(
       onSuccess: (offers) => setState(() => _launchOffers = offers),
       onFailure: (_, __) => setState(() => _launchOffers = null),
@@ -286,7 +285,14 @@ class _HomeScreenState extends State<HomeScreen>
     // data only once TrendingScreen/AuctionHouseScreen actually opens.
     // Calling their APIs here was work Home paid for and never used.
     _loadActiveBuyAgentRequest();
-    _loadLaunchOffers();
+    _loadLaunchOffers(force: true);
+    // Other sellers can claim the final slot while Home remains open. Poll
+    // only in the foreground on Home, not behind Sell or in the background.
+    _offersTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && _appInFront && _isCurrentRoute) {
+        unawaited(_loadLaunchOffers(force: true));
+      }
+    });
     // The Zeno CTA's breathing glow and its rotating message now live inside
     // _ZenoCompactCta (bottom of this file) instead of an AnimationController
     // owned here. A controller at this level drove a ~4-frames-per-second
@@ -336,7 +342,6 @@ class _HomeScreenState extends State<HomeScreen>
       _feedController.removeWhere((item) => item is BrokaListing && item.id == id);
     }
     _feedDirty = true;
-    _offersDirty = true;
     // Changed from Home itself (the publish queue finishing in the
     // background): refresh now. Otherwise, on return.
     if (_isCurrentRoute) _onReturnedToHome();
@@ -354,10 +359,9 @@ class _HomeScreenState extends State<HomeScreen>
       _feedDirty = false;
       unawaited(_softRefreshFeed());
     }
-    if (_offersDirty) {
-      _offersDirty = false;
-      _loadLaunchOffers();
-    }
+    // Check even without a local change: another seller may have taken
+    // the last slot, or the account may have changed while Home was covered.
+    _loadLaunchOffers(force: true);
   }
 
   /// One background refresh at a time: a return reported both by the
@@ -404,6 +408,7 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _changesSub?.cancel();
     _feedRetryTimer?.cancel();
+    _offersTimer?.cancel();
     _railHintTimer?.cancel();
     _railScrollController.removeListener(_onRailScroll);
     _railScrollController.dispose();

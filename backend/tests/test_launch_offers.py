@@ -517,3 +517,45 @@ async def test_expiry_sms_for_store_and_quiet_hours_defer(client, monkeypatch):
         night = now.replace(hour=23)
         assert (await expiry_alerts.send_due_expiry_alerts(db, night))["stores"] == 0
     assert len(fake.sent) == 1 and "Expiry Shop" in fake.sent[0][1]
+
+
+@pytest.mark.asyncio
+async def test_public_launch_offers_expose_live_counts_without_private_claims(client):
+    """Guests can discover real stock; a read never consumes a slot."""
+    before = await client.get("/pricing/launch-offers")
+    assert before.status_code == 200, before.text
+    assert before.headers["cache-control"] == "no-store"
+    assert before.headers["vary"] == "Authorization"
+    for offer in before.json().values():
+        assert offer["remaining"] == max(0, offer["limit"] - offer["claimed"])
+        assert "eligible" not in offer
+        assert "already_claimed" not in offer
+    after = await client.get("/pricing/launch-offers")
+    assert after.json() == before.json()
+
+
+@pytest.mark.asyncio
+async def test_launch_offers_keep_personalised_status_for_signed_in_users(client):
+    _, headers = await _user()
+    public = (await client.get("/pricing/launch-offers")).json()
+    signed = await client.get("/pricing/launch-offers", headers=headers)
+    assert signed.status_code == 200, signed.text
+    for key, offer in signed.json().items():
+        assert isinstance(offer["eligible"], bool)
+        assert offer["already_claimed"] is False
+        assert offer["remaining"] == public[key]["remaining"]
+        assert offer["claimed"] == public[key]["claimed"]
+
+
+@pytest.mark.asyncio
+async def test_launch_offers_invalid_token_is_not_silently_downgraded_to_guest(client):
+    response = await client.get("/pricing/launch-offers", headers={"Authorization": "Bearer invalid"})
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_public_launch_offers_zero_limits_have_no_available_slots(client, monkeypatch):
+    _patch(monkeypatch, free_listing_offer_limit=0, free_store_offer_limit=0)
+    response = await client.get("/pricing/launch-offers")
+    assert response.status_code == 200, response.text
+    assert all(offer["remaining"] == 0 for offer in response.json().values())

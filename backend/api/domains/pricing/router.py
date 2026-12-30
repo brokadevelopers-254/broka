@@ -16,7 +16,7 @@ PRICING.md explains the prices; pricing/payments.py the payment.
 import logging
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,7 +25,7 @@ from api.core.idempotency import IdempotencyResult, idempotency_guard
 from api.core.rate_limit import stk_limiter
 from api.database import get_db
 from api.domains.pricing import engine, payments, plans, safe_payment, service
-from api.security import get_current_user
+from api.security import get_current_user, get_current_user_optional
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -73,15 +73,21 @@ async def listing_fee_quote(
 
 @router.get("/launch-offers")
 async def launch_offers(
-    current_user: dict = Depends(get_current_user),
+    response: Response,
+    current_user: Optional[dict] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
 ):
-    """Launch offers: first 50 listings free, first 10 stores free, one each
-    per user - how many are left, and whether THIS user still qualifies.
-    A read never claims a slot; claiming happens in the create calls."""
+    """Live public counts; sign-in adds this user's eligibility/claim status.
+
+    Visitors see only aggregate availability, never another user's claims.
+    Invalid credentials still fail authentication rather than becoming a guest.
+    A read never claims a slot; claiming happens in the create calls.
+    """
     from api.domains.pricing import launch_offers as offers
 
-    return await offers.offers_status(db, current_user["id"])
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Authorization"
+    return await offers.offers_status(db, current_user["id"] if current_user else None)
 
 
 @router.get("/listing-fee/listings/{listing_id}/quote")
