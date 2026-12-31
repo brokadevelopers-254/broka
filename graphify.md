@@ -296,9 +296,9 @@ Counts: admin 107, optional 8, public 178, token 6, user 247.
 | PATCH | `/auth/profile` | user | `update_profile` (backend/api/domains/auth/router.py:440) |
 | POST | `/auth/register` | public | `register` (backend/api/domains/auth/router.py:310) |
 | GET | `/auth/search` | user | `search_users` (backend/api/domains/auth/router.py:564) |
-| POST | `/auth/token/refresh` | public | `refresh_access_token` (backend/api/domains/auth/refresh_router.py:100) |
-| POST | `/auth/token/revoke` | public | `revoke_token` (backend/api/domains/auth/refresh_router.py:204) |
-| POST | `/auth/token/revoke-all` | user | `revoke_all_tokens` (backend/api/domains/auth/refresh_router.py:236) |
+| POST | `/auth/token/refresh` | public | `refresh_access_token` (backend/api/domains/auth/refresh_router.py:102) |
+| POST | `/auth/token/revoke` | public | `revoke_token` (backend/api/domains/auth/refresh_router.py:220) |
+| POST | `/auth/token/revoke-all` | user | `revoke_all_tokens` (backend/api/domains/auth/refresh_router.py:252) |
 | POST | `/auth/upgrade-to-seller` | user | `upgrade_to_seller` (backend/api/domains/auth/router.py:414) |
 | GET | `/auth/user/{user_id}` | user | `get_user_profile` (backend/api/domains/auth/router.py:578) |
 | GET | `/auth/user/{user_id}/presence` | user | `get_user_presence` (backend/api/domains/auth/router.py:591) |
@@ -1111,7 +1111,7 @@ Counts: admin 107, optional 8, public 178, token 6, user 247.
 | `admin_user_roles` | `AdminUserRole` | backend/api/models/admin_governance.py:65 |
 | `app_update_notifications` | `AppUpdateNotification` | backend/api/models/app_update.py:22 |
 | `auction_meta` | `AuctionMeta` | backend/api/database.py:1226 |
-| `audit_logs` | `AuditLog` | backend/api/database.py:1870 |
+| `audit_logs` | `AuditLog` | backend/api/database.py:1875 |
 | `bids` | `Bid` | backend/api/database.py:1215 |
 | `buy_agent_requests` | `BuyAgentRequest` | backend/api/database.py:1373 |
 | `categories` | `Category` | backend/api/database.py:803 |
@@ -1124,7 +1124,7 @@ Counts: admin 107, optional 8, public 178, token 6, user 247.
 | `dispute_events` | `DisputeEvent` | backend/api/models/dispute.py:358 |
 | `dispute_evidence` | `DisputeEvidence` | backend/api/models/dispute.py:389 |
 | `dispute_timers` | `DisputeTimer` | backend/api/models/dispute.py:417 |
-| `disputes` | `Dispute` | backend/api/database.py:1769 |
+| `disputes` | `Dispute` | backend/api/database.py:1774 |
 | `email_otps` | `EmailOtp` | backend/api/database.py:780 |
 | `escrow_preparation_contexts` | `EscrowPreparationContext` | backend/api/models/escrow_preparation.py:49 |
 | `escrow_provider_revisions` | `EscrowProviderRevision` | backend/api/models/escrow_provider.py:61 |
@@ -1132,9 +1132,9 @@ Counts: admin 107, optional 8, public 178, token 6, user 247.
 | `expiry_notifications` | `ExpiryNotification` | backend/api/models/expiry_notification.py:34 |
 | `external_escrows` | `ExternalEscrow` | backend/api/models/external_escrow.py:75 |
 | `feature_usage` | `FeatureUsage` | backend/api/models/subscription.py:86 |
-| `featured_payments` | `FeaturedPayment` | backend/api/database.py:1818 |
+| `featured_payments` | `FeaturedPayment` | backend/api/database.py:1823 |
 | `featured_placements` | `FeaturedPlacement` | backend/api/models/marketplace_admin.py:73 |
-| `fraud_events` | `FraudEvent` | backend/api/database.py:1889 |
+| `fraud_events` | `FraudEvent` | backend/api/database.py:1894 |
 | `interests` | `Interest` | backend/api/database.py:994 |
 | `launch_offer_claims` | `LaunchOfferClaim` | backend/api/models/launch_offer.py:38 |
 | `ledger_entries` | `LedgerEntry` | backend/api/models/escrow_ledger.py:20 |
@@ -1167,7 +1167,7 @@ Counts: admin 107, optional 8, public 178, token 6, user 247.
 | `report_definitions` | `ReportDefinition` | backend/api/models/report_builder.py:36 |
 | `report_runs` | `ReportRun` | backend/api/models/report_builder.py:77 |
 | `restriction_appeals` | `RestrictionAppeal` | backend/api/models/scam_report.py:100 |
-| `reviews` | `Review` | backend/api/database.py:1784 |
+| `reviews` | `Review` | backend/api/database.py:1789 |
 | `scam_report_details` | `ScamReportDetail` | backend/api/models/scam_report.py:33 |
 | `scam_report_evidence` | `ScamReportEvidence` | backend/api/models/scam_report.py:60 |
 | `search_daily_stats` | `SearchDailyStat` | backend/api/models/analytics_snapshot.py:41 |
@@ -1210,7 +1210,7 @@ Counts: admin 107, optional 8, public 178, token 6, user 247.
 | `user_sessions` | `UserSession` | backend/api/models/user_activity.py:28 |
 | `user_specializations` | `UserSpecialization` | backend/api/database.py:1358 |
 | `users` | `User` | backend/api/database.py:643 |
-| `verification_payments` | `VerificationPayment` | backend/api/database.py:1838 |
+| `verification_payments` | `VerificationPayment` | backend/api/database.py:1843 |
 | `web_push_subscriptions` | `WebPushSubscription` | backend/api/models/notification.py:94 |
 | `wishlists` | `Wishlist` | backend/api/database.py:1331 |
 | `zeno_conversations` | `ZenoConversation` | backend/api/database.py:1161 |
