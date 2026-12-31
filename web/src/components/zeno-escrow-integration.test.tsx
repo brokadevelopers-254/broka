@@ -40,7 +40,7 @@ const provider = (id: string, name: string, domain: string): EscrowProvider => (
 const DIRECTORY: EscrowDirectory = {
   providers: [
     provider('kenyaescrow', 'Kenya Escrow', 'kenyaescrow.com'),
-    provider('kelele', 'Kelele', 'kelele.co.ke'),
+    provider('tumalock', 'TumaLock', 'tumalock.com'),
     provider('aminitrust', 'AminiTrust', 'aminitrust.co.ke'),
   ],
   disclaimer: REQUIRED_NOTICE,
@@ -152,7 +152,7 @@ describe('Stage 2 escrow Zeno integration scenarios', () => {
     expect(stub.to(GUEST)).toHaveLength(0)
     expect(screen.queryByTestId('zeno-visual-card')).toBeNull()
     expect(screen.getByTestId('zeno-provider-choice-kenyaescrow')).toBeTruthy()
-    expect(screen.getByTestId('zeno-provider-choice-kelele')).toBeTruthy()
+    expect(screen.getByTestId('zeno-provider-choice-tumalock')).toBeTruthy()
 
     fireEvent.click(screen.getByTestId('zeno-provider-choice-kenyaescrow'))
     await screen.findByTestId('zeno-visual-card')
@@ -165,8 +165,8 @@ describe('Stage 2 escrow Zeno integration scenarios', () => {
   it('1b. general escrow entry also accepts a typed provider name without guessing on non-matches', async () => {
     const stub = stubFetch({
       [SESSION]: signedIn(),
-      [ASSISTANT]: json({ reply: 'Step 1 of 7 · Buying with Kelele\n\nPick item.', suggestions: [], action: null }),
-      [GUEST]: walkReply('Kelele'),
+      [ASSISTANT]: json({ reply: 'Step 1 of 7 · Buying with TumaLock\n\nPick item.', suggestions: [], action: null }),
+      [GUEST]: walkReply('TumaLock'),
     })
     render(<EscrowBox directory={DIRECTORY} />)
     fireEvent.click(screen.getByRole('button', { name: /Let Zeno guide me, step by step/i }))
@@ -179,10 +179,10 @@ describe('Stage 2 escrow Zeno integration scenarios', () => {
     expect((stub.to(ASSISTANT)[0]!.body as Record<string, unknown>).guide_context).toBeUndefined()
 
     // Typing a listed provider name activates that provider through the same picker mechanism.
-    sendComposer('Kelele')
-    await screen.findByText(/Step 1 of 7 · Buying with Kelele/)
+    sendComposer('TumaLock')
+    await screen.findByText(/Step 1 of 7 · Buying with TumaLock/)
     expect(stub.to(ASSISTANT)).toHaveLength(2)
-    expect(stub.to(ASSISTANT)[1]!.body).toMatchObject({ message: 'Walk me through paying with Kelele' })
+    expect(stub.to(ASSISTANT)[1]!.body).toMatchObject({ message: 'Walk me through paying with TumaLock' })
     expect(screen.queryByTestId('zeno-visual-card')).toBeNull()
   })
 
@@ -213,20 +213,20 @@ describe('Stage 2 escrow Zeno integration scenarios', () => {
       [SESSION]: signedIn(),
       [ASSISTANT]: (c) => {
         bodies.push(c.body as Record<string, unknown>)
-        // Simulate a misbehaving server response attaching a KE card to Kelele's turn.
+        // Simulate a misbehaving server response attaching a KE card to TumaLock's turn.
         return json({
           ...vgPayload({ stage: 'provider_intro', stageIndex: 0, label: 'Start here', assetId: 'ke_homepage' }),
-          reply: 'Step 1 of 7 · Buying with Kelele\n\nAgree on the item first.',
+          reply: 'Step 1 of 7 · Buying with TumaLock\n\nAgree on the item first.',
         })
       },
     })
     render(<EscrowBox directory={DIRECTORY} />)
-    const keleleLi = screen.getByTestId('escrow-provider-kelele').closest('li')!
-    fireEvent.click(within(keleleLi).getByRole('button', { name: 'Zeno, guide me' }))
+    const tumalockLi = screen.getByTestId('escrow-provider-tumalock').closest('li')!
+    fireEvent.click(within(tumalockLi).getByRole('button', { name: 'Zeno, guide me' }))
 
-    await screen.findByText(/Step 1 of 7 · Buying with Kelele/)
+    await screen.findByText(/Step 1 of 7 · Buying with TumaLock/)
     expect(bodies).toHaveLength(1)
-    expect(bodies[0]!.message).toBe('Walk me through paying with Kelele')
+    expect(bodies[0]!.message).toBe('Walk me through paying with TumaLock')
     expect(bodies[0]!.guide_context).toBeUndefined()
     expect(screen.queryByTestId('zeno-visual-card')).toBeNull()
     expect(screen.queryByTestId('visual-card-image')).toBeNull()
@@ -370,7 +370,7 @@ describe('Stage 2 escrow Zeno integration scenarios', () => {
       [GUEST]: (c) => {
         const body = c.body as Record<string, unknown>
         guestBodies.push(body)
-        if (body.message === 'Walk me through paying with Kelele') return walkReply('Kelele')
+        if (body.message === 'Walk me through paying with TumaLock') return walkReply('TumaLock')
         if (body.message === 'Guide me through Kenya Escrow') {
           return json(vgPayload({ stage: 'provider_intro', stageIndex: 0, label: 'Start here', assetId: 'ke_homepage' }))
         }
@@ -385,8 +385,8 @@ describe('Stage 2 escrow Zeno integration scenarios', () => {
     expect(guestBodies).toHaveLength(0)
     expect(screen.getByTestId('zeno-guest-banner').textContent).toContain('Basic guest guide')
 
-    fireEvent.click(screen.getByTestId('zeno-provider-choice-kelele'))
-    await screen.findByText(/Step 1 of 7 · Buying with Kelele/)
+    fireEvent.click(screen.getByTestId('zeno-provider-choice-tumalock'))
+    await screen.findByText(/Step 1 of 7 · Buying with TumaLock/)
     expect(guestBodies).toHaveLength(1)
     expect(guestBodies[0]!.guide_context).toBeUndefined()
     expect(screen.queryByTestId('zeno-visual-card')).toBeNull()
@@ -478,16 +478,16 @@ describe('Stage 2 escrow Zeno integration scenarios', () => {
 
   it('changing OrderView provider resets visual state so Kenya Escrow context and cards do not leak', async () => {
     const keBodies: Record<string, unknown>[] = []
-    const keleleBodies: Record<string, unknown>[] = []
+    const tumalockBodies: Record<string, unknown>[] = []
     stubFetch({
       [SESSION]: signedIn(),
       '/api/stores/orders/o1': json(order()),
       [ASSISTANT]: (c) => {
         const b = c.body as Record<string, unknown>
-        if (b.message === 'Walk me through paying with Kelele') {
-          keleleBodies.push(b)
+        if (b.message === 'Walk me through paying with TumaLock') {
+          tumalockBodies.push(b)
           // Even an unexpected visual_guide in payload is suppressed by provider gate.
-          return json({ ...vgPayload({ stage: 'provider_intro', stageIndex: 0, label: 'Start here', assetId: 'ke_homepage' }), reply: 'Step 1 of 7 · Buying with Kelele\n\nPick item.' })
+          return json({ ...vgPayload({ stage: 'provider_intro', stageIndex: 0, label: 'Start here', assetId: 'ke_homepage' }), reply: 'Step 1 of 7 · Buying with TumaLock\n\nPick item.' })
         }
         keBodies.push(b)
         return json(vgPayload({ stage: 'provider_intro', stageIndex: 0, label: 'Start here', assetId: 'ke_homepage' }))
@@ -503,11 +503,11 @@ describe('Stage 2 escrow Zeno integration scenarios', () => {
 
     // Switch provider in OrderView (remounts the guide with the new key).
     fireEvent.click(screen.getByRole('button', { name: /Close Zeno's guide/ }))
-    fireEvent.click(screen.getByRole('radio', { name: /Kelele/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Zeno, guide me through Kelele' }))
-    await screen.findByText(/Step 1 of 7 · Buying with Kelele/)
-    expect(keleleBodies).toHaveLength(1)
-    expect(keleleBodies[0]!.guide_context).toBeUndefined()
+    fireEvent.click(screen.getByRole('radio', { name: /TumaLock/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Zeno, guide me through TumaLock' }))
+    await screen.findByText(/Step 1 of 7 · Buying with TumaLock/)
+    expect(tumalockBodies).toHaveLength(1)
+    expect(tumalockBodies[0]!.guide_context).toBeUndefined()
     expect(screen.queryByTestId('zeno-visual-card')).toBeNull()
     expect(screen.queryByTestId('visual-card-image')).toBeNull()
   })

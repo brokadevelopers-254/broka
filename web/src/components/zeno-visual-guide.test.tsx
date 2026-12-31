@@ -1,6 +1,6 @@
 // Visual Kenya Escrow guidance on the web storefront:
 // - provider entry points (EscrowBox "Zeno, guide me") start Kenya Escrow in
-//   visual guide mode and keep other providers (Kelele) on their old guide;
+//   visual guide mode and keep other providers (AminiTrust) on their old guide;
 // - the screenshot card renders from media.broka.co.ke with checkpoints,
 //   next-action meaning, warnings and Back/Continue/interactive chips;
 // - guide_context continuity (stage, transaction_type, shown_asset_ids,
@@ -44,7 +44,7 @@ const provider = (id: string, name: string, domain: string): EscrowProvider => (
 })
 
 const directory = (): EscrowDirectory => ({
-  providers: [provider('kenyaescrow', 'Kenya Escrow', 'kenyaescrow.com'), provider('kelele', 'Kelele', 'kelele.co.ke')],
+  providers: [provider('kenyaescrow', 'Kenya Escrow', 'kenyaescrow.com'), provider('aminitrust', 'AminiTrust', 'aminitrust.com')],
   disclaimer: 'Independent third-party escrow services.',
   notices: [],
 })
@@ -156,9 +156,9 @@ describe('web storefront Kenya Escrow visual guidance', () => {
     })
 
     render(<EscrowBox directory={directory()} />)
-    const keleleLi = screen.getByTestId('escrow-provider-kelele').closest('li')!
+    const aminitrustLi = screen.getByTestId('escrow-provider-aminitrust').closest('li')!
     const kenyaLi = screen.getByTestId('escrow-provider-kenyaescrow').closest('li')!
-    expect(within(keleleLi).getByRole('button', { name: 'Zeno, guide me' })).toBeTruthy()
+    expect(within(aminitrustLi).getByRole('button', { name: 'Zeno, guide me' })).toBeTruthy()
 
     fireEvent.click(within(kenyaLi).getByRole('button', { name: 'Zeno, guide me' }))
 
@@ -250,20 +250,20 @@ describe('web storefront Kenya Escrow visual guidance', () => {
     expect(ctx3.shown_asset_ids).toEqual(['ke_product_details'])
   })
 
-  it('keeps non-visual providers like Kelele on the existing walkthrough (no guide_context sent)', async () => {
+  it('keeps non-visual providers like AminiTrust on the existing walkthrough (no guide_context sent)', async () => {
     const bodies: Record<string, unknown>[] = []
     stubFetch({
       [SESSION]: signedInSession(),
       [ASSISTANT]: (call) => {
         bodies.push(call.body as Record<string, unknown>)
-        return json({ reply: 'Step 1 of 7 · Buying with Kelele\n\nCreate the order on Kelele.', suggestions: ['Next'] })
+        return json({ reply: 'Step 1 of 7 · Buying with AminiTrust\n\nCreate the order on AminiTrust.', suggestions: ['Next'] })
       },
     })
 
     render(<EscrowBox directory={directory()} />)
-    const keleleLi = screen.getByTestId('escrow-provider-kelele').closest('li')!
-    fireEvent.click(within(keleleLi).getByRole('button', { name: 'Zeno, guide me' }))
-    await screen.findByText(/Create the order on Kelele/)
+    const aminitrustLi = screen.getByTestId('escrow-provider-aminitrust').closest('li')!
+    fireEvent.click(within(aminitrustLi).getByRole('button', { name: 'Zeno, guide me' }))
+    await screen.findByText(/Create the order on AminiTrust/)
     expect('guide_context' in bodies[0]!).toBe(false)
     expect(screen.queryByTestId('zeno-visual-card')).toBeNull()
   })

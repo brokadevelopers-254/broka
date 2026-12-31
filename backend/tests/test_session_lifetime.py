@@ -27,6 +27,7 @@ from sqlalchemy import select, update
 from api import database
 from api.database import AsyncSessionLocal, RefreshToken, User, init_db, reset_engine
 from api.domains.auth.refresh_router import ROTATE_AFTER, ROTATION_GRACE
+from api.security import decode_refresh_token
 from main import app
 
 
@@ -104,11 +105,14 @@ class TestRefreshTokens:
         # The new one is good for a full lifetime from now.
         assert (await _refresh(client, new)).status_code == 200
         # The old one still works for the grace period - a lost response is
-        # retried with it - and then stops.
+        # retried with it - and gets the SAME replacement back, not a second
+        # one, so the client has a live token after the grace window closes.
         retry = await _refresh(client, old)
         assert retry.status_code == 200
-        assert "refresh_token" not in retry.json(), (
-            "rotation happens once; replaying the old token must not mint another"
+        retried = retry.json().get("refresh_token")
+        assert retried, "a grace retry must hand back the replacement token"
+        assert decode_refresh_token(retried)["jti"] == decode_refresh_token(new)["jti"], (
+            "rotation happens once; replaying the old token must return the same replacement"
         )
         async with AsyncSessionLocal() as db:
             rows = (await db.execute(select(RefreshToken).where(RefreshToken.user_id == user_id))).scalars().all()
@@ -122,6 +126,7 @@ class TestRefreshTokens:
             await db.commit()
         assert (await _refresh(client, old)).status_code == 401
         assert (await _refresh(client, new)).status_code == 200
+        assert (await _refresh(client, retried)).status_code == 200
 
     async def test_a_revoked_token_is_refused(self, client):
         _, token = await _signed_in(client)
@@ -142,7 +147,10 @@ async def test_simultaneous_refreshes_rotate_only_once(client):
     first, second = await asyncio.gather(_refresh(client, token), _refresh(client, token))
     assert first.status_code == second.status_code == 200
     bodies = [first.json(), second.json()]
-    assert sum("refresh_token" in body for body in bodies) == 1, (
+    assert all("refresh_token" in body for body in bodies), (
+        "both concurrent refreshes get the one replacement token"
+    )
+    assert len({decode_refresh_token(body["refresh_token"])["jti"] for body in bodies}) == 1, (
         "one credential must not mint two replacement refresh tokens"
     )
     async with AsyncSessionLocal() as db:

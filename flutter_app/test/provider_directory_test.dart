@@ -37,13 +37,12 @@ void main() {
   group('reading the server answer', () {
     test('every listed provider parses, with its official address and its freshness', () {
       final dir = _parse('directory_plain.json');
-      // Sorted by name, as the server returns the plain list: exactly the four listed providers.
-      expect(dir.providers.map((p) => p.id), ['aminitrust', 'kelele', 'kenyaescrow', 'tumalock']);
+      // Sorted by name, as the server returns the plain list: the listed providers.
+      expect(dir.providers.map((p) => p.id), ['aminitrust', 'kenyaescrow', 'tumalock']);
       expect(dir.byId('kenyaescrow')!.websiteUrl, 'https://kenyaescrow.com/');
       expect(dir.byId('kenyaescrow')!.site, 'kenyaescrow.com');
       expect(dir.byId('tumalock')!.websiteUrl, 'https://www.tumalock.com/');
       expect(dir.byId('tumalock')!.domain, 'tumalock.com');
-      expect(dir.byId('kelele')!.websiteUrl, 'https://kelele.co.ke/escrow.html');
       expect(dir.byId('aminitrust')!.domain, 'aminitrust.com');
       for (final retired in ['econfirm', 'lipasafe', 'shikilia']) {
         expect(dir.byId(retired), isNull, reason: '$retired is retired from the directory');
@@ -70,8 +69,8 @@ void main() {
 
     test('a fee the app cannot calculate is worded as under review, not invented', () {
       final dir = _parse('directory_plain.json');
-      // Kelele and TumaLock publish fees only in words the calculator cannot apply.
-      for (final id in ['kelele', 'tumalock']) {
+      // TumaLock publishes fees only in words the calculator cannot apply.
+      for (final id in ['tumalock']) {
         expect(dir.byId(id)!.feeSummary, 'Pricing under review – confirm before paying', reason: id);
       }
       expect(dir.byId('aminitrust')!.feeSummary, 'Platform commission 2.5% (published).');
@@ -85,7 +84,7 @@ void main() {
       expect(tumalock.protectionText('seller_protection'), isNull);
       expect(tumalock.protectionText('dispute_timeframe'), isNull);
       expect(tumalock.protectionText('how_funds_are_held'), contains('secure trust bank account'));
-      expect(_parse('directory_plain.json').byId('kelele')!.protectionText('dispute_timeframe'), contains('3 to 5 business days'));
+      expect(tumalock.protectionText('dispute_initiation'), contains('structured resolution mechanism'));
     });
 
     test('the required notice is the owner\u2019s wording, and is present even when the server sent none', () {
@@ -146,9 +145,9 @@ void main() {
       final json = _fixture('directory_plain.json');
       final results = (json['results'] as List).cast<Map<String, dynamic>>();
       results.firstWhere((p) => p['id'] == 'kenyaescrow')['website_url'] = 'https://kenyaescrow.com.evil.example/';
-      results.firstWhere((p) => p['id'] == 'kelele')['status'] = 'suspended';
+      results.firstWhere((p) => p['id'] == 'tumalock')['status'] = 'suspended';
       final dir = ProviderDirectory.tryParse(json, fetchedAt: _fetched)!;
-      expect(dir.providers.map((p) => p.id), ['aminitrust', 'tumalock']);
+      expect(dir.providers.map((p) => p.id), ['aminitrust']);
     });
 
     test('source links off the provider\u2019s domain are dropped', () {
@@ -198,8 +197,8 @@ void main() {
       expect(e.needsPayoutDestination, isFalse);
     });
 
-    test('Kelele and TumaLock get no number at all', () {
-      for (final id in ['kelele', 'tumalock']) {
+    test('TumaLock gets no number at all', () {
+      for (final id in ['tumalock']) {
         final e = _parse('directory_calc_5000.json').byId(id)!.estimate!;
         expect(e.status, 'unavailable');
         expect([e.commission, e.fixedCharges, e.otherCharges, e.totalBuyerPayment, e.effectivePercent], everyElement(isNull));
@@ -212,14 +211,14 @@ void main() {
       expect(r.claimAllowed, isFalse);
       expect(r.rankedIds, isEmpty);
       expect(r.headline, contains('Not enough comparable'));
-      expect(r.notRanked.keys, containsAll(['aminitrust', 'kelele', 'kenyaescrow', 'tumalock']));
+      expect(r.notRanked.keys, containsAll(['aminitrust', 'kenyaescrow', 'tumalock']));
     });
 
     test('when the server allows a ranking, the app carries it unchanged', () {
       final r = _parse('directory_ranked_5000.json').ranking!;
       expect(r.claimAllowed, isTrue);
       expect(r.rankedIds, ['aminitrust', 'kenyaescrow']);
-      expect(r.notRanked.keys, containsAll(['kelele', 'tumalock']));
+      expect(r.notRanked.keys, containsAll(['tumalock']));
     });
   });
 
@@ -246,7 +245,7 @@ void main() {
       final repo = ProviderDirectoryRepository(clock: () => _fetched);
       final result = await repo.fetch();
       final dir = (result as Success<ProviderDirectory>).data;
-      expect(dir.providers, hasLength(4));
+      expect(dir.providers, hasLength(3));
       expect(dir.fromCache, isFalse);
       expect(dir.fetchedAt, _fetched);
     });
@@ -278,7 +277,7 @@ void main() {
       final offline = await repo.fetch(forceRefresh: true);
       final dir = (offline as Success<ProviderDirectory>).data;
       expect(dir.fromCache, isTrue, reason: 'an old answer must never read as today\u2019s');
-      expect(dir.providers, hasLength(4));
+      expect(dir.providers, hasLength(3));
       expect(dir.fetchedAt, isNot(isNull));
     });
 

@@ -156,7 +156,6 @@ void main() {
       SetupRequirements of(String id) => dir.byId(id)!.setup;
       expect([of('kenyaescrow').fullName, of('kenyaescrow').phone, of('kenyaescrow').email],
           [FieldRequirement.notRequired, FieldRequirement.required, FieldRequirement.notRequired]);
-      expect([of('kelele').fullName, of('kelele').phone, of('kelele').email], everyElement(FieldRequirement.optional));
       expect([of('aminitrust').fullName, of('aminitrust').phone, of('aminitrust').email],
           [FieldRequirement.unknown, FieldRequirement.optional, FieldRequirement.optional]);
       expect([of('tumalock').fullName, of('tumalock').phone, of('tumalock').email], everyElement(FieldRequirement.required));
@@ -172,7 +171,6 @@ void main() {
       expect(line('kenyaescrow'), 'No account needed');
       expect(line('aminitrust'), 'Account needed for both the buyer and the seller');
       expect(line('tumalock'), 'Account needed for both the buyer and the seller');
-      expect(line('kelele'), "The seller doesn't need an account; whether the buyer does is not documented");
       expect(SetupRequirements.undocumented.registrationSummary(), 'Not documented');
       expect(const SetupRequirements(buyerNeedsAccount: true).registrationSummary(),
           'The buyer needs an account; whether the seller does is not documented');
@@ -277,7 +275,7 @@ void main() {
 
     test('email: required where the provider says so, optional or left alone where it does not', () {
       expect(check('tumalock', name: 'Jane W', phone: '0712345678').problems.keys, [CounterpartyField.email]);
-      for (final id in ['kenyaescrow', 'kelele', 'aminitrust']) {
+      for (final id in ['kenyaescrow', 'aminitrust']) {
         expect(check(id, name: 'Jane W', phone: '0712345678').problems.containsKey(CounterpartyField.email), isFalse,
             reason: '$id does not require an email');
       }
@@ -290,7 +288,7 @@ void main() {
     });
 
     test('whatever is typed must be well formed, even where it is not required', () {
-      final c = check('kelele', name: 'Jane Wanjiku', phone: '12345', email: 'not-an-email');
+      final c = check('aminitrust', name: 'Jane Wanjiku', phone: '12345', email: 'not-an-email');
       expect(c.problems[CounterpartyField.phone], isNotNull);
       expect(c.problems[CounterpartyField.email], 'Enter a valid email address, like name@example.com.');
       expect(c.ok, isFalse);
@@ -298,7 +296,7 @@ void main() {
     });
 
     test('a bad value is not carried into the prepared details', () {
-      final c = check('kelele', name: 'Jane Wanjiku', phone: '0712345678', email: 'bad');
+      final c = check('aminitrust', name: 'Jane Wanjiku', phone: '0712345678', email: 'bad');
       expect(c.details.email, '');
       expect(c.details.fullName, 'Jane Wanjiku');
     });
@@ -315,14 +313,14 @@ void main() {
         requestMessage(providerName: _directory().byId(id)!.name, requirements: _directory().byId(id)!.setup);
 
     test('it always asks for a name and a phone, and for an email only where the provider requires one', () {
-      for (final id in ['kenyaescrow', 'kelele', 'aminitrust']) {
+      for (final id in ['kenyaescrow', 'aminitrust']) {
         expect(message(id), allOf(contains('Your full name'), contains('Your phone number'), isNot(contains('email'))), reason: id);
       }
       expect(message('tumalock'), allOf(contains('Your full name'), contains('Your phone number'), contains('Your email address')));
     });
 
     test('it names the provider, carries no link and no private detail, and says never to send a PIN or OTP', () {
-      for (final id in ['kenyaescrow', 'kelele', 'aminitrust', 'tumalock']) {
+      for (final id in ['kenyaescrow', 'aminitrust', 'tumalock']) {
         final m = message(id);
         expect(m, contains(_directory().byId(id)!.name));
         expect(m, isNot(contains('http')));
@@ -362,12 +360,6 @@ void main() {
       expect(find.text('Not the same company as Escrow Kenya (escrowkenya.com).'), findsOneWidget);
     });
 
-    testWidgets('Kelele says what is and is not documented about accounts', (tester) async {
-      await _open(tester, 'kelele');
-      expect(tester.widget<Text>(find.byKey(const Key('prep-registration'))).data,
-          "The seller doesn't need an account; whether the buyer does is not documented");
-    });
-
     testWidgets("the provider's own notes are shown as good to know", (tester) async {
       await _open(tester, 'tumalock');
       await reveal(tester, find.byKey(const Key('prep-notes')));
@@ -397,7 +389,7 @@ void main() {
     });
 
     testWidgets('the required independent-services notice is always on the screen', (tester) async {
-      await _open(tester, 'kelele');
+      await _open(tester, 'aminitrust');
       await reveal(tester, find.byKey(const Key('disclosure-box')));
       expect(find.textContaining('Broka does not operate these escrow services'), findsOneWidget);
     });
@@ -417,10 +409,6 @@ void main() {
 
     testWidgets('Kenya Escrow: only the phone is required', (tester) async {
       expect(await badges(tester, 'kenyaescrow'), {'name': 'Not needed', 'phone': 'Required', 'email': 'Not needed'});
-    });
-
-    testWidgets('Kelele: nothing is required, all three are optional', (tester) async {
-      expect(await badges(tester, 'kelele'), {'name': 'Optional', 'phone': 'Optional', 'email': 'Optional'});
     });
 
     testWidgets('AminiTrust: its full name is Not documented - not Optional', (tester) async {
@@ -456,7 +444,7 @@ void main() {
     });
 
     testWidgets('without a side the person is asked, and cannot go ahead', (tester) async {
-      await _open(tester, 'kelele');
+      await _open(tester, 'aminitrust');
       await tapVisible(tester, find.byKey(const Key('prep-review')));
       await settle(tester);
       expect(find.byKey(const Key('prep-role-problem')), findsOneWidget);
@@ -465,7 +453,7 @@ void main() {
     });
 
     testWidgets('the question is brought into view: Review is below the form, the side is at the top', (tester) async {
-      await _open(tester, 'kelele');
+      await _open(tester, 'aminitrust');
       await tapVisible(tester, find.byKey(const Key('prep-review')));
       await settle(tester);
       final problem = tester.getRect(find.byKey(const Key('prep-role-problem')));
@@ -475,7 +463,7 @@ void main() {
     });
 
     testWidgets('choosing a side clears the question', (tester) async {
-      await _open(tester, 'kelele');
+      await _open(tester, 'aminitrust');
       await tapVisible(tester, find.byKey(const Key('prep-review')));
       await settle(tester);
       await tapVisible(tester, find.byKey(const Key('prep-role-selling')));
@@ -514,7 +502,7 @@ void main() {
     });
 
     testWidgets('an invalid phone number is refused with a reason, even where a phone is optional', (tester) async {
-      await _open(tester, 'kelele', role: TransactionRole.selling);
+      await _open(tester, 'aminitrust', role: TransactionRole.selling);
       await fillAndReview(tester, role: null, phone: '12345');
       expect(find.textContaining('too short'), findsOneWidget);
       expect(find.byKey(const Key('prep-summary')), findsNothing);
@@ -524,28 +512,28 @@ void main() {
     });
 
     testWidgets('an invalid email is refused with a reason, even where an email is optional', (tester) async {
-      await _open(tester, 'kelele', role: TransactionRole.selling);
+      await _open(tester, 'aminitrust', role: TransactionRole.selling);
       await fillAndReview(tester, role: null, phone: '0712345678', email: 'jane@@example');
       expect(find.text('Enter a valid email address, like name@example.com.'), findsOneWidget);
       expect(find.byKey(const Key('prep-summary')), findsNothing);
     });
 
     testWidgets('an optional email can be left empty', (tester) async {
-      await _open(tester, 'kelele', role: TransactionRole.buying);
+      await _open(tester, 'aminitrust', role: TransactionRole.buying);
       await fillAndReview(tester, role: null, name: 'Jane Wanjiku', phone: '0712345678');
       expect(find.byKey(const Key('prep-summary')), findsOneWidget);
       expect(find.byKey(const Key('prep-copy-email')), findsNothing, reason: 'there is no email to copy');
     });
 
     testWidgets('"Enter manually" puts the cursor in the form', (tester) async {
-      await _open(tester, 'kelele');
+      await _open(tester, 'aminitrust');
       await tapVisible(tester, find.byKey(const Key('prep-manual')));
       final focus = tester.widget<TextField>(find.byKey(const Key('prep-name'))).focusNode!;
       expect(focus.hasFocus, isTrue);
     });
 
     testWidgets('the country code defaults to Kenya\u2019s +254 and can be changed', (tester) async {
-      await _open(tester, 'kelele', role: TransactionRole.buying);
+      await _open(tester, 'aminitrust', role: TransactionRole.buying);
       expect(find.text('+254'), findsOneWidget);
       await tapVisible(tester, find.byKey(const Key('prep-phone-country')));
       await tester.pump(const Duration(milliseconds: 300));
@@ -567,7 +555,7 @@ void main() {
     });
 
     testWidgets('editing from the summary goes back to the form with everything still typed', (tester) async {
-      await _open(tester, 'kelele', role: TransactionRole.buying);
+      await _open(tester, 'aminitrust', role: TransactionRole.buying);
       await fillAndReview(tester, role: null, name: 'Jane Wanjiku', phone: '0712345678');
       await tapVisible(tester, find.byKey(const Key('prep-edit')));
       expect(find.byKey(const Key('prep-form')), findsOneWidget);
@@ -579,7 +567,7 @@ void main() {
   group('selecting a contact', () {
     testWidgets('one phone number and its name fill the form', (tester) async {
       final picker = _Picker(contact: const PickedContact(value: '+254 722 000 111', name: 'Jane Wanjiku'));
-      await _open(tester, 'kelele', picker: picker);
+      await _open(tester, 'aminitrust', picker: picker);
       await tapVisible(tester, find.byKey(const Key('prep-pick-contact')));
       expect(picker.asked, [ContactField.phone]);
       expect(tester.widget<TextField>(find.byKey(const Key('prep-name'))).controller!.text, 'Jane Wanjiku');
@@ -589,7 +577,7 @@ void main() {
     });
 
     testWidgets('a name already typed is not overwritten by the contact\u2019s', (tester) async {
-      await _open(tester, 'kelele', picker: _Picker(contact: const PickedContact(value: '0722000111', name: 'Someone Else')));
+      await _open(tester, 'aminitrust', picker: _Picker(contact: const PickedContact(value: '0722000111', name: 'Someone Else')));
       await typeInto(tester, const Key('prep-name'), 'Jane Wanjiku');
       await tapVisible(tester, find.byKey(const Key('prep-pick-contact')));
       expect(tester.widget<TextField>(find.byKey(const Key('prep-name'))).controller!.text, 'Jane Wanjiku');
@@ -606,7 +594,7 @@ void main() {
 
     testWidgets('closing the picker without choosing changes nothing and says nothing', (tester) async {
       final picker = _Picker();                                              // contact: null
-      await _open(tester, 'kelele', picker: picker);
+      await _open(tester, 'aminitrust', picker: picker);
       await typeInto(tester, const Key('prep-phone'), '0712345678');
       await tapVisible(tester, find.byKey(const Key('prep-pick-contact')));
       expect(picker.asked, [ContactField.phone]);
@@ -620,7 +608,7 @@ void main() {
       (ContactPickerProblem.failed, "That contact couldn't be read."),
     ]) {
       testWidgets('${problem.name}: it says so, and typing and requesting still work', (tester) async {
-        final phone = await _open(tester, 'kelele', picker: _Picker(error: problem));
+        final phone = await _open(tester, 'aminitrust', picker: _Picker(error: problem));
         await tapVisible(tester, find.byKey(const Key('prep-pick-contact')));
         expect(find.byKey(const Key('prep-contact-message')), findsOneWidget);
         expect(find.textContaining(words), findsOneWidget);
@@ -628,7 +616,7 @@ void main() {
         await fillAndReview(tester, role: TransactionRole.buying, phone: '0712345678');
         expect(find.byKey(const Key('prep-summary')), findsOneWidget);
         await tapVisible(tester, find.byKey(const Key('prep-continue')));
-        expect(phone.opened, [Uri.parse('https://kelele.co.ke/escrow.html')]);
+        expect(phone.opened, [Uri.parse('https://aminitrust.com/')]);
       });
     }
 
@@ -702,13 +690,13 @@ void main() {
     });
 
     testWidgets('a share sheet that will not open says so and points to Copy', (tester) async {
-      await _open(tester, 'kelele', share: _Share(CreativeShareOutcome.failed));
+      await _open(tester, 'aminitrust', share: _Share(CreativeShareOutcome.failed));
       await tapVisible(tester, find.byKey(const Key('prep-request')));
       expect(find.textContaining("The share sheet couldn't open"), findsOneWidget);
     });
 
     testWidgets('dismissing the share sheet is not an error', (tester) async {
-      await _open(tester, 'kelele', share: _Share(CreativeShareOutcome.dismissed));
+      await _open(tester, 'aminitrust', share: _Share(CreativeShareOutcome.dismissed));
       await tapVisible(tester, find.byKey(const Key('prep-request')));
       expect(find.textContaining("couldn't open"), findsNothing);
     });
@@ -797,8 +785,8 @@ void main() {
   group('continuing to the provider', () {
     testWidgets('only the official https address of the selected provider is opened, and only on Continue', (tester) async {
       for (final (id, url) in [
-        ('kenyaescrow', 'https://kenyaescrow.com/'), ('kelele', 'https://kelele.co.ke/escrow.html'),
-        ('aminitrust', 'https://aminitrust.com/'), ('tumalock', 'https://www.tumalock.com/'),
+        ('kenyaescrow', 'https://kenyaescrow.com/'), ('aminitrust', 'https://aminitrust.com/'),
+        ('tumalock', 'https://www.tumalock.com/'),
       ]) {
         final phone = await _open(tester, id, role: TransactionRole.buying);
         expect(phone.opened, isEmpty, reason: '$id: nothing opens when the screen opens');
@@ -946,7 +934,6 @@ void main() {
         (tester) async {
       for (final (id, url, domain) in [
         ('kenyaescrow', 'https://kenyaescrow.com/', 'kenyaescrow.com'),
-        ('kelele', 'https://kelele.co.ke/escrow.html', 'kelele.co.ke'),
         ('aminitrust', 'https://aminitrust.com/', 'aminitrust.com'),
         ('tumalock', 'https://www.tumalock.com/', 'tumalock.com'),
       ]) {
@@ -1096,16 +1083,16 @@ void main() {
     });
 
     testWidgets('leaving the screen forgets the details: a new one starts empty', (tester) async {
-      await _open(tester, 'kelele', role: TransactionRole.buying);
+      await _open(tester, 'aminitrust', role: TransactionRole.buying);
       await fillAndReview(tester, role: null, name: 'Jane Wanjiku', phone: '0712345678');
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
-      await _open(tester, 'kelele', role: TransactionRole.buying);
+      await _open(tester, 'aminitrust', role: TransactionRole.buying);
       expect(tester.widget<TextField>(find.byKey(const Key('prep-name'))).controller!.text, isEmpty);
       expect(tester.widget<TextField>(find.byKey(const Key('prep-phone'))).controller!.text, isEmpty);
     });
 
     testWidgets('it never asks for a PIN, OTP, password or card, and tells the person not to share one', (tester) async {
-      await _open(tester, 'kelele');
+      await _open(tester, 'aminitrust');
       for (final label in ['PIN', 'OTP', 'Password', 'Card number']) {
         expect(find.widgetWithText(TextField, label), findsNothing);
       }

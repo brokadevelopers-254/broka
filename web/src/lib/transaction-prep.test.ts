@@ -28,7 +28,6 @@ const setup = (over: Partial<SetupRequirements> = {}): SetupRequirements => ({ .
 
 // What each listed provider says it needs, as the backend's seed records it.
 const KENYA_ESCROW = setup({ fullName: 'not_required', phone: 'required', email: 'not_required', buyerNeedsAccount: false, sellerNeedsAccount: false })
-const KELELE = setup({ fullName: 'optional', phone: 'optional', email: 'optional', buyerNeedsAccount: null, sellerNeedsAccount: false })
 const AMINITRUST = setup({ fullName: 'unknown', phone: 'optional', email: 'optional', buyerNeedsAccount: true, sellerNeedsAccount: true })
 const TUMALOCK = setup({ fullName: 'required', phone: 'required', email: 'required', buyerNeedsAccount: true, sellerNeedsAccount: true })
 
@@ -146,10 +145,9 @@ describe('checking the details against what the provider needs', () => {
     expect(check(TUMALOCK, { fullName: 'Jane Wanjiku', phone: '0712345678', email: 'jane@example.com' }).ok).toBe(true)
   })
 
-  it('Kelele and AminiTrust force nothing: all may be left empty', () => {
-    expect(check(KELELE).ok).toBe(true)
+  it('AminiTrust forces nothing: all may be left empty', () => {
     expect(check(AMINITRUST).ok).toBe(true)
-    expect(isEmptyDetails(check(KELELE).details)).toBe(true)
+    expect(isEmptyDetails(check(AMINITRUST).details)).toBe(true)
   })
 
   it('"Not documented" is not "required" and not "optional": nothing is forced, and nothing is claimed', () => {
@@ -158,14 +156,14 @@ describe('checking the details against what the provider needs', () => {
   })
 
   it('whatever is typed must be well formed, even where it is not required', () => {
-    const r = check(KELELE, { fullName: 'J', phone: '12345', email: 'not-an-email' })
+    const r = check(AMINITRUST, { fullName: 'J', phone: '12345', email: 'not-an-email' })
     expect(Object.keys(r.problems).sort()).toEqual(['email', 'fullName', 'phone'])
     // ...and a bad value is not carried into what would be copied.
     expect(r.details).toEqual({ fullName: '', phone: null, email: '' })
   })
 
   it('a different country code on the field completes a number typed without one', () => {
-    const r = checkDetails({ fullName: '', phone: '0712345678', email: '', setup: KELELE, country: countryByDialCode('+250') })
+    const r = checkDetails({ fullName: '', phone: '0712345678', email: '', setup: AMINITRUST, country: countryByDialCode('+250') })
     expect(r.details.phone?.e164).toBe('+250712345678')
   })
 })
@@ -179,7 +177,7 @@ describe('what is copied', () => {
   })
 
   function check2(over: Partial<{ fullName: string; phone: string; email: string }>) {
-    return checkDetails({ fullName: '', phone: '', email: '', setup: KELELE, ...over }).details
+    return checkDetails({ fullName: '', phone: '', email: '', setup: AMINITRUST, ...over }).details
   }
 })
 
@@ -190,7 +188,7 @@ describe('the message that asks the other person', () => {
     expect(plain).toContain('• Your phone number')
     expect(plain).not.toContain('email')
     expect(requestMessage({ providerName: 'TumaLock', setup: TUMALOCK })).toContain('• Your email address')
-    expect(requestMessage({ providerName: 'Kelele', setup: KELELE })).not.toContain('email')
+    expect(requestMessage({ providerName: 'AminiTrust', setup: AMINITRUST })).not.toContain('email')
   })
 
   it('names the provider, carries no link, and says never to send a PIN, an OTP or a payment link', () => {
@@ -207,7 +205,7 @@ describe('accounts', () => {
     expect(registrationSummary(KENYA_ESCROW)).toBe('No account needed')
     expect(registrationSummary(TUMALOCK, true)).toBe('Account needed for both the buyer and the seller')
     expect(registrationSummary(AMINITRUST)).toBe('Account needed for both the buyer and the seller')
-    expect(registrationSummary(KELELE)).toBe("The seller doesn't need an account; whether the buyer does is not documented")
+    expect(registrationSummary(setup({ buyerNeedsAccount: null, sellerNeedsAccount: false }))).toBe("The seller doesn't need an account; whether the buyer does is not documented")
     expect(registrationSummary(UNDOCUMENTED_SETUP)).toBe('Not documented')
     expect(registrationSummary(UNDOCUMENTED_SETUP, true)).toBe('An account is needed')
     expect(registrationSummary(setup({ buyerNeedsAccount: true }))).toBe(

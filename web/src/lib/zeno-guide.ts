@@ -170,7 +170,7 @@ export interface AssistantPayload {
 }
 
 // Visual guide (Stage 2 on mobile, mirrored here): only providers with a verified
-// manifest may run it. Today that is Kenya Escrow alone; Kelele and others keep
+// manifest may run it. Today that is Kenya Escrow alone; other providers keep
 // their existing walkthrough and never receive its screenshots.
 const VISUAL_PROVIDER_ID = 'kenya_escrow' as const
 const VISUAL_STAGES = new Set(['provider_intro', 'transaction_details', 'payment_details'])
@@ -183,8 +183,8 @@ const VISUAL_ASSET_IDS = new Set([
 const MEDIA_HOST = 'media.broka.co.ke'
 
 /** True when a directory provider id names the visual guide's manifest provider
- *  (directory "kenyaescrow" or manifest "kenya_escrow") - never Kelele, Escrow
- *  Kenya or any unlisted provider. Checked by id, never by typing a provider
+ *  (directory "kenyaescrow" or manifest "kenya_escrow") - never Escrow Kenya
+ *  or any unlisted provider. Checked by id, never by typing a provider
  *  domain into this file: the directory from the API is the only source of
  *  provider names, domains and websites (components.test.tsx list guard). */
 export function supportsKenyaEscrowVisualGuide(id?: string | null): boolean {
@@ -202,7 +202,7 @@ export function canonicalVisualProviderId(raw: string): string {
  *  Provider selection is what decides provider_id and whether the visual
  *  engine is used - a missing provider never defaults to Kenya Escrow. */
 export interface EscrowGuideActivation {
-  /** Canonical provider id ('kenya_escrow', 'kelele', ...), or null when not chosen. */
+  /** Canonical provider id ('kenya_escrow', 'aminitrust', ...), or null when not chosen. */
   providerId: string | null
   providerName: string
   /** True only when the chosen provider has a verified visual-guide manifest. */

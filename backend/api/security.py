@@ -371,6 +371,23 @@ def explain_thread_token(token: str) -> tuple[str, dict | None]:
 
 # ── Refresh token (30 day, DB-backed) ────────────────────────────────────────
 
+def encode_refresh_token(user_id: str, jti: str, expiry: datetime) -> str:
+    """The signed refresh token for an existing row's jti and expiry.
+
+    Lets a grace retry hand back the same replacement credential that was
+    minted before, without storing its plaintext anywhere.
+    """
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    payload = {
+        "sub":  user_id,
+        "type": "refresh",
+        "jti":  jti,
+        "exp":  expiry,
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
 def create_refresh_token(user_id: str) -> tuple[str, datetime, str]:
     """
     Returns (token_string, expiry_utc, jti).
@@ -378,14 +395,7 @@ def create_refresh_token(user_id: str) -> tuple[str, datetime, str]:
     """
     jti    = secrets.token_urlsafe(16)
     expiry = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-    payload = {
-        "sub":  user_id,
-        "type": "refresh",
-        "jti":  jti,
-        "exp":  expiry,
-    }
-    token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-    return token, expiry, jti
+    return encode_refresh_token(user_id, jti, expiry), expiry, jti
 
 
 def decode_refresh_token(token: str) -> dict | None:

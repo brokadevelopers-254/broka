@@ -145,7 +145,13 @@ async def load_live_admin_session(
     session = (await db.execute(
         select(UserSession).where(UserSession.id == session_id, UserSession.user_id == user.id)
     )).scalar_one_or_none()
-    if session is None or session.ended_at is not None:
+    if session is None:
+        return None, (status.HTTP_401_UNAUTHORIZED, "SESSION_REVOKED", "This session has been signed out or revoked. Please sign in again.")
+    # The activity sweep closes a session as "inactive" after five minutes of
+    # silence - far shorter than the administrator idle limit. That is not a
+    # revocation: treat it as live (and reopen it below) unless the real idle
+    # timeout has passed.
+    if session.ended_at is not None and session.end_reason != "inactive":
         return None, (status.HTTP_401_UNAUTHORIZED, "SESSION_REVOKED", "This session has been signed out or revoked. Please sign in again.")
 
     now = datetime.utcnow()
@@ -171,6 +177,10 @@ async def load_live_admin_session(
     if touch:
         if last_active is None or (now - last_active).total_seconds() >= TOUCH_INTERVAL_SECONDS:
             session.last_active_at = now
+        # Foreground activity reopens a session the sweep closed as inactive.
+        if session.ended_at is not None:
+            session.ended_at = None
+            session.end_reason = None
     return session, None
 
 

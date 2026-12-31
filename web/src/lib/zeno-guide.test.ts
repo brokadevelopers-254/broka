@@ -24,8 +24,7 @@ const provider = (id: string, name: string, domain: string, url = `https://${dom
 
 const LISTED = [
   provider('kenyaescrow', 'Kenya Escrow', 'kenyaescrow.com'),
-  provider('kelele', 'Kelele', 'kelele.co.ke', 'https://kelele.co.ke/escrow.html'),
-  provider('aminitrust', 'AminiTrust', 'aminitrust.com'),
+  provider('aminitrust', 'AminiTrust', 'aminitrust.com', 'https://aminitrust.com/'),
   provider('tumalock', 'TumaLock', 'tumalock.com', 'https://www.tumalock.com/'),
 ]
 
@@ -139,7 +138,7 @@ describe('opening a link: the provider, the address and the domain must agree', 
     ['an address on another domain than the provider\u2019s', { url: 'https://kenyaescrow.com.evil.example/' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
     ['an address on another listed provider\u2019s domain', { url: 'https://aminitrust.com/' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
     ['the look-alike for Kenya Escrow', { url: 'https://escrowkenya.com/' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
-    ['a canonical domain that is not the list\u2019s for that provider', { canonicalDomain: 'kelele.co.ke' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
+    ['a canonical domain that is not the list\u2019s for that provider', { canonicalDomain: 'aminitrust.com' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
     ['an address that agrees with its own domain but not the provider', { url: 'https://evil.example/', canonicalDomain: 'evil.example' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
     ['a look-alike for a new provider', { providerId: 'tumalock', url: 'https://tumalock.co.ke/', canonicalDomain: 'tumalock.com' }, "That link doesn't match TumaLock's official website, so it was not opened."],
     ['user-info hiding another host', { providerId: 'aminitrust', url: 'https://aminitrust.com@evil.example/', canonicalDomain: 'aminitrust.com' }, "That link doesn't match AminiTrust's official website, so it was not opened."],

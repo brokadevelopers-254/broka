@@ -17,7 +17,7 @@ import {
 
 const OPTIONS = [
   { id: 'kenyaescrow', name: 'Kenya Escrow' },
-  { id: 'kelele', name: 'Kelele' },
+  { id: 'tumalock', name: 'TumaLock' },
   { id: 'aminitrust', name: 'AminiTrust' },
 ]
 
@@ -45,27 +45,27 @@ describe('escrowGuideActivation', () => {
   })
 
   it('activates another listed provider on its own walkthrough, not the visual engine', () => {
-    const a = escrowGuideActivation({ providerId: 'kelele', providerName: 'Kelele' })
-    expect(a.providerId).toBe('kelele')
+    const a = escrowGuideActivation({ providerId: 'tumalock', providerName: 'TumaLock' })
+    expect(a.providerId).toBe('tumalock')
     expect(a.usesVisualGuide).toBe(false)
     expect(a.needsProviderSelection).toBe(false)
-    expect(a.opener).toBe('Walk me through paying with Kelele')
+    expect(a.opener).toBe('Walk me through paying with TumaLock')
   })
 
   it('uses the seller opener for another provider when the deal role is seller', () => {
-    const a = escrowGuideActivation({ providerId: 'kelele', providerName: 'Kelele', role: 'seller' })
-    expect(a.opener).toBe('How do I get paid through Kelele?')
+    const a = escrowGuideActivation({ providerId: 'tumalock', providerName: 'TumaLock', role: 'seller' })
+    expect(a.opener).toBe('How do I get paid through TumaLock?')
   })
 })
 
 describe('matchProviderChoice', () => {
   it('matches an exact name or id, and a single provider named in a short sentence', () => {
-    expect(matchProviderChoice('kelele', OPTIONS)?.id).toBe('kelele')
-    expect(matchProviderChoice('What about Kelele?', OPTIONS)?.id).toBe('kelele')
+    expect(matchProviderChoice('tumalock', OPTIONS)?.id).toBe('tumalock')
+    expect(matchProviderChoice('What about TumaLock?', OPTIONS)?.id).toBe('tumalock')
   })
 
   it('refuses ambiguous or unmatched text rather than guessing a provider', () => {
-    expect(matchProviderChoice('Kenya Escrow or Kelele', OPTIONS)).toBeNull()
+    expect(matchProviderChoice('Kenya Escrow or TumaLock', OPTIONS)).toBeNull()
     expect(matchProviderChoice('How do escrow fees work?', OPTIONS)).toBeNull()
     expect(matchProviderChoice('', OPTIONS)).toBeNull()
   })
@@ -84,12 +84,12 @@ describe('guideRequest and guide_context whitelisting', () => {
 
   it('never attaches guide_context for a non-visual provider on the public route', () => {
     const req = guideRequest({
-      message: payingWith('Kelele'),
+      message: payingWith('TumaLock'),
       history: [],
-      guide_context: { provider_id: 'kelele', visual_guide: true, active: true },
+      guide_context: { provider_id: 'tumalock', visual_guide: true, active: true },
     })
-    expect(req).toEqual({ message: payingWith('Kelele'), history: [] })
-    expect(cleanGuideContext({ provider_id: 'kelele', visual_guide: true })).toBeNull()
+    expect(req).toEqual({ message: payingWith('TumaLock'), history: [] })
+    expect(cleanGuideContext({ provider_id: 'tumalock', visual_guide: true })).toBeNull()
   })
 
   it('keeps guide_context optional so plain text walkthrough turns are unchanged', () => {

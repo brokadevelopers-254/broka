@@ -281,7 +281,7 @@ void main() {
     ZenoVoiceSound.debugReset();
     ZenoVoiceSound.on.value = false;
     await ZenoChatStore.clear('escrow_guide_kenya_escrow');
-    await ZenoChatStore.clear('escrow_guide_kelele');
+    await ZenoChatStore.clear('escrow_guide_aminitrust');
   });
 
   tearDown(() {
@@ -338,20 +338,20 @@ void main() {
       expect(ke.opener, 'Guide me through Kenya Escrow');
       final keDomain = ZenoEscrowGuideConfig.activate(providerId: '', providerDomain: 'kenyaescrow.com')!;
       expect(keDomain.usesVisualEngine, isTrue);
-      final k = ZenoEscrowGuideConfig.activate(providerId: 'kelele', providerName: 'Kelele', prompt: 'Walk me through paying with Kelele')!;
-      expect(k.providerId, 'kelele');
+      final k = ZenoEscrowGuideConfig.activate(providerId: 'aminitrust', providerName: 'AminiTrust', prompt: 'Walk me through paying with AminiTrust')!;
+      expect(k.providerId, 'aminitrust');
       expect(k.usesVisualEngine, isFalse);
-      expect(k.opener, 'Walk me through paying with Kelele');
+      expect(k.opener, 'Walk me through paying with AminiTrust');
     });
 
     test('typed provider matching never guesses on ambiguity', () {
       const options = [
         ZenoEscrowProviderOption(id: 'kenyaescrow', name: 'Kenya Escrow'),
-        ZenoEscrowProviderOption(id: 'kelele', name: 'Kelele'),
+        ZenoEscrowProviderOption(id: 'aminitrust', name: 'AminiTrust'),
       ];
-      expect(ZenoEscrowProviderOption.match('Kelele', options)?.id, 'kelele');
-      expect(ZenoEscrowProviderOption.match('Tell me about Kelele', options)?.id, 'kelele');
-      expect(ZenoEscrowProviderOption.match('Kenya Escrow or Kelele?', options), isNull);
+      expect(ZenoEscrowProviderOption.match('AminiTrust', options)?.id, 'aminitrust');
+      expect(ZenoEscrowProviderOption.match('Tell me about AminiTrust', options)?.id, 'aminitrust');
+      expect(ZenoEscrowProviderOption.match('Kenya Escrow or AminiTrust?', options), isNull);
       expect(ZenoEscrowProviderOption.match('How do fees work?', options), isNull);
     });
   });
@@ -379,7 +379,7 @@ void main() {
     expect(find.byType(ZenoVisualCard), findsNothing);
     expect(find.textContaining('Which escrow service would you like guidance for?'), findsWidgets);
     expect(find.byKey(const ValueKey('zeno-provider-option-kenya_escrow')), findsOneWidget);
-    expect(find.byKey(const ValueKey('zeno-provider-option-kelele')), findsOneWidget);
+    expect(find.byKey(const ValueKey('zeno-provider-option-aminitrust')), findsOneWidget);
 
     // Choosing Kenya Escrow switches into its visual-guide room through the same mechanism.
     await tester.tap(find.byKey(const ValueKey('zeno-provider-option-kenya_escrow')));
@@ -417,34 +417,34 @@ void main() {
   testWidgets('3. Another provider entry never shows Kenya Escrow illustrations or sends guide_context', (tester) async {
     setFakeRoute((uri) {
       if (uri.path == '/zeno/assistant/turn') {
-        // Simulate a misbehaving server attaching a KE card to a Kelele turn.
+        // Simulate a misbehaving server attaching a KE card to a AminiTrust turn.
         return {
-          ..._walkReply('Kelele'),
+          ..._walkReply('AminiTrust'),
           'visual_guide': _vgReply(reply: 'x', assetId: 'ke_homepage')['visual_guide'],
         };
       }
       return null;
     });
     await openEscrowServices(tester);
-    await tapCardZeno(tester, 'kelele');
+    await tapCardZeno(tester, 'aminitrust');
 
     final s = tester.widget<ZenoScreen>(find.byType(ZenoScreen));
-    expect(s.visualGuide?.providerId, 'kelele');
+    expect(s.visualGuide?.providerId, 'aminitrust');
     expect(s.visualGuide?.usesVisualEngine, isFalse);
     final reqs = _turnRequests();
     expect(reqs, hasLength(1));
-    expect(reqs.first['message'], 'Walk me through paying with Kelele');
+    expect(reqs.first['message'], 'Walk me through paying with AminiTrust');
     expect(reqs.first['guide_context'], isNull);
     expect(find.byType(ZenoVisualCard), findsNothing);
     expect(imageCalls.where(_urls.values.contains), isEmpty);
-    expect(find.textContaining('Buying with Kelele'), findsWidgets);
+    expect(find.textContaining('Buying with AminiTrust'), findsWidgets);
   });
 
-  testWidgets('3b. Provider comparison card Zeno uses the same activation (KE visual, Kelele walkthrough)', (tester) async {
+  testWidgets('3b. Provider comparison card Zeno uses the same activation (KE visual, AminiTrust walkthrough)', (tester) async {
     setFakeRoute((uri) {
       if (uri.path == '/zeno/assistant/turn') {
         final b = (fakeRequests.last.json as Map)['message'];
-        if (b == 'Walk me through paying with Kelele') return _walkReply('Kelele');
+        if (b == 'Walk me through paying with AminiTrust') return _walkReply('AminiTrust');
         return _vgReply(reply: 'KE card.', stage: 'provider_intro', assetId: 'ke_homepage');
       }
       return null;
@@ -460,14 +460,14 @@ void main() {
     ));
     await pumpBounded(tester, 25);
 
-    final keleleBtn = find.text('Ask Zeno about Kelele');
-    await tester.scrollUntilVisible(keleleBtn, 300, scrollable: find.byType(Scrollable).first, maxScrolls: 80);
-    await tester.ensureVisible(keleleBtn);
+    final aminitrustBtn = find.text('Ask Zeno about AminiTrust');
+    await tester.scrollUntilVisible(aminitrustBtn, 300, scrollable: find.byType(Scrollable).first, maxScrolls: 80);
+    await tester.ensureVisible(aminitrustBtn);
     await pumpBounded(tester, 10);
-    await tester.tap(keleleBtn);
+    await tester.tap(aminitrustBtn);
     await pumpBounded(tester, 45);
 
-    expect(tester.widget<ZenoScreen>(find.byType(ZenoScreen)).visualGuide?.providerId, 'kelele');
+    expect(tester.widget<ZenoScreen>(find.byType(ZenoScreen)).visualGuide?.providerId, 'aminitrust');
     expect(_turnRequests().single['guide_context'], isNull);
     expect(find.byType(ZenoVisualCard), findsNothing);
     expect(imageCalls.where(_urls.values.contains), isEmpty);
@@ -594,7 +594,7 @@ void main() {
         escrowProviderSelection: true,
         escrowProviderOptions: [
           ZenoEscrowProviderOption(id: 'kenyaescrow', name: 'Kenya Escrow'),
-          ZenoEscrowProviderOption(id: 'kelele', name: 'Kelele'),
+          ZenoEscrowProviderOption(id: 'aminitrust', name: 'AminiTrust'),
         ],
         onEscrowProviderChosen: _recordChosenOption,
       ),
@@ -609,9 +609,9 @@ void main() {
     expect(_turnRequests().first['guide_context'], isNull);
     expect(find.textContaining('General escrow fees depend on the provider.'), findsWidgets);
 
-    // Typed provider name: activates Kelele via callback.
-    await typeAndSend(tester, 'Kelele');
-    expect(chosenOptions, ['kelele']);
+    // Typed provider name: activates AminiTrust via callback.
+    await typeAndSend(tester, 'AminiTrust');
+    expect(chosenOptions, ['aminitrust']);
   });
 
   testWidgets('8. Follow-up question after an image preserves visual state, and image failure offers Retry', (tester) async {

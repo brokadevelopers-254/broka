@@ -211,10 +211,9 @@ describe('the four listed providers, from the backend\u2019s own response', () =
   const listed = safeProviders(directoryFixture as never)
   const by = (id: string) => listed.find((p) => p.id === id)!
 
-  it('are the four BROKA lists, each on its own domain', () => {
+  it('are the listed providers, each on its own domain', () => {
     expect(listed.map((p) => [p.id, p.domain, p.url])).toEqual([
       ['kenyaescrow', 'kenyaescrow.com', 'https://kenyaescrow.com/'],
-      ['kelele', 'kelele.co.ke', 'https://kelele.co.ke/escrow.html'],
       ['aminitrust', 'aminitrust.com', 'https://aminitrust.com/'],
       ['tumalock', 'tumalock.com', 'https://www.tumalock.com/'],
     ])
@@ -224,7 +223,6 @@ describe('the four listed providers, from the backend\u2019s own response', () =
   it('carry what each needs of the other party, as the provider documents it', () => {
     const fields = (id: string) => [by(id).setup.fullName, by(id).setup.phone, by(id).setup.email]
     expect(fields('kenyaescrow')).toEqual(['not_required', 'required', 'not_required'])
-    expect(fields('kelele')).toEqual(['optional', 'optional', 'optional'])
     expect(fields('aminitrust')).toEqual(['unknown', 'optional', 'optional'])
     expect(fields('tumalock')).toEqual(['required', 'required', 'required'])
   })
@@ -232,11 +230,9 @@ describe('the four listed providers, from the backend\u2019s own response', () =
   it('carry the accounts each needs, and null where that is not documented', () => {
     const accounts = (id: string) => [by(id).setup.buyerNeedsAccount, by(id).setup.sellerNeedsAccount]
     expect(accounts('kenyaescrow')).toEqual([false, false])
-    expect(accounts('kelele')).toEqual([null, false])
     expect(accounts('aminitrust')).toEqual([true, true])
     expect(accounts('tumalock')).toEqual([true, true])
     expect(by('kenyaescrow').registrationRequired).toBe(false)
-    expect(by('kelele').registrationRequired).toBeNull()
     expect(by('aminitrust').registrationRequired).toBe(true)
     expect(by('tumalock').registrationRequired).toBe(true)
   })
@@ -267,7 +263,7 @@ describe('siteOf', () => {
   it('is the address as a person types it', () => {
     expect(siteOf('https://kenyaescrow.com/')).toBe('kenyaescrow.com')
     expect(siteOf('https://www.tumalock.com/')).toBe('tumalock.com')
-    expect(siteOf('https://kelele.co.ke/escrow.html')).toBe('kelele.co.ke/escrow.html')
+    expect(siteOf('https://aminitrust.com/terms')).toBe('aminitrust.com/terms')
   })
 })
 
@@ -303,14 +299,14 @@ describe('readDirectory', () => {
     data.providers[0].url = 'https://kenyaescrow.com.evil.example/'
     data.providers[1].domain = 'evil.example'
     const got = readDirectory(data)!
-    expect(got.providers.map((p) => p.id)).toEqual(['aminitrust', 'tumalock'])
+    expect(got.providers.map((p) => p.id)).toEqual(['tumalock'])
   })
 
   it('reads a requirement it cannot read as "not documented"', () => {
     const data = JSON.parse(JSON.stringify(view()))
-    data.providers[3].setup.fullName = 'mandatory'
-    data.providers[3].setup.verifiedByBroka = 'yes'
-    const got = readDirectory(data)!.providers[3]!
+    data.providers[2].setup.fullName = 'mandatory'
+    data.providers[2].setup.verifiedByBroka = 'yes'
+    const got = readDirectory(data)!.providers[2]!
     expect(got.setup.fullName).toBe('unknown')
     expect(got.setup.verifiedByBroka).toBe(false)
   })

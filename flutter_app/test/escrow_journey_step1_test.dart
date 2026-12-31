@@ -41,18 +41,18 @@ const _kenyaEscrow = EscrowProvider(
   ),
 );
 
-const _kelele = EscrowProvider(
-  id: 'kelele',
-  name: 'Kelele',
-  url: 'https://kelele.co.ke/escrow.html',
-  domain: 'kelele.co.ke',
+const _aminitrust = EscrowProvider(
+  id: 'aminitrust',
+  name: 'AminiTrust',
+  url: 'https://aminitrust.com/escrow.html',
+  domain: 'aminitrust.com',
   note: 'Escrow via WhatsApp',
   tagline: 'M-Pesa escrow on WhatsApp',
   fees: '2%',
   limits: 'KES 500 and above',
 );
 
-const _providers = [_kenyaEscrow, _kelele];
+const _providers = [_kenyaEscrow, _aminitrust];
 
 class _FakeSafePayment extends SafePaymentRepository {
   @override
@@ -274,7 +274,7 @@ void main() {
       expect(find.text('Review deal context'), findsNothing);
     });
 
-    testWidgets('Kelele Open site preserves its full configured URL path and handles launch failure',
+    testWidgets('AminiTrust Open site preserves its full configured URL path and handles launch failure',
         (tester) async {
       usePhoneView(tester);
       final opened = <Uri>[];
@@ -286,7 +286,7 @@ void main() {
       }))));
       await tester.tap(find.text('go'));
       await tester.pump();
-      expect(opened, [Uri.parse('https://kelele.co.ke/escrow.html')]);
+      expect(opened, [Uri.parse('https://aminitrust.com/escrow.html')]);
 
       // Now a failing launcher (returns false) and a throwing launcher both show a message, no crash.
       for (final fn in <Future<bool> Function(Uri)>[
@@ -558,15 +558,15 @@ void main() {
       await tapVisible(tester, find.byKey(const Key('confirm-deal-context')));
       await pumpBounded(tester, 12);
 
-      // Now provider selection: pick Kelele -> its configured URL stays on provider target.
+      // Now provider selection: pick AminiTrust -> its configured URL stays on provider target.
       expect(find.byKey(const Key('provider-pick-screen')), findsOneWidget);
-      await tapVisible(tester, find.byKey(const ValueKey('provider-choice-kelele')));
+      await tapVisible(tester, find.byKey(const ValueKey('provider-choice-aminitrust')));
       await tapVisible(tester, find.byKey(const Key('prepare-with-provider')));
       await pumpBounded(tester, 12);
 
       expect(find.byType(TransactionPreparationScreen), findsOneWidget);
       expect(find.text('Prepare your deal with Arnold'), findsOneWidget);
-      expect(find.text('Provider: Kelele'), findsOneWidget);
+      expect(find.text('Provider: AminiTrust'), findsOneWidget);
       expect(find.text('Item: Delivery of 2 cartons'), findsOneWidget);
       expect(find.text('Your role: Seller'), findsOneWidget);
       expect(find.text('Agreed amount: KES 8,500'), findsOneWidget);
@@ -577,7 +577,7 @@ void main() {
       expect(posts, isNotEmpty);
       for (final post in posts) {
         final body = post.json as Map<String, dynamic>;
-        expect(body['provider_id'], 'kelele');
+        expect(body['provider_id'], 'aminitrust');
         expect(body['counterparty_id'], 'seller-1');
         expect(body['role'], 'seller');
         expect(body.containsKey('phone'), isFalse);
@@ -802,9 +802,9 @@ void main() {
 Future<void> launchExternalEscrowSiteForTest(BuildContext ctx, List<Uri> opened) =>
     launchExternalEscrowSite(
       ctx,
-      websiteUrl: _kelele.url,
-      domain: _kelele.domain,
-      providerName: _kelele.name,
+      websiteUrl: _aminitrust.url,
+      domain: _aminitrust.domain,
+      providerName: _aminitrust.name,
       openUrl: (u) async {
         opened.add(u);
         return true;

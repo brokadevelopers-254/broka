@@ -952,7 +952,7 @@ describe('Pay with escrow', () => {
   it("lists every provider the API sent, each opening the step before its own site - a pointer, not BROKA's endorsement", () => {
     const directory = apiResponse([
       apiProvider(),
-      apiProvider({ id: 'kelele', name: 'Kelele', website_url: 'https://kelele.co.ke/escrow.html', canonical_domain: 'kelele.co.ke',
+      apiProvider({ id: 'aminitrust', name: 'AminiTrust', website_url: 'https://aminitrust.com/', canonical_domain: 'aminitrust.com',
         not_to_be_confused_with: [] }),
     ])
     render(<EscrowBox directory={directory} />)
@@ -960,9 +960,9 @@ describe('Pay with escrow', () => {
     // No link to a provider's address anywhere in the box: each is a button into "Prepare your deal",
     // whose "Continue to provider" is the one link to its site (transaction-prep.test.tsx).
     expect(within(box).queryAllByRole('link')).toHaveLength(0)
-    expect(box.querySelector('a[href*="kenyaescrow.com"], a[href*="kelele.co.ke"]')).toBeNull()
+    expect(box.querySelector('a[href*="kenyaescrow.com"], a[href*="aminitrust.com"]')).toBeNull()
     const providers = within(box).getAllByRole('button', { name: /Prepare, then open/ })
-    expect(providers.map((b) => b.getAttribute('data-testid'))).toEqual(['escrow-provider-kenyaescrow', 'escrow-provider-kelele'])
+    expect(providers.map((b) => b.getAttribute('data-testid'))).toEqual(['escrow-provider-kenyaescrow', 'escrow-provider-aminitrust'])
     // The rule a fake escrow site depends on breaking, and that they're not BROKA's.
     expect(box.textContent).toContain('Never use an escrow link')
     expect(box.textContent).toContain('Broka does not operate these escrow services')
@@ -972,7 +972,7 @@ describe('Pay with escrow', () => {
   it('ends a provider\u2019s fee line with one full stop, not two, and none when there is no line', () => {
     const directory = apiResponse([
       apiProvider({ summaries: { fees: 'Platform commission 2.5% (published).', limits: 'Limits not published', requirements: 'Account required; Not documented' } }),
-      apiProvider({ id: 'kelele', name: 'Kelele', website_url: 'https://kelele.co.ke/escrow.html', canonical_domain: 'kelele.co.ke',
+      apiProvider({ id: 'aminitrust', name: 'AminiTrust', website_url: 'https://aminitrust.com/', canonical_domain: 'aminitrust.com',
         summaries: { fees: 'Fee depends on the amount', limits: 'Limits not published', requirements: 'Not documented' } }),
       apiProvider({ id: 'tumalock', name: 'TumaLock', website_url: 'https://www.tumalock.com/', canonical_domain: 'tumalock.com',
         summaries: { fees: '', limits: 'Limits not published', requirements: 'Not documented' } }),
@@ -1007,14 +1007,14 @@ describe('Pay with escrow', () => {
     expect(within(box).getByTestId('escrow-unavailable').textContent).toContain('could not be loaded')
     expect(within(box).queryAllByRole('link')).toHaveLength(0)
     expect(box.textContent).toContain(REQUIRED_NOTICE)
-    expect(box.textContent).not.toMatch(/econfirm|kenyaescrow|lipasafe|shikilia|escrowkenya|kelele|aminitrust|tumalock/i)
+    expect(box.textContent).not.toMatch(/econfirm|kenyaescrow|lipasafe|shikilia|escrowkenya|aminitrust|tumalock/i)
   })
 
   it('never lists a provider it was not given - no copy of the list lives in this site', () => {
     const files = (readdirSync(resolve(process.cwd(), 'src'), { recursive: true }) as string[])
       .filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.') && !f.endsWith('escrow-providers.ts'))
     const offenders = files.filter((f) =>
-      /escrowkenya\.com|kenyaescrow\.com|econfirm\.co\.ke|lipasafe\.co\.ke|shikilia\.co\.ke|kelele\.co\.ke|aminitrust\.com|tumalock\.com/.test(
+      /escrowkenya\.com|kenyaescrow\.com|econfirm\.co\.ke|lipasafe\.co\.ke|shikilia\.co\.ke|aminitrust\.com|tumalock\.com/.test(
         readFileSync(resolve(process.cwd(), 'src', f), 'utf8').replace(/\/\/.*$/gm, '')),
     )
     expect(offenders).toEqual([])

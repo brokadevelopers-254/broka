@@ -36,7 +36,7 @@ from api.models.admin_governance import (
 )
 from api.models.service_communication import ServiceCommunication
 from api.models.user_activity import UserSession
-from api.security import create_access_token, hash_password
+from api.security import create_access_token, decode_access_token, hash_password
 from main import app
 
 
@@ -454,6 +454,46 @@ async def test_session_revocation_and_idle_expiry_are_immediate(client):
     assert revoke.status_code == 200, revoke.text
     refused = await client.get("/admin/summary", headers=headers)
     assert refused.status_code == 401 and refused.headers.get("X-Error-Code") == "SESSION_REVOKED"
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_sweep_session_does_not_sign_an_admin_out(client):
+    """The 5-minute activity sweep's "inactive" close is not a revocation:
+    the administrator idle limit is 30 minutes, and a foreground request must
+    reopen the session instead of forcing sign-in."""
+    user = await _user(admin=True)
+    headers, sid = await _session_headers(user, roles=("super_admin",))
+    five_minutes_ago = datetime.utcnow() - timedelta(minutes=5)
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(UserSession).where(UserSession.id == sid).values(
+                ended_at=five_minutes_ago, end_reason="inactive", last_active_at=five_minutes_ago,
+            )
+        )
+        await db.commit()
+    ok = await client.get("/admin/summary", headers=headers)
+    assert ok.status_code == 200, ok.text
+    async with AsyncSessionLocal() as db:
+        row = (await db.execute(select(UserSession).where(UserSession.id == sid))).scalar_one()
+    assert row.ended_at is None and row.end_reason is None
+
+    # Refreshing an admin token with such a session also succeeds, so the
+    # mobile app does not clear the session after a few minutes in the background.
+    fresh = await _user(admin=True)
+    login = await client.post("/auth/login", json={"phone": fresh.phone, "password": PASSWORD})
+    assert login.status_code == 200, login.text
+    body = login.json()
+    login_sid = decode_access_token(body["access_token"])["sid"]
+    five_minutes_ago = datetime.utcnow() - timedelta(minutes=5)
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(UserSession).where(UserSession.id == login_sid).values(
+                ended_at=five_minutes_ago, end_reason="inactive", last_active_at=five_minutes_ago,
+            )
+        )
+        await db.commit()
+    refreshed = await client.post("/auth/token/refresh", json={"refresh_token": body["refresh_token"]})
+    assert refreshed.status_code == 200, refreshed.text
 
 
 @pytest.mark.asyncio

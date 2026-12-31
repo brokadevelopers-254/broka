@@ -169,7 +169,6 @@ describe('the dialog', () => {
       return text
     }
     expect(registration('kenyaescrow')).toBe('No account needed')
-    expect(registration('kelele')).toBe("The seller doesn't need an account; whether the buyer does is not documented")
     expect(registration('aminitrust')).toBe('Account needed for both the buyer and the seller')
     expect(registration('tumalock')).toBe('Account needed for both the buyer and the seller')
   })
@@ -180,12 +179,12 @@ describe('the dialog', () => {
   })
 
   it('says BROKA has not verified what a provider needs, and never that it has, until a review is recorded', () => {
-    const first = open('kelele')
-    expect(byId('prep-verified-note').textContent).toBe("What Kelele says it needs. BROKA hasn't verified this yet.")
+    const first = open('aminitrust')
+    expect(byId('prep-verified-note').textContent).toBe("What AminiTrust says it needs. BROKA hasn't verified this yet.")
     first.unmount()
-    const checked = { ...provider('kelele'), setup: { ...provider('kelele').setup, verifiedByBroka: true } }
-    open('kelele', { provider: checked })
-    expect(byId('prep-verified-note').textContent).toBe('What Kelele needs, as BROKA has checked it.')
+    const checked = { ...provider('aminitrust'), setup: { ...provider('aminitrust').setup, verifiedByBroka: true } }
+    open('aminitrust', { provider: checked })
+    expect(byId('prep-verified-note').textContent).toBe('What AminiTrust needs, as BROKA has checked it.')
   })
 
   it("shows the provider's own notes as good to know", () => {
@@ -252,10 +251,6 @@ describe('what each provider needs of the other party', () => {
     expect(badges('kenyaescrow')).toEqual({ name: 'Not needed', phone: 'Required', email: 'Not needed' })
   })
 
-  it('Kelele: nothing is required, all three are optional', () => {
-    expect(badges('kelele')).toEqual({ name: 'Optional', phone: 'Optional', email: 'Optional' })
-  })
-
   it('AminiTrust: its full name is Not documented - not Optional', () => {
     expect(badges('aminitrust')).toEqual({ name: 'Not documented', phone: 'Optional', email: 'Optional' })
   })
@@ -277,7 +272,7 @@ describe('what each provider needs of the other party', () => {
     expect(name.getAttribute('aria-describedby')).toContain(byId('prep-req-name').id)
     expect(inDialog().getByLabelText('Email address').getAttribute('aria-required')).toBe('true')
     required.unmount()
-    open('kelele')
+    open('aminitrust')
     expect(inDialog().getByLabelText('Full name').getAttribute('aria-required')).toBeNull()
   })
 })
@@ -310,7 +305,7 @@ describe('your side of the deal', () => {
   })
 
   it('without a side the person is asked again, taken to the question, and cannot go ahead', () => {
-    open('kelele')
+    open('aminitrust')
     review()
     expect(byId('prep-role-problem').textContent).toBe("Choose whether you're buying or selling.")
     expect(document.activeElement).toBe(inDialog().getByLabelText("I'm buying"))
@@ -359,7 +354,7 @@ describe('entering the details by hand', () => {
   })
 
   it('refuses an invalid phone number with a reason, even where a phone is optional', () => {
-    open('kelele')
+    open('aminitrust')
     chooseRole('selling')
     fill({ phone: '12345' })
     review()
@@ -368,7 +363,7 @@ describe('entering the details by hand', () => {
   })
 
   it('refuses an invalid email with a reason, even where an email is optional - and lets an optional one stay empty', () => {
-    open('kelele')
+    open('aminitrust')
     chooseRole('selling')
     fill({ email: 'not-an-email' })
     review()
@@ -421,7 +416,7 @@ describe('entering the details by hand', () => {
   })
 
   it('"Enter manually" puts the cursor in the form', () => {
-    open('kelele')
+    open('aminitrust')
     fireEvent.click(byId('prep-manual'))
     expect(document.activeElement).toBe(inDialog().getByLabelText('Full name'))
   })
@@ -442,7 +437,7 @@ describe('entering the details by hand', () => {
 
 describe('selecting a contact', () => {
   it('offers it only where the browser has a contact picker; typing and requesting are always there', () => {
-    open('kelele')
+    open('aminitrust')
     expect(maybe('prep-pick-contact')).toBeNull()
     expect(byId('prep-request')).toBeTruthy()
     expect(byId('prep-manual')).toBeTruthy()
@@ -478,7 +473,7 @@ describe('selecting a contact', () => {
 
   it("fills an empty name from the contact, and never overwrites one already typed", async () => {
     contactPicker(async () => [{ name: ['Someone Else'], tel: ['0722000111'] }])
-    open('kelele')
+    open('aminitrust')
     fill({ name: 'Jane Wanjiku' })
     fireEvent.click(byId('prep-pick-contact'))
     await waitFor(() => expect((inDialog().getByLabelText('Phone number') as HTMLInputElement).value).toBe('0722000111'))
@@ -487,7 +482,7 @@ describe('selecting a contact', () => {
 
   it('takes the first number that is a real one when a contact has several', async () => {
     contactPicker(async () => [{ name: ['Jane'], tel: ['12345', '+254 722 000 111'] }])
-    open('kelele')
+    open('aminitrust')
     fireEvent.click(byId('prep-pick-contact'))
     await waitFor(() => expect((inDialog().getByLabelText('Phone number') as HTMLInputElement).value).toBe('+254 722 000 111'))
   })
@@ -496,7 +491,7 @@ describe('selecting a contact', () => {
     const select = contactPicker(async () => {
       throw domError('AbortError')
     })
-    open('kelele')
+    open('aminitrust')
     fill({ phone: '0711111111' })
     fireEvent.click(byId('prep-pick-contact'))
     await waitFor(() => expect(select).toHaveBeenCalled())
@@ -508,7 +503,7 @@ describe('selecting a contact', () => {
 
   it('an empty choice is not an error', async () => {
     const select = contactPicker(async () => [])
-    open('kelele')
+    open('aminitrust')
     fireEvent.click(byId('prep-pick-contact'))
     await waitFor(() => expect(select).toHaveBeenCalled())
     await act(async () => {})
@@ -523,7 +518,7 @@ describe('selecting a contact', () => {
     contactPicker(async () => {
       throw domError(name)
     })
-    open('kelele')
+    open('aminitrust')
     fireEvent.click(byId('prep-pick-contact'))
     expect((await inDialog().findByTestId('prep-contact-message')).textContent).toBe(message)
     fill({ phone: '0712345678' })
@@ -533,7 +528,7 @@ describe('selecting a contact', () => {
 
   it('a contact with no phone number says so', async () => {
     contactPicker(async () => [{ name: ['Jane'] }])
-    open('kelele')
+    open('aminitrust')
     fireEvent.click(byId('prep-pick-contact'))
     expect((await inDialog().findByTestId('prep-contact-message')).textContent).toContain('no phone number')
   })
@@ -614,10 +609,10 @@ describe('requesting the details', () => {
 
   it('the message can be copied on its own', async () => {
     const writeText = clipboard()
-    open('kelele')
+    open('aminitrust')
     fireEvent.click(byId('prep-copy-message'))
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
-    expect(writeText.mock.calls[0]![0]).toContain('Kelele')
+    expect(writeText.mock.calls[0]![0]).toContain('AminiTrust')
     await waitFor(() => expect(byId('prep-status').textContent).toBe('Message copied'))
   })
 })
@@ -681,7 +676,6 @@ describe('copying what was prepared', () => {
 describe('continuing to the provider', () => {
   const OFFICIAL = {
     kenyaescrow: 'https://kenyaescrow.com/',
-    kelele: 'https://kelele.co.ke/escrow.html',
     aminitrust: 'https://aminitrust.com/',
     tumalock: 'https://www.tumalock.com/',
   }
@@ -749,9 +743,9 @@ describe('continuing to the provider', () => {
   })
 
   it('says it is the provider\u2019s own website where the deal is set up, and that BROKA does not take the payment', () => {
-    prepare('kelele', {})
+    prepare('aminitrust', {})
     expect(byId('prep-go').textContent).toContain('BROKA doesn\u2019t take the payment')
-    expect(byId('prep-go').textContent).toContain('This opens kelele.co.ke/escrow.html in a new tab.')
+    expect(byId('prep-go').textContent).toContain('This opens aminitrust.com in a new tab.')
   })
 })
 
@@ -759,7 +753,7 @@ describe('continuing to the provider', () => {
 
 describe('keyboard, focus and closing', () => {
   it('puts focus inside it, and Escape closes it', () => {
-    const { onClose } = open('kelele')
+    const { onClose } = open('aminitrust')
     expect(document.activeElement).toBe(inDialog().getByRole('button', { name: 'Close' }))
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -769,7 +763,7 @@ describe('keyboard, focus and closing', () => {
     const underneath = vi.fn()
     document.addEventListener('keydown', underneath)
     try {
-      const { onClose } = open('kelele')
+      const { onClose } = open('aminitrust')
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
       expect(onClose).toHaveBeenCalledTimes(1)
       expect(underneath).not.toHaveBeenCalled()
@@ -779,7 +773,7 @@ describe('keyboard, focus and closing', () => {
   })
 
   it('keeps Tab inside: from the last control to the first, and back', () => {
-    open('kelele')
+    open('aminitrust')
     const focusable = [...dialog().querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled])')]
     const first = focusable[0]!
     const last = focusable.at(-1)!
@@ -795,7 +789,7 @@ describe('keyboard, focus and closing', () => {
   })
 
   it('the Close button closes it; a press on the scrim does not, so a stray tap cannot lose what was typed', () => {
-    const { onClose } = open('kelele')
+    const { onClose } = open('aminitrust')
     fill({ phone: '0712345678' })
     fireEvent.click(dialog().parentElement!)
     expect(onClose).not.toHaveBeenCalled()
@@ -808,7 +802,7 @@ describe('keyboard, focus and closing', () => {
     const opener = document.createElement('button')
     document.body.appendChild(opener)
     opener.focus()
-    const { unmount } = open('kelele')
+    const { unmount } = open('aminitrust')
     expect(document.body.style.overflow).toBe('hidden')
     unmount()
     expect(document.body.style.overflow).toBe('')
@@ -817,10 +811,10 @@ describe('keyboard, focus and closing', () => {
   })
 
   it('forgets what was typed when it closes: a new one starts empty', () => {
-    const first = open('kelele')
+    const first = open('aminitrust')
     fill(JANE)
     first.unmount()
-    open('kelele')
+    open('aminitrust')
     expect((inDialog().getByLabelText('Full name') as HTMLInputElement).value).toBe('')
     expect((inDialog().getByLabelText('Phone number') as HTMLInputElement).value).toBe('')
     expect((inDialog().getByLabelText('Email address') as HTMLInputElement).value).toBe('')
@@ -920,7 +914,7 @@ describe('what was typed stays in the window', () => {
 // ═══ The escrow box: every provider goes through it ══════════════════════════
 
 describe('the escrow box', () => {
-  const PROVIDER_IDS = ['kenyaescrow', 'kelele', 'aminitrust', 'tumalock']
+  const PROVIDER_IDS = ['kenyaescrow', 'aminitrust', 'aminitrust', 'tumalock']
 
   it.each([[false], [true]])('has no link to a provider, in the full box or the compact one (compact: %s)', (compact) => {
     render(<EscrowBox compact={compact} directory={DIRECTORY} />)
@@ -945,7 +939,7 @@ describe('the escrow box', () => {
 
   it('gives focus back to the provider that was pressed when the dialog closes', () => {
     render(<EscrowBox compact directory={DIRECTORY} />)
-    const button = screen.getByTestId('escrow-provider-kelele')
+    const button = screen.getByTestId('escrow-provider-aminitrust')
     button.focus()
     fireEvent.click(button)
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
@@ -1053,7 +1047,7 @@ describe("Zeno's \"Open <provider>\" link", () => {
   it.each([
     ['an address on another site than the provider\u2019s', { url: 'https://kenyaescrow.com.evil.example/' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
     ['the look-alike Escrow Kenya', { url: 'https://escrowkenya.com/' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
-    ['a domain that is not the one the list has for that provider', { canonical_domain: 'kelele.co.ke' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
+    ['a domain that is not the one the list has for that provider', { canonical_domain: 'tumalock.com' }, "That link doesn't match Kenya Escrow's official website, so it was not opened."],
     ['a retired provider', { provider_id: 'econfirm', url: 'https://econfirm.co.ke/', canonical_domain: 'econfirm.co.ke', label: 'Open eConfirm' }, "That provider isn't on Broka's list, so it was not opened."],
   ])('refuses %s, says why, and opens no dialog', async (_name, over, message) => {
     stubFetch({ [SESSION]: signedIn(), [GUIDE]: turn(link(over)) })
