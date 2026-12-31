@@ -397,7 +397,9 @@ async def test_a_message_is_pushed_to_the_other_side(client, fcm):
 async def test_a_burst_of_messages_is_one_notification_with_the_count(client, fcm):
     listing_id, seller, [buyer] = await _people()
     await _register(client, seller, "burst-phone")
-    with patch.object(message_push, "PUSH_DEBOUNCE_SECONDS", 0.3):
+    # PostgreSQL requests can take longer than 0.3s each; a debounce shorter
+    # than the burst splits it into separate pushes instead of one notification.
+    with patch.object(message_push, "PUSH_DEBOUNCE_SECONDS", 2.0):
         for text in ("Hello", "Is it new?", "Last price?"):
             await _direct(client, buyer, "buyer", listing_id, text)
         await message_push.drain()
@@ -410,7 +412,9 @@ async def test_a_burst_of_messages_is_one_notification_with_the_count(client, fc
 async def test_nothing_is_pushed_for_a_thread_already_read(client, fcm):
     listing_id, seller, [buyer] = await _people()
     await _register(client, seller, "read-phone")
-    with patch.object(message_push, "PUSH_DEBOUNCE_SECONDS", 0.3):
+    # Leave room for the message and mark-read requests to finish inside the
+    # debounce window on PostgreSQL, before any push can be sent.
+    with patch.object(message_push, "PUSH_DEBOUNCE_SECONDS", 2.0):
         await _direct(client, buyer, "buyer", listing_id, "hi")
         r = await client.post(f"/negotiate/{listing_id}/mark-read", headers=_auth(seller),
                               json={"buyer_id": buyer})
