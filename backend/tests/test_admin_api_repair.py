@@ -205,19 +205,23 @@ async def test_health_reports_timeout_honestly(client, admin, monkeypatch):
     async def fast_wait_for(awaitable, timeout):
         return await real_wait_for(awaitable, timeout=0.05)
 
+    schema_finished = False
+
     async def slow_schema():
+        nonlocal schema_finished
         await asyncio.sleep(0.3)
+        schema_finished = True
         return {"current": True, "current_version": 99, "required_version": 1}
 
     monkeypatch.setattr(admin_router, "_HEALTH_CHECK_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(admin_router.asyncio, "wait_for", fast_wait_for)
     monkeypatch.setattr(database, "schema_status", slow_schema)
 
-    started = asyncio.get_running_loop().time()
     response = await client.get("/admin/health/services", headers=await _headers(admin))
-    elapsed = asyncio.get_running_loop().time() - started
     assert response.status_code == 200
-    assert elapsed < 0.25
+    # The slow schema check must have been cancelled by the timeout, not
+    # awaited: wall-clock limits make this flaky when PostgreSQL is slow.
+    assert not schema_finished
     checks = {row["name"]: row for row in response.json()["checks"]}
     assert checks["database_schema"]["status"] == "unavailable"
     assert "timed out" in checks["database_schema"]["detail"]

@@ -28,6 +28,7 @@ from api.security import (
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
+    encode_refresh_token,
     get_current_user,
 )
 
@@ -42,16 +43,17 @@ router = APIRouter()
 #
 # The token being replaced keeps working for ROTATION_GRACE: if the
 # response carrying the new one is lost on a bad connection, the app's
-# retry with the old one still succeeds instead of signing the user out.
+# retry with the old one gets that SAME replacement token back (rebuilt from
+# its row), so it still has a live credential after the grace window closes.
 ROTATE_AFTER = timedelta(days=7)
 ROTATION_GRACE = timedelta(minutes=10)
 
 
 def issue_refresh_token_row(
     db: AsyncSession, user_id: str, session_id: Optional[str] = None,
-) -> str:
-    """A new refresh token for `user_id`, its row added to `db` (the
-    caller commits). `session_id` ties it to the session it extends.
+) -> tuple[str, str]:
+    """A new refresh token for `user_id` and its jti; its row is added to
+    `db` (the caller commits). `session_id` ties it to the session it extends.
 
     expires_at is stored as naive UTC, like every DateTime column here.
     It used to be passed timezone-aware, which SQLite accepts and Postgres
@@ -62,7 +64,7 @@ def issue_refresh_token_row(
         user_id=user_id, jti=jti, expires_at=expiry.astimezone(timezone.utc).replace(tzinfo=None),
         session_id=session_id,
     ))
-    return token
+    return token, jti
 
 
 async def revoke_all_refresh_tokens(db: AsyncSession, user_id: str) -> None:
@@ -182,13 +184,27 @@ async def refresh_access_token(body: RefreshRequest, db: AsyncSession = Depends(
     if stored.rotated_at is not None:
         # This is the old token's grace window. It remains useful only as a
         # recovery retry for a lost response; rotation already happened, so
-        # it must not create a second replacement.
+        # it must not create a second replacement. Hand back the replacement
+        # minted then (same jti row, same expiry) so the retrying client ends
+        # up with a live refresh token instead of one that dies with the
+        # grace window.
+        if stored.replaced_by_jti:
+            replacement = (await db.execute(
+                select(RefreshToken).where(RefreshToken.jti == stored.replaced_by_jti)
+            )).scalar_one_or_none()
+            if (replacement is not None and replacement.revoked_at is None
+                    and _naive_utc(replacement.expires_at) > now):
+                response["refresh_token"] = encode_refresh_token(
+                    replacement.user_id, replacement.jti, replacement.expires_at,
+                )
         if backfilled:
             await db.commit()
         return response
     if issued is None or now - issued >= ROTATE_AFTER:
-        response["refresh_token"] = issue_refresh_token_row(db, user_id, session_id)
+        new_token, new_jti = issue_refresh_token_row(db, user_id, session_id)
+        response["refresh_token"] = new_token
         stored.rotated_at = now
+        stored.replaced_by_jti = new_jti
         grace_until = now + ROTATION_GRACE
         if _naive_utc(stored.expires_at) > grace_until:
             stored.expires_at = grace_until

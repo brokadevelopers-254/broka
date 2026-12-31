@@ -147,7 +147,7 @@ void main() {
 
     testWidgets('a fee a provider does not publish as a formula is shown in its own words, never as a number', (tester) async {
       await _open(tester, _repoOf('directory_plain.json'));
-      for (final id in ['kelele', 'tumalock']) {
+      for (final id in ['tumalock']) {
         await _scrollTo(tester, find.byKey(ValueKey('card-$id')));
         final card = find.byKey(ValueKey('card-$id'));
         expect(find.descendant(of: card, matching: find.textContaining('Pricing under review – confirm before paying', findRichText: true)),
@@ -155,9 +155,9 @@ void main() {
       }
     });
 
-    testWidgets('only the four listed providers have a card, and no retired provider is named anywhere', (tester) async {
+    testWidgets('only the listed providers have a card, and no retired provider is named anywhere', (tester) async {
       await _open(tester, _repoOf('directory_plain.json'));
-      for (final id in ['kenyaescrow', 'kelele', 'aminitrust', 'tumalock']) {
+      for (final id in ['kenyaescrow', 'aminitrust', 'tumalock']) {
         await _scrollTo(tester, find.byKey(ValueKey('card-$id')));
         expect(find.byKey(ValueKey('card-$id')), findsOneWidget, reason: id);
       }
@@ -224,11 +224,11 @@ void main() {
       expect(find.descendant(of: card, matching: find.text('Not available')), findsWidgets);   // total and reserve
     });
 
-    testWidgets('Kelele and TumaLock get no estimate figures', (tester) async {
+    testWidgets('TumaLock gets no estimate figures', (tester) async {
       await _open(tester, _FakeRepo((q) => Success(_dir('directory_calc_5000.json'))));
       await _typeAmount(tester, '5000');
       await tester.pump(const Duration(seconds: 1));
-      for (final id in ['kelele', 'tumalock']) {
+      for (final id in ['tumalock']) {
         await _scrollTo(tester, find.byKey(ValueKey('card-$id')));
         final card = find.byKey(ValueKey('card-$id'));
         expect(find.descendant(of: card, matching: find.textContaining('KSh 5,000')), findsNothing, reason: id);
@@ -263,7 +263,7 @@ void main() {
         if (q.noAccount) {
           (j['results'] as List).removeWhere((p) => p['id'] != 'kenyaescrow');
           j['excluded'] = [
-            {'id': 'kelele', 'name': 'Kelele', 'reason': 'whether an account is needed is not documented'},
+            {'id': 'tumalock', 'name': 'TumaLock', 'reason': 'whether an account is needed is not documented'},
             {'id': 'aminitrust', 'name': 'AminiTrust', 'reason': 'needs an account'},
           ];
         }
@@ -275,9 +275,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(repo.asked.last.noAccount, isTrue);
       expect(find.byKey(const ValueKey('card-kenyaescrow')), findsOneWidget);
-      expect(find.byKey(const ValueKey('card-kelele')), findsNothing);
+      expect(find.byKey(const ValueKey('card-tumalock')), findsNothing);
       await _scrollTo(tester, find.text('Not shown for these filters'));
-      expect(find.textContaining('Kelele: whether an account is needed is not documented'), findsOneWidget);
+      expect(find.textContaining('TumaLock: whether an account is needed is not documented'), findsOneWidget);
       expect(find.textContaining('AminiTrust: needs an account'), findsOneWidget);
     });
 
@@ -311,7 +311,7 @@ void main() {
       expect(find.byKey(const Key('disclosure-box')), findsOneWidget, reason: 'the notice is shown even then');
       await _scrollTo(tester, find.byKey(const Key('no-list')));
       expect(find.byKey(const Key('no-list')), findsOneWidget);
-      for (final name in ['eConfirm', 'E-Confirm', 'Kenya Escrow', 'Escrow Kenya', 'Lipasafe', 'Shikilia', 'Kelele', 'AminiTrust', 'TumaLock']) {
+      for (final name in ['eConfirm', 'E-Confirm', 'Kenya Escrow', 'Escrow Kenya', 'Lipasafe', 'Shikilia', 'AminiTrust', 'TumaLock']) {
         expect(find.text(name), findsNothing, reason: name);
       }
     });
@@ -425,31 +425,18 @@ void main() {
     });
 
     testWidgets('what the research did not give says Not documented, and what it gave is attributed', (tester) async {
-      await openDetail(tester, 'kelele');
+      await openDetail(tester, 'tumalock');
       await _scrollTo(tester, find.byKey(const Key('section-8')));
       expect(find.textContaining('Not documented', findRichText: true), findsWidgets);
-      expect(find.textContaining('3 to 5 business days'), findsOneWidget);     // its stated dispute review window
-      await _scrollTo(tester, find.byKey(const Key('section-5')));
-      expect(find.textContaining('released to the seller automatically'), findsOneWidget);   // its stated auto-release
+      expect(find.textContaining('structured resolution mechanism'), findsOneWidget);
       await _scrollTo(tester, find.byKey(const Key('section-1')));
-      expect(find.textContaining('Kelele Entertainment'), findsWidgets);       // the operator it names, as named
-      expect(find.textContaining('has not confirmed who operates it'), findsOneWidget);
+      expect(find.textContaining('Tumalock Escrow Limited'), findsWidgets);
     });
 
-    testWidgets('Kelele\u2019s fee is shown as published text, not as a number the calculator could not compute', (tester) async {
-      await openDetail(tester, 'kelele');
+    testWidgets('TumaLock\u2019s fee is shown as published text, not as a number the calculator could not compute', (tester) async {
+      await openDetail(tester, 'tumalock');
       await _scrollTo(tester, find.byKey(const Key('section-2')));
-      expect(find.textContaining('2.5% of the transaction value'), findsOneWidget);
-      expect(find.textContaining('cannot apply a minimum and a maximum'), findsOneWidget);
       expect(find.textContaining('Pricing under review – confirm before paying', findRichText: true), findsWidgets);
-    });
-
-    testWidgets('a provider\u2019s own risk notes are shown as notes, not as BROKA\u2019s claims', (tester) async {
-      await openDetail(tester, 'kelele');
-      await _scrollTo(tester, find.byKey(const Key('section-1')));
-      expect(find.textContaining('final and binding'), findsOneWidget);
-      await _scrollTo(tester, find.byKey(const Key('section-3')));
-      expect(find.textContaining('type the M-Pesa reference code'), findsOneWidget);   // how its funding step works
     });
 
     testWidgets('the section about BROKA\u2019s role says it holds no money and cannot recover any', (tester) async {

@@ -77,43 +77,6 @@
     },
     {
       "best_for": "See the provider's site for what it handles.",
-      "canonical_domain": "kelele.co.ke",
-      "company": "Kelele Entertainment",
-      "dispute": "Its FAQ says either party can raise a dispute during the inspection period, and the funds stay on hold while its team reviews evidence from both sides.",
-      "fees": "Pricing under review – confirm before paying",
-      "id": "kelele",
-      "limits": "Limits not published",
-      "name": "Kelele",
-      "note": "Escrow service on the Kelele platform",
-      "pay": "M-Pesa Paybill",
-      "payout": "according to kelele.co.ke's own rules.",
-      "release": "Its terms say funds are held until both parties confirm completion; the buyer releases them to the seller.",
-      "review_label": "Under review: not yet verified by Broka",
-      "start": "Follow kelele.co.ke's own instructions.",
-      "status": "under_review",
-      "tagline": "Escrow service on the Kelele platform",
-      "transaction_setup": {
-        "account_registration": {
-          "buyer": null,
-          "seller": false
-        },
-        "counterparty_fields": {
-          "email": "optional",
-          "full_name": "optional",
-          "phone": "optional"
-        },
-        "notes": [
-          "Its create-escrow form asks for the seller's name, phone and email and does not mark any of them as required. The seller is notified by WhatsApp, SMS or email.",
-          "Its FAQ says the seller does not need an account to receive funds. Whether the buyer needs one to create an escrow is not stated.",
-          "BROKA has not tested a full escrow on Kelele."
-        ],
-        "verified_by_broka": false
-      },
-      "url": "https://kelele.co.ke/escrow.html",
-      "verified": false
-    },
-    {
-      "best_for": "See the provider's site for what it handles.",
       "canonical_domain": "aminitrust.com",
       "company": "Amini Vertex Limited",
       "dispute": "Its FAQ says either side can raise a dispute from inside the deal, and its team reviews the evidence from both sides and makes a decision.",

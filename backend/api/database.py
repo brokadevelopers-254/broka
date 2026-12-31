@@ -1747,6 +1747,11 @@ class RefreshToken(Base):
     # may still get an access token, but must never mint another refresh
     # token: replaying one stolen token must not create an unbounded family.
     rotated_at  = Column(DateTime, nullable=True)
+    # jti of the replacement refresh token issued when this one rotated. A
+    # grace retry returns that same replacement token (rebuilt from its jti and
+    # expiry) so a lost rotation response cannot leave the client with a token
+    # that dies when the short grace window closes.
+    replaced_by_jti = Column(String, nullable=True)
     # The signed-in session this token belongs to (api/core/activity.py). It
     # carries over when the token is rotated, so one session keeps one id for
     # its whole life. NULL only for tokens issued before sessions existed,
@@ -2025,7 +2030,7 @@ async def _apply_optional_statements(conn, statements) -> None:
         await conn.execute(text(prepared))
 
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 SCHEMA_REVISIONS = (
     (1, "legacy_schema_adoption"),
     (2, "durable_payment_intents_and_callbacks"),
@@ -2158,6 +2163,11 @@ SCHEMA_REVISIONS = (
     # worker publishes the in-app announcement it names, so a replica must
     # not serve the screen before the table exists.
     (33, "app_update_notifications"),
+    # Refresh rotation recovery: refresh_tokens.replaced_by_jti (the ALTER
+    # above). A grace retry reads it to return the same replacement refresh
+    # token; without the revision a client that lost the rotation response
+    # would sign out ten minutes later.
+    (34, "refresh_token_rotation_recovery"),
 )
 
 # Tables/columns that must exist before an API process is safe to serve
@@ -2178,7 +2188,7 @@ CRITICAL_SCHEMA = {
     },
     "deals": {"id", "status", "buyer_id", "seller_id"},
     "ledger_entries": {"id", "deal_id", "account", "direction", "amount_kes"},
-    "refresh_tokens": {"id", "jti", "expires_at", "rotated_at", "session_id"},
+    "refresh_tokens": {"id", "jti", "expires_at", "rotated_at", "replaced_by_jti", "session_id"},
     "verification_payments": {
         "id", "user_id", "amount", "status", "client_ref",
         "request_fingerprint", "active_intent", "last_error",
@@ -2973,6 +2983,7 @@ async def _init_db_impl():
             # the ALTER, and the helper skips it when it is already nullable.
             "ALTER TABLE mpesa_transactions ALTER COLUMN checkout_request_id DROP NOT NULL",
             "ALTER TABLE refresh_tokens ADD COLUMN rotated_at DATETIME",
+            "ALTER TABLE refresh_tokens ADD COLUMN replaced_by_jti VARCHAR(64)",
             # Sessions (api/core/activity.py, schema revision 20). The
             # column is added here; the table is created by create_all.
             "ALTER TABLE refresh_tokens ADD COLUMN session_id VARCHAR(64)",

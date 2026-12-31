@@ -2250,10 +2250,15 @@ class ApiService {
       // call .post(), which 405'd on every single call (silently swallowed
       // below), so last_seen never updated and "online"/"last seen" never
       // worked anywhere in the app.
-      await http.patch(
+      //
+      // Through _sendAuthed: this is the app's 60-second heartbeat, and after
+      // the 15-minute access token expired it used to fail with 401 forever.
+      // The server's session sweep then closed the session as inactive and an
+      // administrator's next request or refresh was refused as revoked.
+      await _sendAuthed(() => http.patch(
         Uri.parse('$baseUrl/auth/heartbeat'),
         headers: _headers,
-      ).timeout(const Duration(seconds: 5));
+      ).timeout(const Duration(seconds: 5)));
     } catch (_) {} // non-fatal
   }
 

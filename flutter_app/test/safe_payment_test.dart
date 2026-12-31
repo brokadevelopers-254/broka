@@ -109,7 +109,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SafePaymentView(info: null))));
     expect(find.textContaining('check the item works before you pay'), findsOneWidget);
     expect(find.byKey(const Key('providers-unavailable')), findsOneWidget);
-    for (final name in ['E-Confirm', 'eConfirm', 'Escrow Kenya', 'Kenya Escrow', 'Lipasafe', 'Shikilia', 'Kelele', 'AminiTrust', 'TumaLock']) {
+    for (final name in ['E-Confirm', 'eConfirm', 'Escrow Kenya', 'Kenya Escrow', 'Lipasafe', 'Shikilia', 'AminiTrust', 'TumaLock']) {
       expect(find.text(name), findsNothing, reason: '$name must come from the server, never from the app');
     }
     expect(find.textContaining('could not be loaded'), findsOneWidget);
@@ -190,8 +190,8 @@ void main() {
             fees: 'A commission on top, shown before you pay.', limits: 'It takes KES 50 to 240,000 a deal.',
             pay: 'an M-Pesa prompt', start: 'Tap Start Escrow.', release: 'approve with the code.',
             payout: 'Kenya Escrow pays you by M-Pesa.', dispute: 'The money stays held.'),
-        EscrowProvider(id: 'kelele', name: 'Kelele', url: 'https://kelele.co.ke/escrow.html',
-            note: 'Under review.', tagline: 'Escrow by Paybill'),
+        EscrowProvider(id: 'aminitrust', name: 'AminiTrust', url: 'https://aminitrust.com/',
+            note: 'Under review.', tagline: 'Escrow by commission'),
       ],
       escrowRules: ['Never use an escrow link the other person sends you.'],
       disclaimer: "These are independent services. BROKA doesn't run them.",
@@ -248,7 +248,7 @@ void main() {
       expect(find.textContaining('independent'), findsWidgets);
     });
 
-    // The four services as GET /pricing/safe-payment sends them (legacy_view in
+    // The three services as GET /pricing/safe-payment sends them (legacy_view in
     // escrow_directory/projection.py, from the catalogue's seed): its note is the
     // tagline again, plus any "Not the same company" line; its "best for" is the
     // limits again, or "See the provider's site". The card showed each field, so
@@ -256,7 +256,7 @@ void main() {
     // a card twice.
     //
     // The response is test/fixtures/safe_payment.json, generated from the backend's
-    // own safe_payment_info() and never typed here: the four listed providers, with
+    // own safe_payment_info() and never typed here: the three listed providers, with
     // the canonical domain and setup requirements each carries.
     final live = SafePaymentInfo.fromJson(
         jsonDecode(File('test/fixtures/safe_payment.json').readAsStringSync()) as Map<String, dynamic>);
@@ -302,10 +302,10 @@ void main() {
     testWidgets('no shield or tick beside a service: they read as checked by BROKA, and these are under review',
         (tester) async {
       await openLive(tester);
-      await scrollTo(tester, find.byKey(const ValueKey('escrow-service-kelele')));
-      expect(inCard('kelele', find.byIcon(Icons.verified_user_outlined)), findsNothing);
-      expect(inCard('kelele', find.byIcon(Icons.verified_rounded)), findsNothing);
-      expect(inCard('kelele', find.text('K')), findsOneWidget, reason: 'its initial');
+      await scrollTo(tester, find.byKey(const ValueKey('escrow-service-aminitrust')));
+      expect(inCard('aminitrust', find.byIcon(Icons.verified_user_outlined)), findsNothing);
+      expect(inCard('aminitrust', find.byIcon(Icons.verified_rounded)), findsNothing);
+      expect(inCard('aminitrust', find.text('A')), findsOneWidget, reason: 'its initial');
     });
 
     // "Open Kenya Escrow" came out as "Open Kenya ..." in half a phone's width
@@ -380,7 +380,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await scrollTo(tester, find.byKey(const Key('providers-unavailable')));
       expect(find.byKey(const Key('providers-unavailable')), findsOneWidget);
-      for (final name in ['Lipasafe', 'Escrow Kenya', 'Kelele', 'AminiTrust', 'TumaLock', 'Kenya Escrow']) {
+      for (final name in ['Lipasafe', 'Escrow Kenya', 'AminiTrust', 'TumaLock', 'Kenya Escrow']) {
         expect(find.text(name), findsNothing, reason: '$name must come from the server, never from the app');
       }
     });

@@ -897,7 +897,7 @@ class AuthService:
         path) - this alone does not fix the reported symptom without those.
         """
         from api.domains.auth.refresh_router import issue_refresh_token_row
-        rt_token = issue_refresh_token_row(self.db, user_id, session_id)
+        rt_token, _jti = issue_refresh_token_row(self.db, user_id, session_id)
         await self.db.commit()
         return rt_token
 

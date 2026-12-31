@@ -2,7 +2,7 @@
 // Verifies authenticated AI assistant integration, history forwarding,
 // natural-language follow-ups during an escrow walkthrough, persistent step
 // progress, stripping of mobile-only actions, honest 401 handling, and the
-// guest provider-selection journey. Non-visual provider entries (Kelele) carry
+// guest provider-selection journey. Non-visual provider entries (AminiTrust) carry
 // the ordinary text walkthrough without a visual guide_context.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,7 +24,7 @@ const provider = (id: string, name: string, domain: string): EscrowProvider => (
   setup: UNDOCUMENTED_SETUP,
   registrationRequired: null,
 })
-const LISTED = [provider('kenyaescrow', 'Kenya Escrow', 'kenyaescrow.com'), provider('kelele', 'Kelele', 'kelele.co.ke')]
+const LISTED = [provider('kenyaescrow', 'Kenya Escrow', 'kenyaescrow.com'), provider('aminitrust', 'AminiTrust', 'aminitrust.com')]
 
 import { ZenoGuide } from './ZenoGuide'
 
@@ -88,7 +88,7 @@ describe('ZenoGuide conversational AI integration', () => {
       },
     })
 
-    render(<ZenoGuide visualProviderId="kelele" prompt="Help me pay with escrow" />)
+    render(<ZenoGuide visualProviderId="aminitrust" prompt="Help me pay with escrow" />)
     fireEvent.click(screen.getByRole('button', { name: 'Let Zeno guide me, step by step' }))
 
     // Step 1 arrives from ASSISTANT, not GUEST.
@@ -137,7 +137,7 @@ describe('ZenoGuide conversational AI integration', () => {
       [ASSISTANT]: json({ error: { code: 'SIGNED_OUT', message: 'Sign in to continue.' } }, 401),
     })
 
-    render(<ZenoGuide visualProviderId="kelele" prompt="Help me pay with escrow" />)
+    render(<ZenoGuide visualProviderId="aminitrust" prompt="Help me pay with escrow" />)
     fireEvent.click(screen.getByRole('button', { name: 'Let Zeno guide me, step by step' }))
 
     const alert = await screen.findByTestId('zeno-auth-required')
@@ -153,9 +153,9 @@ describe('ZenoGuide conversational AI integration', () => {
       [SESSION]: signedOutSession(),
       [GUEST]: (call) => {
         const body = call.body as { message: string }
-        expect(body.message).toBe('Walk me through paying with Kelele')
+        expect(body.message).toBe('Walk me through paying with AminiTrust')
         return json({
-          reply: 'Step 1 of 7 · Buying with Kelele\n\nAgree on the terms with Kelele.',
+          reply: 'Step 1 of 7 · Buying with AminiTrust\n\nAgree on the terms with AminiTrust.',
           suggestions: ['Next'],
         })
       },
@@ -170,8 +170,8 @@ describe('ZenoGuide conversational AI integration', () => {
     expect(stub.to(GUEST)).toHaveLength(0)
 
     // Choosing a non-visual provider runs its own guest walkthrough, labelled honestly.
-    fireEvent.click(screen.getByTestId('zeno-provider-choice-kelele'))
-    await screen.findByText(/Agree on the terms with Kelele/)
+    fireEvent.click(screen.getByTestId('zeno-provider-choice-aminitrust'))
+    await screen.findByText(/Agree on the terms with AminiTrust/)
     expect(screen.getByTestId('zeno-guide').getAttribute('data-mode')).toBe('guest')
     expect(screen.getByTestId('zeno-guest-banner').textContent).toContain('Basic guest guide')
     expect(screen.getByText(/Basic guest guide · no AI/i)).toBeTruthy()
@@ -192,7 +192,7 @@ describe('ZenoGuide conversational AI integration', () => {
       [ASSISTANT]: json({ error: { code: 'HTTP_503', message: "Couldn't reach Zeno right now." } }, 503),
     })
 
-    render(<ZenoGuide visualProviderId="kelele" prompt="Help me pay with escrow" />)
+    render(<ZenoGuide visualProviderId="aminitrust" prompt="Help me pay with escrow" />)
     fireEvent.click(screen.getByRole('button', { name: 'Let Zeno guide me, step by step' }))
 
     await waitFor(() => expect(screen.getByText("Couldn't reach Zeno right now.")).toBeTruthy())
@@ -232,7 +232,7 @@ describe('ZenoGuide conversational AI integration', () => {
       }),
     })
 
-    render(<ZenoGuide visualProviderId="kelele" prompt="Help me pay with escrow" />)
+    render(<ZenoGuide visualProviderId="aminitrust" prompt="Help me pay with escrow" />)
     fireEvent.click(screen.getByRole('button', { name: 'Let Zeno guide me, step by step' }))
 
     await screen.findByText('Which deal should I guide you through?')

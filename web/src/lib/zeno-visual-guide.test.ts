@@ -82,7 +82,7 @@ describe('Kenya Escrow visual guide provider gate', () => {
   it('matches Kenya Escrow by id or domain only, never other providers or lookalikes', () => {
     expect(supportsKenyaEscrowVisualGuide('kenyaescrow')).toBe(true)
     expect(supportsKenyaEscrowVisualGuide('kenya_escrow')).toBe(true)
-    expect(supportsKenyaEscrowVisualGuide('kelele')).toBe(false)
+    expect(supportsKenyaEscrowVisualGuide('aminitrust')).toBe(false)
     expect(supportsKenyaEscrowVisualGuide('escrowkenya')).toBe(false)
     expect(supportsKenyaEscrowVisualGuide('kenyaescrow.evil')).toBe(false)
     expect(supportsKenyaEscrowVisualGuide(undefined)).toBe(false)
@@ -175,8 +175,8 @@ describe('guide_context proxy whitelist (assistantRequest)', () => {
   it('omits guide_context for non-guide requests, inactive flags or non-manifest providers', () => {
     expect(assistantRequest({ message: 'Hi', history: [] })).not.toHaveProperty('guide_context')
     expect(assistantRequest({ message: 'Hi', guide_context: { provider_id: 'kenya_escrow', active: false } })).not.toHaveProperty('guide_context')
-    expect(assistantRequest({ message: 'Hi', guide_context: { provider_id: 'kelele', active: true } })).not.toHaveProperty('guide_context')
-    expect(cleanGuideContext({ provider_id: 'kelele' })).toBeNull()
+    expect(assistantRequest({ message: 'Hi', guide_context: { provider_id: 'aminitrust', active: true } })).not.toHaveProperty('guide_context')
+    expect(cleanGuideContext({ provider_id: 'aminitrust' })).toBeNull()
     expect(cleanGuideContext('string')).toBeNull()
   })
 
@@ -232,7 +232,7 @@ describe('visual guide continuity helpers', () => {
 
   it('returns null when no visual provider is active or supported', () => {
     expect(buildVisualGuideContext({})).toBeNull()
-    expect(buildVisualGuideContext({ providerId: 'kelele' })).toBeNull()
+    expect(buildVisualGuideContext({ providerId: 'aminitrust' })).toBeNull()
   })
 
   it('tracks shown_asset_ids without consecutive duplicates', () => {

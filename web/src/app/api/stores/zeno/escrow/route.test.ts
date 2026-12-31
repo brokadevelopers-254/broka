@@ -105,7 +105,7 @@ describe('POST /api/stores/zeno/escrow', () => {
   it('strips guide_context for another provider and passes plain walkthrough turns through', async () => {
     const { to } = stubFetch({
       [api('/zeno/escrow-guide/turn')]: json({
-        reply: 'Step 1 of 7 · Buying with Kelele\n\nAgree on the item and price.',
+        reply: 'Step 1 of 7 · Buying with AminiTrust\n\nAgree on the item and price.',
         suggestions: ['Next'],
         action: null,
         source: 'rules',
@@ -114,16 +114,16 @@ describe('POST /api/stores/zeno/escrow', () => {
 
     const res = await escrowPost(
       req({
-        message: 'Walk me through paying with Kelele',
+        message: 'Walk me through paying with AminiTrust',
         history: [],
-        guide_context: { provider_id: 'kelele', visual_guide: true, active: true },
+        guide_context: { provider_id: 'aminitrust', visual_guide: true, active: true },
       }),
     )
     expect(res.status).toBe(200)
     const sent = to(api('/zeno/escrow-guide/turn'))
-    expect(sent[0]!.body).toEqual({ message: 'Walk me through paying with Kelele', history: [] })
+    expect(sent[0]!.body).toEqual({ message: 'Walk me through paying with AminiTrust', history: [] })
     const data = await res.json()
     expect(data.visualGuide).toBeUndefined()
-    expect(data.reply).toContain('Kelele')
+    expect(data.reply).toContain('AminiTrust')
   })
 })

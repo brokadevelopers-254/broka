@@ -51,7 +51,7 @@ const provider = (over: Record<string, unknown> = {}) => ({
 })
 const directory = () =>
   directoryView({
-    providers: [provider(), provider({ id: 'kelele', name: 'Kelele', website_url: 'https://kelele.co.ke/escrow.html', canonical_domain: 'kelele.co.ke', not_to_be_confused_with: [] })],
+    providers: [provider(), provider({ id: 'aminitrust', name: 'AminiTrust', website_url: 'https://aminitrust.com/escrow.html', canonical_domain: 'aminitrust.com', not_to_be_confused_with: [] })],
     disclosures: { main: REQUIRED_NOTICE },
   })
 
@@ -253,7 +253,7 @@ describe('in the escrow box (the store details, the cart, a product page)', () =
       // link to a provider's own address at all.
       expect(within(box).queryAllByRole('link')).toHaveLength(0)
       const providers = within(box).getAllByRole('button', { name: /Prepare, then open/ })
-      expect(providers.map((b) => b.getAttribute('data-testid'))).toEqual(['escrow-provider-kenyaescrow', 'escrow-provider-kelele'])
+      expect(providers.map((b) => b.getAttribute('data-testid'))).toEqual(['escrow-provider-kenyaescrow', 'escrow-provider-aminitrust'])
       expect(box.querySelectorAll('ul > li')).toHaveLength(2)
       // Each provider keeps its own warning.
       const warnings = within(box).getAllByTestId('escrow-warning')

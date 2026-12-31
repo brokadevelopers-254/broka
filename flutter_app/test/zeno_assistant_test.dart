@@ -554,7 +554,6 @@ void main() {
     });
 
     for (final (id, name, url) in [
-      ('kelele', 'Kelele', 'https://kelele.co.ke/escrow.html'),
       ('aminitrust', 'AminiTrust', 'https://aminitrust.com/'),
       ('tumalock', 'TumaLock', 'https://www.tumalock.com/'),
     ]) {
@@ -599,7 +598,7 @@ void main() {
       testWidgets('a domain that is not the one the directory has for that id', (tester) async {
         await refused(
           tester,
-          kenyaEscrowLink(override: {'canonical_domain': 'kelele.co.ke'}),
+          kenyaEscrowLink(override: {'canonical_domain': 'tumalock.com'}),
           "doesn't match Kenya Escrow's official website",
         );
       });

@@ -789,7 +789,6 @@ describe('the escrow provider list, for a page that has none of its own', () => 
     const read = readDirectory(await res.json())!
     expect(read.providers.map((p) => [p.id, p.domain])).toEqual([
       ['kenyaescrow', 'kenyaescrow.com'],
-      ['kelele', 'kelele.co.ke'],
       ['aminitrust', 'aminitrust.com'],
       ['tumalock', 'tumalock.com'],
     ])
@@ -814,13 +813,13 @@ describe('the escrow provider list, for a page that has none of its own', () => 
         ...directoryFixture,
         providers: [
           { ...providers[0], status: 'suspended' },
-          { ...providers[1], website_url: 'https://kelele.co.ke.evil.example/' },
+          { ...providers[1], website_url: 'https://aminitrust.com.evil.example/' },
           providers[2],
         ],
       }),
     })
     const read = readDirectory(await (await listProviders(request('/api/stores/escrow-providers'))).json())!
-    expect(read.providers.map((p) => p.id)).toEqual(['aminitrust'])
+    expect(read.providers.map((p) => p.id)).toEqual(['tumalock'])
   })
 
   it('says it could not when the API cannot answer - an error, never an old list', async () => {

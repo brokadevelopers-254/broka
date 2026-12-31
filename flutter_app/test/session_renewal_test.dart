@@ -169,6 +169,12 @@ void main() {
       expect(refreshCalls, 1);
     });
 
+    test('the 60-second heartbeat renews an expired access token', () async {
+      await inApp(() => ApiService.updateLastSeen());
+      expect(refreshCalls, 1);
+      expect(sentAuth, contains('Bearer fresh-1'));
+    });
+
     test('a refused Zeno request throws rather than returning an empty reply', () async {
       handler = (req) async => _json({'detail': 'Too many zeno_chat attempts.'}, 429);
       await expectLater(
